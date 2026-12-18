@@ -1,0 +1,9 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  background: linear-gradient(160deg, #070a12, #0e1424);
+  color: #e8ecf4;
+  font-family: Inter, system-ui, sans-serif;
+  min-height: 100%;
+}
