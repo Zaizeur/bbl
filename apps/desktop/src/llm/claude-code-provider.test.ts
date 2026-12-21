@@ -1,0 +1,45 @@
+import { PRESETS } from "@bbl/contracts";
+import { expect, test, vi } from "vitest";
+import { z } from "zod";
+import { ClaudeCodeProvider, type LlmTrace } from "./claude-code-provider";
+
+const usage = { inputTokens: 100, outputTokens: 20, cacheReadTokens: 80, durationMs: 900 };
+const schema = z.object({ summary: z.string() });
+const req = { agent: "extractor" as const, promptVersion: "v1", route: PRESETS.balanced.extractor, systemPrompt: "s", input: "i", schema };
+
+function setup(responses: unknown[]) {
+  const traces: LlmTrace[] = [];
+  const invoke = vi.fn(async () => responses.shift());
+  const p = new ClaudeCodeProvider(invoke as never, { record: (t) => void traces.push(t) });
+  return { p, invoke, traces };
+}
+
+test("valide la sortie, envoie le schéma JSON et trace l’appel", async () => {
+  const { p, invoke, traces } = setup([{ raw: '{"summary":"ok"}', usage }]);
+  const r = await p.call(req);
+  expect(r).toEqual({ ok: true, value: { summary: "ok" }, usage, attempts: 1 });
+  const args = invoke.mock.calls[0] as unknown as [string, { jsonSchema: string }];
+  expect(JSON.parse(args[1].jsonSchema).required).toEqual(["summary"]);
+  expect(traces).toMatchObject([{ status: "ok", model: "sonnet", attempts: 1 }]);
+});
+
+test("relance une seule fois si le schéma est invalide et cumule l’usage", async () => {
+  const { p, invoke, traces } = setup([{ raw: "{}", usage }, { raw: "pas du json", usage }]);
+  const r = await p.call(req);
+  expect(!r.ok && r.error).toBe("invalid_schema");
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(traces).toMatchObject([{ status: "invalid_schema", attempts: 2, usage: { inputTokens: 200 } }]);
+});
+
+test("remonte la limite d’abonnement sans relancer", async () => {
+  const { p, invoke, traces } = setup([{ error: "rate_limited: usage limit reached" }]);
+  const r = await p.call(req);
+  expect(!r.ok && r.error).toBe("rate_limited");
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(traces[0]?.status).toBe("rate_limited");
+});
+
+test("statut : guide l’utilisateur s’il n’est pas connecté", async () => {
+  const { p } = setup([{ installed: true, version: "2.1.0", loggedIn: false }]);
+  expect(await p.status()).toMatchObject({ ready: false });
+});
