@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { describe, expect, test } from "vitest";
-import { canonicalUrl, detectFormat, hamming, importSource, simhash, sqlImportRepo, type ImportDeps } from "./index";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { canonicalUrl, detectFormat, hamming, importSource, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
 
 const migration = readFileSync(new URL("../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
 
@@ -25,6 +26,31 @@ function page(title: string, body: string): string {
 ${body.split("\n").map((p) => `<p>${p}</p>`).join("")}</article><footer>© 2026</footer></body></html>`;
 }
 
+/** PDF minimal valide (une ligne de texte par phrase), avec métadonnées. */
+function makePdf(lines: string[], info: string): Uint8Array {
+  const esc = (t: string) => t.replace(/[\\()]/g, "\\$&");
+  const stream = `BT /F1 10 Tf 40 800 Td 12 TL ${lines.map((l) => `(${esc(l)}) Tj T*`).join(" ")} ET`;
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    info,
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return new TextEncoder().encode(out);
+}
+
+const ASCII = ["Les sous-agents travaillent en parallele sur des taches independantes.",
+  "Chaque sous-agent a son propre contexte et ne pollue pas la conversation principale.",
+  "On les declare dans un fichier Markdown avec un nom, une description et des outils.",
+  "Un modele plus petit suffit souvent pour lire des fichiers ou chercher dans la doc."];
+
 function setup(pages: Record<string, { status?: number; body: string; finalUrl?: string }> = {}) {
   const db = new DatabaseSync(":memory:");
   db.exec(migration);
@@ -42,6 +68,7 @@ function setup(pages: Record<string, { status?: number; body: string; finalUrl?:
       return { status: p.status ?? 200, body: p.body, finalUrl: p.finalUrl ?? url };
     },
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
+    extractPdf: pdfExtractor(getDocument),
     now: () => "2026-12-21T17:00:00.000Z",
     newId: () => `id-${++n}`,
   };
@@ -132,5 +159,26 @@ describe("importSource", () => {
     expect(await importSource({ kind: "url", url: "https://example.com/404" }, deps)).toMatchObject({ message: "La page a répondu 404." });
     expect(await importSource({ kind: "url", url: "https://example.com/vide" }, deps)).toMatchObject({ status: "error" });
     expect(await importSource({ kind: "url", url: "https://example.com/hors-ligne" }, deps)).toMatchObject({ message: "Page injoignable : hors ligne" });
+  });
+
+  test("un PDF devient un contenu avec titre, auteur et date des métadonnées", async () => {
+    const { deps } = setup();
+    const data = makePdf(ASCII, "<< /Title (Guide des sous-agents) /Author (Ada) /CreationDate (D:20261210093000Z) >>");
+    const r = await importSource({ kind: "pdf", fileName: "guide.pdf", data }, deps);
+    expect(r).toMatchObject({ status: "imported", item: { title: "Guide des sous-agents", author: "Ada", canonicalUrl: null,
+      publishedAt: "2026-12-10T09:30:00.000Z" } });
+    if (r.status === "imported") expect(r.item.text).toContain("propre contexte");
+  });
+
+  test("PDF sans titre : nom du fichier ; PDF vide ou corrompu : message clair", async () => {
+    const { deps } = setup();
+    const r = await importSource({ kind: "pdf", fileName: "notes.PDF", data: makePdf(ASCII, "<< >>") }, deps);
+    expect(r).toMatchObject({ item: { title: "notes", author: null } });
+    expect(await importSource({ kind: "pdf", fileName: "vide.pdf", data: makePdf(["Court."], "<< >>") }, deps))
+      .toMatchObject({ status: "error", message: expect.stringContaining("scanné") });
+    expect(await importSource({ kind: "pdf", fileName: "x.pdf", data: new TextEncoder().encode("pas un pdf") }, deps))
+      .toMatchObject({ message: "Ce fichier n'est pas un PDF lisible." });
+    expect(pdfDate("D:2026")).toBe("2026-01-01T00:00:00.000Z");
+    expect(pdfDate(42)).toBeNull();
   });
 });
