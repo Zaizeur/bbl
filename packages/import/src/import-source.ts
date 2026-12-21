@@ -6,7 +6,8 @@ import { canonicalUrl, detectFormat, domainOf, type UrlFormat } from "./url";
 
 export type ImportInput =
   | { kind: "url"; url: string }
-  | { kind: "text"; text: string; title?: string };
+  | { kind: "text"; text: string; title?: string }
+  | { kind: "pdf"; fileName: string; data: Uint8Array };
 
 export type ImportResult =
   | { status: "imported"; item: KnowledgeItem }
@@ -21,6 +22,8 @@ export interface ImportDeps {
   fetch(url: string): Promise<{ status: number; body: string; finalUrl: string }>;
   /** DOMParser dans l'app, jsdom en test. */
   parseHtml(html: string, url: string): Document;
+  /** Extracteur PDF local (voir pdfExtractor). */
+  extractPdf(data: Uint8Array, fileName: string): Promise<Extracted | null>;
   now(): string;
   newId(): string;
 }
@@ -29,7 +32,7 @@ const LATER: Partial<Record<UrlFormat, string>> = {
   youtube: "Les vidéos YouTube arrivent bientôt : colle la transcription en texte libre en attendant.",
   x: "Pas d'API gratuite fiable pour X : colle le texte du post en texte libre.",
   github: "L'import des dépôts GitHub arrive bientôt : colle le README en texte libre en attendant.",
-  pdf: "Les PDF s'importent par glisser-déposer du fichier (bientôt disponible).",
+  pdf: "Télécharge le PDF puis glisse-le sur la fenêtre pour l'importer.",
 };
 
 /**
@@ -64,6 +67,13 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     }
     extracted = extractArticle(deps.parseHtml(res.body, url));
     if (!extracted) return { status: "error", message: "Aucun texte d'article trouvé sur cette page. Colle le texte à la place." };
+  } else if (input.kind === "pdf") {
+    try {
+      extracted = await deps.extractPdf(input.data, input.fileName);
+    } catch {
+      return { status: "error", message: "Ce fichier n'est pas un PDF lisible." };
+    }
+    if (!extracted) return { status: "error", message: "Ce PDF ne contient pas de texte (document scanné ?). Colle le texte à la place." };
   } else {
     const text = cleanText(input.text);
     if (text.length < MIN_TEXT_CHARS) return { status: "error", message: `Texte trop court (${MIN_TEXT_CHARS} caractères au moins).` };
