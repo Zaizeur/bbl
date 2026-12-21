@@ -1,0 +1,75 @@
+import type { Diode } from "@bbl/contracts";
+
+/** Typologies de la spec (couleur d'anneau, distincte des couleurs de diode). */
+export const TYPOLOGIES = {
+  models_api: { label: "Modèles et API", color: "#6366F1" },
+  prompting: { label: "Prompting et contexte", color: "#A78BFA" },
+  agents_tools: { label: "Agents et outils", color: "#22D3EE" },
+  dev_tools: { label: "Outils de dev", color: "#2DD4BF" },
+  evals: { label: "Évaluation et qualité", color: "#F472B6" },
+  data_memory: { label: "Données et mémoire", color: "#C4B5FD" },
+  cost_perf: { label: "Coûts et performance", color: "#94A3B8" },
+  security: { label: "Sécurité", color: "#D6C7A1" },
+} as const;
+export type Typology = keyof typeof TYPOLOGIES;
+
+/** [slug, titre, typologie, diode attendue] : 30 compétences, chaque couleur au moins 3 fois. */
+export const DEMO_SKILLS: [string, string, Typology, Diode][] = [
+  ["appel-api-messages", "Appeler l’API Messages", "models_api", "green"],
+  ["sorties-structurees", "Sorties structurées en JSON", "models_api", "green"],
+  ["choix-du-modele", "Choisir le bon modèle", "models_api", "yellow"],
+  ["streaming", "Réponses en streaming", "models_api", "blue"],
+  ["vision", "Analyser des images", "models_api", "grey"],
+  ["prompt-systeme", "Écrire un prompt système", "prompting", "green"],
+  ["exemples-few-shot", "Exemples few-shot", "prompting", "yellow"],
+  ["cache-de-prompt", "Cache de prompt", "prompting", "orange"],
+  ["fenetre-de-contexte", "Gérer la fenêtre de contexte", "prompting", "blue"],
+  ["chaine-de-pensee", "Raisonnement étendu", "prompting", "red"],
+  ["outils-function-calling", "Utilisation d’outils", "agents_tools", "green"],
+  ["serveur-mcp", "Écrire un serveur MCP", "agents_tools", "blue"],
+  ["boucle-agent", "Boucle d’agent", "agents_tools", "orange"],
+  ["sous-agents", "Sous-agents et délégation", "agents_tools", "grey"],
+  ["computer-use", "Pilotage d’ordinateur", "agents_tools", "red"],
+  ["claude-code-cli", "Claude Code en ligne de commande", "dev_tools", "green"],
+  ["hooks-claude-code", "Hooks de Claude Code", "dev_tools", "yellow"],
+  ["skills", "Créer une skill", "dev_tools", "blue"],
+  ["revue-de-code-ia", "Revue de code assistée", "dev_tools", "grey"],
+  ["evals-de-prompts", "Évaluer ses prompts", "evals", "blue"],
+  ["llm-juge", "LLM comme juge", "evals", "orange"],
+  ["jeux-de-test", "Construire un jeu de test", "evals", "grey"],
+  ["rag-simple", "RAG simple", "data_memory", "yellow"],
+  ["embeddings", "Embeddings et recherche", "data_memory", "red"],
+  ["memoire-agent", "Mémoire d’un agent", "data_memory", "grey"],
+  ["batch", "Traitement par lots", "cost_perf", "green"],
+  ["comptage-tokens", "Compter les tokens", "cost_perf", "grey"],
+  ["injection-de-prompt", "Se protéger de l’injection de prompt", "security", "orange"],
+  ["secrets-et-cles", "Gérer clés et secrets", "security", "blue"],
+  ["bac-a-sable", "Isoler l’exécution de code", "security", "grey"],
+];
+
+/** Arêtes de prérequis et de voisinage entre slugs. */
+export const DEMO_EDGES: [string, string, "prerequisite" | "neighbor" | "replaces"][] = [
+  ["appel-api-messages", "sorties-structurees", "prerequisite"],
+  ["appel-api-messages", "streaming", "prerequisite"],
+  ["appel-api-messages", "outils-function-calling", "prerequisite"],
+  ["prompt-systeme", "exemples-few-shot", "prerequisite"],
+  ["prompt-systeme", "cache-de-prompt", "prerequisite"],
+  ["fenetre-de-contexte", "cache-de-prompt", "neighbor"],
+  ["outils-function-calling", "serveur-mcp", "prerequisite"],
+  ["outils-function-calling", "boucle-agent", "prerequisite"],
+  ["boucle-agent", "sous-agents", "prerequisite"],
+  ["boucle-agent", "computer-use", "neighbor"],
+  ["claude-code-cli", "hooks-claude-code", "prerequisite"],
+  ["claude-code-cli", "skills", "prerequisite"],
+  ["hooks-claude-code", "skills", "neighbor"],
+  ["evals-de-prompts", "llm-juge", "neighbor"],
+  ["jeux-de-test", "evals-de-prompts", "prerequisite"],
+  ["embeddings", "rag-simple", "prerequisite"],
+  ["rag-simple", "memoire-agent", "neighbor"],
+  ["comptage-tokens", "batch", "neighbor"],
+  ["comptage-tokens", "cache-de-prompt", "neighbor"],
+  ["injection-de-prompt", "outils-function-calling", "neighbor"],
+  ["bac-a-sable", "computer-use", "prerequisite"],
+  ["secrets-et-cles", "appel-api-messages", "neighbor"],
+  ["choix-du-modele", "chaine-de-pensee", "neighbor"],
+];
