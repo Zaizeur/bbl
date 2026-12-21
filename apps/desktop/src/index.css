@@ -1,9 +1,78 @@
 @import "tailwindcss";
 
+/* Jetons du design system (Spec v2, section Design system). */
+@theme {
+  --color-bg-0: #070a12;
+  --color-bg-1: #0e1424;
+  --color-text: #e8ecf4;
+  --color-text-2: #a3adc2;
+  --color-diode-grey: #6b7280;
+  --color-diode-blue: #60a5fa;
+  --color-diode-green: #34d399;
+  --color-diode-yellow: #facc15;
+  --color-diode-orange: #fb923c;
+  --color-diode-red: #f87171;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
 :root {
   color-scheme: dark;
-  background: linear-gradient(160deg, #070a12, #0e1424);
-  color: #e8ecf4;
-  font-family: Inter, system-ui, sans-serif;
-  min-height: 100%;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  background: var(--color-bg-0);
+  --glass-1: rgba(255, 255, 255, 0.05);
+  --glass-1-border: rgba(255, 255, 255, 0.1);
+  --glass-2: rgba(255, 255, 255, 0.08);
+  --glass-2-edge: rgba(255, 255, 255, 0.18);
+  --veil: rgba(7, 10, 18, 0.55);
+  --motion: 200ms;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(40vw 40vw at 15% 10%, rgba(99, 102, 241, 0.08), transparent 70%),
+    radial-gradient(35vw 35vw at 85% 90%, rgba(34, 211, 238, 0.08), transparent 70%),
+    linear-gradient(160deg, var(--color-bg-0), var(--color-bg-1));
+}
+
+/* Verre niveau 1 (panneaux) et niveau 2 (cartes, modales). */
+.glass-1 {
+  background: var(--glass-1);
+  border: 1px solid var(--glass-1-border);
+  backdrop-filter: blur(24px);
+}
+.glass-2 {
+  background: var(--glass-2);
+  border: 1px solid var(--glass-1-border);
+  border-top-color: var(--glass-2-edge);
+  backdrop-filter: blur(16px);
+}
+
+/* Réglage « Réduire la transparence ». */
+[data-reduce-transparency="true"] .glass-1,
+[data-reduce-transparency="true"] .glass-2 {
+  backdrop-filter: none;
+  background: var(--color-bg-1);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-diode-blue);
+  outline-offset: 2px;
+}
+
+* {
+  transition-duration: var(--motion);
+  transition-timing-function: ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
+  }
 }
