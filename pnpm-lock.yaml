@@ -115,7 +115,13 @@ importers:
       pdfjs-dist:
         specifier: ^5.7.284
         version: 5.7.284
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
+      '@bbl/demo':
+        specifier: workspace:*
+        version: link:../demo
       '@types/jsdom':
         specifier: ^21.1.7
         version: 21.1.7

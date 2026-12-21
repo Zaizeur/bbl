@@ -1,0 +1,46 @@
+{
+  "item": {
+    "title": "Subagents in Claude Code",
+    "author": "Anthropic",
+    "url": "https://docs.anthropic.com/en/docs/claude-code/sub-agents",
+    "text": "Custom subagents in Claude Code are specialized AI assistants that can be invoked to handle specific types of tasks.\nEach subagent operates in its own context window separate from the main conversation, which helps prevent pollution of the main conversation and keeps it focused on high-level objectives.\nSubagents are stored as Markdown files with YAML frontmatter. Project subagents live in .claude/agents/ and are available in the current project; user subagents live in ~/.claude/agents/ and are available across all your projects.\nYou can grant each subagent access to specific tools. If you omit the tools field, the subagent inherits all tools from the main thread.\nTo encourage more proactive subagent use, include phrases like “use PROACTIVELY” or “MUST BE USED” in your description field.\nStart with Claude-generated agents: we highly recommend generating your initial subagent with Claude and then iterating on it to make it yours."
+  },
+  "output": {
+    "summary": "Claude Code permet de créer des sous-agents spécialisés, chacun avec son propre contexte. On les déclare dans des fichiers Markdown, au niveau du projet ou de l'utilisateur, et on peut limiter leurs outils.",
+    "claims": [
+      {
+        "text": "Dans Claude Code, chaque sous-agent a sa propre fenêtre de contexte, séparée de la conversation principale.",
+        "quote": "Each subagent operates in its own context window separate from the main conversation",
+        "sort": "fact",
+        "product": "Claude Code"
+      },
+      {
+        "text": "Les sous-agents d'un projet se rangent dans .claude/agents/ ; ceux de l'utilisateur dans ~/.claude/agents/.",
+        "quote": "Project subagents live in .claude/agents/ and are available in the current project; user subagents live in ~/.claude/agents/",
+        "sort": "fact",
+        "product": "Claude Code"
+      },
+      {
+        "text": "Sans champ tools, un sous-agent hérite de tous les outils du fil principal.",
+        "quote": "If you omit the tools field, the subagent inherits all tools from the main thread.",
+        "sort": "fact",
+        "product": "Claude Code"
+      },
+      {
+        "text": "Écrire « use PROACTIVELY » dans la description pousse Claude Code à déléguer plus souvent au sous-agent.",
+        "quote": "include phrases like \"use PROACTIVELY\" or \"MUST BE USED\" in your description field",
+        "sort": "practice",
+        "product": "Claude Code"
+      },
+      {
+        "text": "Un sous-agent coûte deux fois moins cher que l'agent principal.",
+        "quote": "subagents cost half as much as the main agent",
+        "sort": "fact",
+        "product": "Claude Code"
+      }
+    ],
+    "typology": "agents_tools",
+    "skill": { "existing": false, "slug": "sous-agents-claude-code", "title": "Sous-agents de Claude Code", "level": "intermediate" },
+    "relevance": { "profile": 5, "actionability": 4, "why": "Tu utilises Claude Code : les sous-agents gardent ton contexte propre sur les longues tâches." }
+  }
+}

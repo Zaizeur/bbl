@@ -4,3 +4,4 @@ export * from "./extract";
 export * from "./repo";
 export * from "./import-source";
 export * from "./pdf";
+export * from "./extractor";
