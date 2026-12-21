@@ -1,13 +1,40 @@
+mod claude;
+
 /// Version de l'app exposée à la webview (sert de test de fumée de l'IPC).
 #[tauri::command]
 fn app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// État de Claude Code : installé, version, connecté (sans jamais lire de jeton).
+#[tauri::command]
+async fn claude_status() -> claude::ClaudeStatus {
+    tauri::async_runtime::spawn_blocking(claude::status).await.unwrap_or(claude::ClaudeStatus {
+        installed: false,
+        version: None,
+        logged_in: false,
+    })
+}
+
+/// Un appel LLM via `claude -p` ; la webview valide ensuite la sortie avec Zod.
+#[tauri::command]
+async fn llm_call(
+    agent: String,
+    route: claude::Route,
+    system_prompt: String,
+    input: String,
+    json_schema: String,
+) -> claude::LlmCallResult {
+    let args = claude::LlmCallArgs { agent, route, system_prompt, input, json_schema };
+    tauri::async_runtime::spawn_blocking(move || claude::call(args))
+        .await
+        .unwrap_or_else(|e| claude::LlmCallResult::Err { error: format!("cli_error: {e}"), resume_at: None })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_version])
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call])
         .run(tauri::generate_context!())
         .expect("échec du lancement de BBL");
 }
