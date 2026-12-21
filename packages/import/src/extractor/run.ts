@@ -1,0 +1,97 @@
+import type { BblEvents, KnowledgeItem, LlmRoute, LlmUsage, Provider, Source } from "@bbl/contracts";
+import type { z } from "zod";
+import type { SqlDb } from "../repo";
+import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
+import { checkQuotes } from "./quotes";
+import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./schema";
+
+type TrustLevel = Source["trustLevel"];
+
+/** Au-delà, le contenu est tronqué (environ 15 000 tokens) pour garder un coût prévisible. */
+export const MAX_INPUT_CHARS = 60_000;
+
+export interface ExtractorContext {
+  profile: { typologies: string[]; level: string; tools: string[]; goal: string | null };
+  /** Compétences existantes (slug et titre), pour rattacher plutôt que dupliquer. */
+  skills: { slug: string; title: string }[];
+  typologies: readonly [string, ...string[]];
+}
+
+/** Entrée de l'Extracteur : début stable (profil, arbre) puis contenu variable à la fin, pour le cache de prompt. */
+export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext): string {
+  const text = item.text.length > MAX_INPUT_CHARS ? `${item.text.slice(0, MAX_INPUT_CHARS)}\n[… contenu tronqué]` : item.text;
+  return [
+    "## Profil",
+    `Intérêts : ${ctx.profile.typologies.join(", ") || "non précisés"}`,
+    `Niveau : ${ctx.profile.level}`,
+    `Outils : ${ctx.profile.tools.join(", ") || "non précisés"}`,
+    `Objectif : ${ctx.profile.goal ?? "non précisé"}`,
+    "## Typologies possibles",
+    ctx.typologies.join(", "),
+    "## Compétences existantes (slug : titre)",
+    ctx.skills.map((s) => `${s.slug} : ${s.title}`).join("\n") || "aucune",
+    "## Contenu importé",
+    `Titre : ${item.title}`,
+    `Auteur : ${item.author ?? "inconnu"} · Publié : ${item.publishedAt ?? "date inconnue"} · URL : ${item.canonicalUrl ?? "aucune"}`,
+    "",
+    text,
+  ].join("\n");
+}
+
+const TRUST_WEIGHT: Record<TrustLevel, number> = { A: 1, B: 0.7, C: 0.4 };
+
+/** Score P·A·N·C de la spec, entre 0 et 1. N vaut 1 pour une compétence nouvelle, 0,3 sinon. */
+export function relevanceScore(out: Pick<ExtractorOutput, "relevance" | "skill">, trust: TrustLevel): number {
+  const n = out.skill.existing ? 0.3 : 1;
+  const s = 0.35 * (out.relevance.profile / 5) + 0.25 * (out.relevance.actionability / 5) + 0.2 * n + 0.2 * TRUST_WEIGHT[trust];
+  return Math.round(s * 100) / 100;
+}
+
+export type ExtractionResult =
+  | { ok: true; output: ExtractorOutput; rejected: ExtractedClaim[]; score: number; usage: LlmUsage }
+  | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled" | "no_valid_claim"; message: string; resumeAt?: string };
+
+/** Un appel à l'Extracteur, puis le contrôle des citations en code. */
+export async function runExtractor(
+  item: KnowledgeItem, trust: TrustLevel, ctx: ExtractorContext,
+  deps: { provider: Provider; route: LlmRoute; signal?: AbortSignal },
+): Promise<ExtractionResult> {
+  const schema = extractorSchema(ctx.typologies) as z.ZodType<ExtractorOutput>;
+  const res = await deps.provider.call<ExtractorOutput>({
+    agent: "extractor", promptVersion: EXTRACTOR_PROMPT_VERSION, route: deps.route,
+    systemPrompt: EXTRACTOR_SYSTEM_PROMPT, input: buildExtractorInput(item, ctx), schema, signal: deps.signal,
+  });
+  if (!res.ok) return res;
+  const { kept, rejected } = checkQuotes(item.text, res.value.claims);
+  if (kept.length === 0) {
+    return { ok: false, error: "no_valid_claim", message: "Aucune affirmation n'a de citation exacte dans la source : contenu non classé." };
+  }
+  const known = new Set(ctx.skills.map((s) => s.slug));
+  const skill = { ...res.value.skill, existing: res.value.skill.existing && known.has(res.value.skill.slug) };
+  const output = { ...res.value, claims: kept, skill };
+  return { ok: true, output, rejected, score: relevanceScore(output, trust), usage: res.usage };
+}
+
+/**
+ * Enregistre une extraction : affirmations (statut « current », les règles de confiance viennent en PR11),
+ * lien vers la compétence existante, ou événement skill.proposed pour l'Inbox.
+ */
+export async function saveExtraction(
+  db: SqlDb, item: KnowledgeItem, result: Extract<ExtractionResult, { ok: true }>,
+  deps: { newId(): string; emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void },
+): Promise<string[]> {
+  const { output, score } = result;
+  const skillRow = output.skill.existing ? (await db.all("SELECT id FROM skill WHERE slug = ?", [output.skill.slug]))[0] : undefined;
+  const ids: string[] = [];
+  for (const c of output.claims) {
+    const id = deps.newId();
+    ids.push(id);
+    await db.run("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,?,?,?,'current')",
+      [id, item.id, c.text, c.quote, c.sort, c.product]);
+    if (skillRow) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillRow.id as string, id]);
+  }
+  await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, status = 'classified' WHERE id = ?",
+    [output.summary, output.typology, score, item.id]);
+  if (!skillRow) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
+  return ids;
+}

@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, test } from "vitest";
+import { PRESETS, type KnowledgeItem } from "@bbl/contracts";
+import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
+import fixture from "./fixtures/subagents.json";
+import { buildExtractorInput, checkQuotes, EXTRACTOR_PROMPT_VERSION, MAX_INPUT_CHARS, relevanceScore, runExtractor, saveExtraction, type ExtractorContext } from "./index";
+
+const migration = readFileSync(new URL("../../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const route = PRESETS.balanced.extractor;
+
+const item: KnowledgeItem = {
+  id: "item-1", sourceId: "src-1", canonicalUrl: fixture.item.url, title: fixture.item.title, author: fixture.item.author,
+  publishedAt: null, importedAt: "2026-12-21T17:00:00.000Z", text: fixture.item.text, summary: null, typology: null,
+  simhash: null, score: null, status: "pending",
+};
+const ctx: ExtractorContext = {
+  profile: { typologies: ["agents_tools"], level: "intermediate", tools: ["Claude Code"], goal: "Automatiser mes revues de code" },
+  skills: [{ slug: "prompt-caching", title: "Cache de prompt" }],
+  typologies: Object.keys(TYPOLOGIES) as [string, ...string[]],
+};
+
+function provider(output: unknown = fixture.output, c = ctx) {
+  return new FakeProvider([{ agent: "extractor", promptVersion: EXTRACTOR_PROMPT_VERSION, input: buildExtractorInput(item, c), output }]);
+}
+
+describe("contrôle des citations", () => {
+  test("garde les citations exactes malgré guillemets typographiques et espaces, rejette l'inventé", () => {
+    const { kept, rejected } = checkQuotes(fixture.item.text, fixture.output.claims as never);
+    expect(kept).toHaveLength(4);
+    expect(rejected.map((c) => c.quote)).toEqual(["subagents cost half as much as the main agent"]);
+  });
+  test("refuse une citation trop courte ou retouchée", () => {
+    const claim = (quote: string) => ({ text: "x", quote, sort: "fact" as const, product: null });
+    expect(checkQuotes("Each subagent operates in its own context window.", [claim("Each"), claim("Each subagent operates in its own context windows")]).kept).toHaveLength(0);
+  });
+});
+
+describe("Extracteur", () => {
+  test("entrée : profil et arbre d'abord, contenu à la fin, tronqué au-delà de la limite", () => {
+    const input = buildExtractorInput(item, ctx);
+    expect(input.indexOf("## Profil")).toBeLessThan(input.indexOf("## Contenu importé"));
+    expect(input.endsWith(item.text)).toBe(true);
+    const long = buildExtractorInput({ ...item, text: "a".repeat(MAX_INPUT_CHARS + 10) }, ctx);
+    expect(long).toContain("[… contenu tronqué]");
+  });
+
+  test("rejoue la fixture : 4 affirmations gardées, 1 rejetée, score calculé", async () => {
+    const r = await runExtractor(item, "A", ctx, { provider: provider(), route });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.output.claims).toHaveLength(4);
+    expect(r.rejected).toHaveLength(1);
+    expect(r.score).toBe(0.95);
+  });
+
+  test("un slug « existant » inconnu de l'arbre devient une proposition", async () => {
+    const out = { ...fixture.output, skill: { ...fixture.output.skill, existing: true } };
+    const r = await runExtractor(item, "C", ctx, { provider: provider(out), route });
+    expect(r.ok && r.output.skill.existing).toBe(false);
+  });
+
+  test("schéma invalide, aucune citation valide, limite d'abonnement", async () => {
+    expect(await runExtractor(item, "C", ctx, { provider: provider({ ...fixture.output, typology: "cuisine" }), route }))
+      .toMatchObject({ ok: false, error: "invalid_schema" });
+    const fake = fixture.output.claims.map((c) => ({ ...c, quote: "texte qui n'est nulle part dans la source" }));
+    expect(await runExtractor(item, "C", ctx, { provider: provider({ ...fixture.output, claims: fake }), route }))
+      .toMatchObject({ ok: false, error: "no_valid_claim" });
+    const limited = new FakeProvider([], { rateLimitAfter: 0 });
+    expect(await runExtractor(item, "C", ctx, { provider: limited, route })).toMatchObject({ ok: false, error: "rate_limited" });
+  });
+
+  test("score : profil, actionnabilité, nouveauté, confiance", () => {
+    const base = { relevance: { profile: 0, actionability: 0, why: "-" }, skill: { existing: true, slug: "x", title: "x", level: "beginner" as const } };
+    expect(relevanceScore(base, "C")).toBe(0.14);
+    expect(relevanceScore({ relevance: { profile: 5, actionability: 5, why: "-" }, skill: { ...base.skill, existing: false } }, "A")).toBe(1);
+  });
+});
+
+describe("enregistrement", () => {
+  function db() {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(migration);
+    sqlite.exec(`INSERT INTO source (id, kind, trust_level) VALUES ('src-1','manual','A');
+      INSERT INTO knowledge_item (id, source_id, title, imported_at, text, status) VALUES ('item-1','src-1','t','2026-12-21T17:00:00Z','x','pending');
+      INSERT INTO skill (id, slug, title, typology, level) VALUES ('sk-1','sous-agents-claude-code','Sous-agents','agents_tools','intermediate');`);
+    return { sqlite, sql: { run: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).all(...p) as Record<string, unknown>[] } };
+  }
+
+  test("nouvelle compétence : affirmations enregistrées, contenu classé, skill.proposed émis", async () => {
+    const { sqlite, sql } = db();
+    const r = await runExtractor(item, "A", ctx, { provider: provider(), route });
+    if (!r.ok) throw new Error(r.message);
+    const events: unknown[] = [];
+    let n = 0;
+    const ids = await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: (name, data) => events.push({ name, data }) });
+    expect(ids).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(sqlite.prepare("SELECT status, typology, score FROM knowledge_item").get()).toEqual({ status: "classified", typology: "agents_tools", score: 0.95 });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim").get()).toEqual({ n: 0 });
+    expect(events).toEqual([{ name: "skill.proposed", data: { itemId: "item-1", slug: "sous-agents-claude-code", title: "Sous-agents de Claude Code" } }]);
+  });
+
+  test("compétence existante : affirmations rattachées, pas de proposition", async () => {
+    const { sqlite, sql } = db();
+    const c2 = { ...ctx, skills: [{ slug: "sous-agents-claude-code", title: "Sous-agents" }] };
+    const out = { ...fixture.output, skill: { ...fixture.output.skill, existing: true } };
+    const r = await runExtractor(item, "A", c2, { provider: provider(out, c2), route });
+    if (!r.ok) throw new Error(r.message);
+    const events: unknown[] = [];
+    let n = 0;
+    await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: (name) => events.push(name) });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim WHERE skill_id = 'sk-1'").get()).toEqual({ n: 4 });
+    expect(events).toEqual([]);
+  });
+});

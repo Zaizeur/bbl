@@ -12,9 +12,11 @@
   "dependencies": {
     "@bbl/contracts": "workspace:*",
     "@mozilla/readability": "^0.6.0",
-    "pdfjs-dist": "^5.7.284"
+    "pdfjs-dist": "^5.7.284",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@bbl/demo": "workspace:*",
     "@types/jsdom": "^21.1.7",
     "@types/node": "^22.0.0",
     "jsdom": "^25.0.0",
