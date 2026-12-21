@@ -73,6 +73,25 @@ importers:
         specifier: ^3.0.0
         version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)
 
+  packages/demo:
+    dependencies:
+      '@bbl/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      zod:
+        specifier: ^3.24.0
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(jsdom@25.0.1)(lightningcss@1.33.0)
+
 packages:
 
   '@asamuzakjp/css-color@3.2.0':
