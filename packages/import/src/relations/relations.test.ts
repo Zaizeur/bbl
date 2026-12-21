@@ -1,0 +1,109 @@
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, test } from "vitest";
+import { PRESETS } from "@bbl/contracts";
+import { FakeProvider } from "@bbl/demo";
+import { decide, effectiveTrust, initialStatus, JUDGE_PROMPT_VERSION, judgeInput, nearbyClaims, relateItemClaims, undoStatusEvent, type Judgement } from "./index";
+
+const migration = readFileSync(new URL("../../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const route = PRESETS.balanced.relation_judge;
+
+describe("règles de confiance (code)", () => {
+  test("A seulement sur les produits de l'éditeur", () => {
+    expect(effectiveTrust("A", "Claude", "Claude Code")).toBe("A");
+    expect(effectiveTrust("A", "Claude", "claude")).toBe("A");
+    expect(effectiveTrust("A", "GPT", "Claude")).toBe("B");
+    expect(effectiveTrust("A", null, "Claude")).toBe("B");
+    expect(effectiveTrust("C", "Claude", "Claude")).toBe("C");
+  });
+  test("tableau de la spec : seul A rend obsolète, B et C contestent", () => {
+    expect(decide("replaces", "A", "B")).toEqual({ oldStatus: "obsolete", supersede: true, stored: "replaces" });
+    expect(decide("contradicts", "A", "A")).toMatchObject({ oldStatus: "obsolete" });
+    expect(decide("contradicts", "C", "A")).toEqual({ newStatus: "contested", supersede: false, stored: "contradicts" });
+    expect(decide("replaces", "B", "C")).toEqual({ newStatus: "contested", oldStatus: "contested", supersede: false, stored: "replaces" });
+    expect(decide("refines", "C", "A")).toEqual({ supersede: false, stored: "refines" });
+    expect(decide("same", "A", "C").stored).toBeNull();
+  });
+  test("une pratique de source C est à tester", () => {
+    expect(initialStatus("practice", "C")).toBe("to_test");
+    expect(initialStatus("practice", "B")).toBe("current");
+    expect(initialStatus("fact", "C")).toBe("current");
+  });
+});
+
+test("paires proches : même produit, autre contenu, mots en commun", () => {
+  const fresh = { id: "n", itemId: "i2", text: "La fenêtre de contexte de Claude Sonnet passe à un million de tokens", product: "Claude" };
+  const known = [
+    { id: "o1", itemId: "i1", text: "La fenêtre de contexte de Claude Sonnet est de 200 000 tokens", product: "Claude" },
+    { id: "o2", itemId: "i1", text: "La fenêtre de contexte de GPT est de 400 000 tokens", product: "GPT" },
+    { id: "o3", itemId: "i2", text: "La fenêtre de contexte de Claude Sonnet est grande", product: "Claude" },
+    { id: "o4", itemId: "i1", text: "Les sous-agents ont leurs propres outils", product: "Claude" },
+  ];
+  expect(nearbyClaims(fresh, known).map((c) => c.id)).toEqual(["o1"]);
+});
+
+describe("Juge de relations et journal des statuts", () => {
+  const DATE_OLD = "2026-01-10T00:00:00Z";
+  const DATE_NEW = "2026-12-10T00:00:00Z";
+  const OLD = "La fenêtre de contexte de Claude Sonnet est de 200 000 tokens";
+  const NEW = "La fenêtre de contexte de Claude Sonnet passe à un million de tokens";
+
+  function setup(oldTrust: string, newTrust: string, judgement: Judgement, rateLimitAfter?: number) {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(migration);
+    sqlite.exec(`INSERT INTO source (id, kind, product, trust_level) VALUES ('s-old','manual','Claude','${oldTrust}'), ('s-new','manual','Claude','${newTrust}');
+      INSERT INTO knowledge_item (id, source_id, title, published_at, imported_at, text, status) VALUES
+        ('i-old','s-old','a','${DATE_OLD}','${DATE_OLD}','x','classified'), ('i-new','s-new','b','${DATE_NEW}','${DATE_NEW}','y','classified');
+      INSERT INTO claim (id, item_id, text, quote, sort, product) VALUES ('c-old','i-old','${OLD}','q','fact','Claude'), ('c-new','i-new','${NEW}','q','fact','Claude');`);
+    const provider = new FakeProvider([{ agent: "relation_judge", promptVersion: JUDGE_PROMPT_VERSION,
+      input: judgeInput({ id: "c-old", text: OLD, date: DATE_OLD }, { id: "c-new", text: NEW, date: DATE_NEW }), output: judgement }], { rateLimitAfter });
+    const events: unknown[] = [];
+    let n = 0;
+    const deps = { provider, route, newId: () => `e${++n}`, now: () => "2026-12-21T18:00:00Z", emit: (_: string, d: unknown) => events.push(d) };
+    const sql = { run: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).all(...p) as Record<string, unknown>[] };
+    const claim = (id: string) => sqlite.prepare("SELECT status, superseded_by FROM claim WHERE id = ?").get(id);
+    return { sqlite, sql, deps, events, claim };
+  }
+  const replaces: Judgement = { relation: "replaces", evidence: "Nouvelle limite annoncée." };
+
+  test("l'éditeur (A) rend l'ancienne obsolète, avec lien, journal et événement", async () => {
+    const { sql, deps, events, claim, sqlite } = setup("B", "A", replaces);
+    expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ pairs: 1, judged: 1, changes: 1 });
+    expect(claim("c-old")).toEqual({ status: "obsolete", superseded_by: "c-new" });
+    expect(claim("c-new")).toMatchObject({ status: "current" });
+    expect(sqlite.prepare("SELECT type, evidence FROM claim_relation").get()).toEqual({ type: "replaces", evidence: "Nouvelle limite annoncée." });
+    expect(events).toEqual([{ claimId: "c-old", from: "current", to: "obsolete", cause: "source" }]);
+  });
+
+  test("une source C contre l'éditeur : seule la nouvelle est contestée", async () => {
+    const { sql, deps, claim } = setup("A", "C", { relation: "contradicts", evidence: "Chiffres incompatibles." });
+    await relateItemClaims(sql, "i-new", deps);
+    expect(claim("c-old")).toMatchObject({ status: "current" });
+    expect(claim("c-new")).toMatchObject({ status: "contested" });
+  });
+
+  test("B contre C : les deux sont contestées ; « précise » ne change aucun statut", async () => {
+    const a = setup("C", "B", replaces);
+    await relateItemClaims(a.sql, "i-new", a.deps);
+    expect([a.claim("c-old"), a.claim("c-new")]).toMatchObject([{ status: "contested" }, { status: "contested" }]);
+    const b = setup("C", "B", { relation: "refines", evidence: "Autre version." });
+    expect(await relateItemClaims(b.sql, "i-new", b.deps)).toMatchObject({ changes: 0 });
+    expect(b.sqlite.prepare("SELECT type FROM claim_relation").get()).toEqual({ type: "refines" });
+  });
+
+  test("annuler restaure l'état précédent et retire le lien, une seule fois", async () => {
+    const { sql, deps, claim, sqlite } = setup("B", "A", replaces);
+    await relateItemClaims(sql, "i-new", deps);
+    const ev = sqlite.prepare("SELECT id FROM claim_event WHERE claim_id = 'c-old'").get() as { id: string };
+    expect(await undoStatusEvent(sql, ev.id, deps)).toBe(true);
+    expect(claim("c-old")).toEqual({ status: "current", superseded_by: null });
+    expect(await undoStatusEvent(sql, ev.id, deps)).toBe(false);
+    expect(sqlite.prepare("SELECT cause, undoable FROM claim_event ORDER BY rowid DESC LIMIT 1").get()).toEqual({ cause: "arbitration", undoable: 0 });
+  });
+
+  test("la limite d'abonnement arrête le juge sans rien changer", async () => {
+    const { sql, deps, claim } = setup("B", "A", replaces, 0);
+    expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ judged: 0, changes: 0, rateLimited: { resumeAt: "2026-01-01T05:00:00Z" } });
+    expect(claim("c-old")).toMatchObject({ status: "current" });
+  });
+});
