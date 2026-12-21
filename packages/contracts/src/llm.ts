@@ -1,0 +1,91 @@
+import { z } from "zod";
+
+export const Model = z.enum(["haiku", "sonnet", "opus"]);
+export const Effort = z.enum(["low", "medium", "high"]);
+export type Model = z.infer<typeof Model>;
+export type Effort = z.infer<typeof Effort>;
+
+/** Les 8 agents LLM de la spec (section « Agents : la plus petite architecture qui marche »). */
+export const AgentId = z.enum([
+  "extractor",
+  "relation_judge",
+  "web_verifier",
+  "author",
+  "pedagogy_verifier",
+  "grader",
+  "designer",
+  "reviewer",
+]);
+export type AgentId = z.infer<typeof AgentId>;
+
+export const LlmRoute = z.object({ model: Model, effort: Effort, enabled: z.boolean() });
+export type LlmRoute = z.infer<typeof LlmRoute>;
+
+export const Preset = z.enum(["economy", "balanced", "max_quality"]);
+export type Preset = z.infer<typeof Preset>;
+
+const r = (model: Model, effort: Effort, enabled = true): LlmRoute => ({ model, effort, enabled });
+
+/** Préréglages Économe / Équilibré (défaut) / Qualité max, repris du tableau de la spec. */
+export const PRESETS: Record<Preset, Record<AgentId, LlmRoute>> = {
+  economy: {
+    extractor: r("haiku", "medium"),
+    relation_judge: r("haiku", "low"),
+    web_verifier: r("sonnet", "low", false),
+    author: r("sonnet", "medium"),
+    pedagogy_verifier: r("haiku", "medium"),
+    grader: r("haiku", "low"),
+    designer: r("sonnet", "medium"),
+    reviewer: r("haiku", "medium"),
+  },
+  balanced: {
+    extractor: r("sonnet", "medium"),
+    relation_judge: r("haiku", "low"),
+    web_verifier: r("sonnet", "low"),
+    author: r("sonnet", "high"),
+    pedagogy_verifier: r("sonnet", "low"),
+    grader: r("haiku", "low"),
+    designer: r("sonnet", "high"),
+    reviewer: r("sonnet", "medium"),
+  },
+  max_quality: {
+    extractor: r("sonnet", "high"),
+    relation_judge: r("sonnet", "low"),
+    web_verifier: r("sonnet", "medium"),
+    author: r("opus", "high"),
+    pedagogy_verifier: r("sonnet", "medium"),
+    grader: r("sonnet", "low"),
+    designer: r("opus", "high"),
+    reviewer: r("opus", "medium"),
+  },
+};
+
+export interface LlmRequest<T> {
+  agent: AgentId;
+  promptVersion: string;
+  route: LlmRoute;
+  systemPrompt: string;
+  /** Dossier de connaissances : début stable, partie variable à la fin (cache de prompt). */
+  input: string;
+  schema: z.ZodType<T>;
+  signal?: AbortSignal;
+}
+
+export const LlmUsage = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  durationMs: z.number().int().nonnegative(),
+});
+export type LlmUsage = z.infer<typeof LlmUsage>;
+
+export type LlmResult<T> =
+  | { ok: true; value: T; usage: LlmUsage; attempts: number }
+  | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled"; message: string; resumeAt?: string };
+
+/** Contrat commun : Claude Code CLI en V1, faux fournisseur en test, clé API plus tard. */
+export interface Provider {
+  readonly id: "claude_code" | "fake" | "api";
+  status(): Promise<{ ready: boolean; detail: string }>;
+  call<T>(req: LlmRequest<T>): Promise<LlmResult<T>>;
+}
