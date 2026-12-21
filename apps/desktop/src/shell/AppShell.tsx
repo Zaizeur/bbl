@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { GlassPanel } from "../ui/GlassPanel";
 import { SCREENS, type ScreenId } from "./screens";
 
 /** Coque de l'app : barre latérale en verre, navigation au clavier, écran actif. */
@@ -36,13 +35,12 @@ export function AppShell({ render }: { render?: (id: ScreenId) => ReactNode }) {
           </button>
         ))}
       </nav>
-      <main className="flex-1">
-        {render?.(active) ?? (
-          <GlassPanel>
-            <h1 className="text-2xl font-semibold">{screen.label}</h1>
-            <p className="mt-2 text-[var(--color-text-2)]">{screen.hint}</p>
-          </GlassPanel>
-        )}
+      <main className="flex flex-1 flex-col gap-4">
+        <header className="px-2 pt-2">
+          <h1 className="text-2xl font-semibold">{screen.label}</h1>
+          <p className="mt-1 text-sm text-[var(--color-text-2)]">{screen.hint}</p>
+        </header>
+        {render?.(active)}
       </main>
     </div>
   );
