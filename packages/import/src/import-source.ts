@@ -1,4 +1,5 @@
 import { KnowledgeItem, type Source } from "@bbl/contracts";
+import { publisherFor } from "./catalog";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
 import type { ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
@@ -93,12 +94,16 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   return near ? { status: "duplicate", item, duplicateOf: near.id } : { status: "imported", item };
 }
 
-/** Source manuelle par domaine, niveau C tant que le catalogue (PR20) ne la reconnaît pas. */
+/**
+ * Source manuelle par domaine et par éditeur (deux organisations de github.com restent séparées) :
+ * niveau A si le catalogue reconnaît l'adresse, sinon C.
+ */
 async function manualSource(domain: string | null, url: string | null, deps: ImportDeps): Promise<Source> {
-  const found = await deps.repo.findManualSource(domain);
+  const product = (url && publisherFor(url)?.name) || null;
+  const found = await deps.repo.findManualSource(domain, product);
   if (found) return found;
   const source: Source = {
-    id: deps.newId(), kind: "manual", url: url ? new URL(url).origin : null, domain, product: null, trustLevel: "C", userTrusted: false,
+    id: deps.newId(), kind: "manual", url: url ? new URL(url).origin : null, domain, product, trustLevel: product ? "A" : "C", userTrusted: false,
   };
   await deps.repo.insertSource(source);
   return source;

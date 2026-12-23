@@ -1,9 +1,8 @@
 import type { ClaimStatus, Source } from "@bbl/contracts";
+import { isOwnProduct } from "../catalog";
 
 export type Trust = Source["trustLevel"];
 export type Relation = "same" | "refines" | "contradicts" | "replaces" | "unrelated";
-
-const norm = (p: string | null) => p?.trim().toLowerCase() || null;
 
 /**
  * Le niveau A dépend du produit : un éditeur n'est officiel que sur ses propres produits
@@ -12,9 +11,7 @@ const norm = (p: string | null) => p?.trim().toLowerCase() || null;
 export function effectiveTrust(sourceTrust: Trust, sourceProduct: string | null, claimProduct: string | null, userTrusted = false): Trust {
   // Une source que l'utilisateur a marquée fiable compte au moins comme B (spec, niveaux de confiance).
   if (sourceTrust !== "A") return userTrusted ? "B" : sourceTrust;
-  const s = norm(sourceProduct);
-  const c = norm(claimProduct);
-  return s && c && (c === s || c.startsWith(`${s} `)) ? "A" : "B";
+  return isOwnProduct(sourceProduct, claimProduct) ? "A" : "B";
 }
 
 /** Statut à l'arrivée : une pratique venant d'une source C est « à tester ». */

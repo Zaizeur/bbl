@@ -119,6 +119,20 @@ describe("importSource", () => {
     expect(db.prepare("SELECT count(*) AS n FROM knowledge_item_fts WHERE knowledge_item_fts MATCH 'parallele OR parallèle'").get()).toEqual({ n: 1 });
   });
 
+  test("une adresse du catalogue donne une source A, sans la partager avec le reste du domaine", async () => {
+    const official = "https://github.com/anthropics";
+    const other = "https://github.com/quelquun";
+    const { db, deps } = setup({
+      [official]: { body: page("Anthropic", PARA) },
+      [other]: { body: page("Autre", "Les modèles de diffusion génèrent des images à partir de bruit gaussien, étape par étape. ".repeat(4)) },
+    });
+    await importSource({ kind: "url", url: official }, deps);
+    await importSource({ kind: "url", url: other }, deps);
+    expect(db.prepare("SELECT product, trust_level FROM source ORDER BY trust_level").all()).toEqual([
+      { product: "Anthropic", trust_level: "A" }, { product: null, trust_level: "C" },
+    ]);
+  });
+
   test("réimporter la même URL ne refait ni réseau ni insertion", async () => {
     const { db, deps, fetched } = setup({ [url]: { body: page("Les sous-agents", PARA) } });
     await importSource({ kind: "url", url }, deps);
