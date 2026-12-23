@@ -43,3 +43,36 @@ test("statut : guide l’utilisateur s’il n’est pas connecté", async () => 
   const { p } = setup([{ installed: true, version: "2.1.0", loggedIn: false }]);
   expect(await p.status()).toMatchObject({ ready: false });
 });
+
+test("annulation : arrête l’appel en cours côté Rust", async () => {
+  const ctrl = new AbortController();
+  const calls: [string, Record<string, unknown>][] = [];
+  let finish: (v: unknown) => void = () => {};
+  const invoke = vi.fn(async (cmd: string, args: Record<string, unknown>) => {
+    calls.push([cmd, args]);
+    if (cmd === "llm_call") return new Promise((r) => (finish = r));
+    if (cmd === "llm_cancel") return finish({ error: "cancelled: appel annulé" }), true;
+  });
+  const p = new ClaudeCodeProvider(invoke as never, { record: () => {} });
+  const pending = p.call({ ...req, signal: ctrl.signal });
+  await Promise.resolve();
+  ctrl.abort();
+  const r = await pending;
+  expect(!r.ok && r.error).toBe("cancelled");
+  const callId = calls[0]![1].callId;
+  expect(calls[1]).toEqual(["llm_cancel", { callId }]);
+});
+
+test("traces : vrai nom du modèle quand le CLI le donne", async () => {
+  const { p, traces } = setup([{ raw: '{"summary":"ok"}', usage: { ...usage, model: "claude-sonnet-5-6" } }]);
+  await p.call(req);
+  expect(traces[0]?.model).toBe("claude-sonnet-5-6");
+});
+
+test("statut : signale une clé API qui passerait avant l’abonnement", async () => {
+  const { p } = setup([{ installed: true, version: "2.1.355", loggedIn: true, authMethod: "claude.ai", apiKeyInEnv: true }]);
+  const s = await p.status();
+  expect(s.ready).toBe(true);
+  expect(s.detail).toMatch(/connexion : claude\.ai/);
+  expect(s.detail).toMatch(/clé API.*facturé/);
+});

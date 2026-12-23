@@ -76,6 +76,8 @@ export const LlmUsage = z.object({
   outputTokens: z.number().int().nonnegative(),
   cacheReadTokens: z.number().int().nonnegative(),
   durationMs: z.number().int().nonnegative(),
+  /** Identifiant réel du modèle servi (ex. claude-sonnet-5-6), quand le CLI le donne. */
+  model: z.string().optional(),
 });
 export type LlmUsage = z.infer<typeof LlmUsage>;
 

@@ -13,28 +13,37 @@ async fn claude_status() -> claude::ClaudeStatus {
         installed: false,
         version: None,
         logged_in: false,
+        auth_method: None,
+        api_key_in_env: false,
     })
 }
 
 /// Un appel LLM via `claude -p` ; la webview valide ensuite la sortie avec Zod.
 #[tauri::command]
 async fn llm_call(
+    call_id: String,
     agent: String,
     route: claude::Route,
     system_prompt: String,
     input: String,
     json_schema: String,
 ) -> claude::LlmCallResult {
-    let args = claude::LlmCallArgs { agent, route, system_prompt, input, json_schema };
+    let args = claude::LlmCallArgs { call_id, agent, route, system_prompt, input, json_schema };
     tauri::async_runtime::spawn_blocking(move || claude::call(args))
         .await
         .unwrap_or_else(|e| claude::LlmCallResult::Err { error: format!("cli_error: {e}"), resume_at: None })
 }
 
+/// Arrête un appel `llm_call` en cours (bouton Annuler, tâche retirée de la file).
+#[tauri::command]
+fn llm_cancel(call_id: String) -> bool {
+    claude::cancel(&call_id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call])
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel])
         .run(tauri::generate_context!())
         .expect("échec du lancement de BBL");
 }
