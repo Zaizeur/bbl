@@ -1,16 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { InboxView } from "./classer/InboxView";
+import { startClasser, type Classer } from "./classer/runtime";
 import { ClaudeCodeProvider } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { AppShell } from "./shell/AppShell";
 
-// Les traces seront écrites en base quand la couche SQLite de l'app sera branchée.
+// La vérification de connexion n'écrit pas de trace.
 const defaultCheck: ClaudeCheck = () => new ClaudeCodeProvider(invoke as never, { record: () => {} }).status();
 
-export function App({ checkClaude = defaultCheck }: { checkClaude?: ClaudeCheck }) {
+interface AppProps {
+  checkClaude?: ClaudeCheck;
+  classer?: typeof startClasser;
+}
+
+export function App({ checkClaude = defaultCheck, classer: start = startClasser }: AppProps) {
   const [onboarding, setOnboarding] = useState(loadOnboarding);
+  const [classer, setClasser] = useState<Classer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // La file reprend dès l'ouverture de l'app, même sans passer par la boîte de réception.
+  useEffect(() => {
+    if (onboarding.done) start(onboarding.profile).then(setClasser, (e: unknown) => setError(String(e)));
+  }, [onboarding.done]);
   if (!onboarding.done) {
     return (
       <Onboarding
@@ -22,5 +35,14 @@ export function App({ checkClaude = defaultCheck }: { checkClaude?: ClaudeCheck 
       />
     );
   }
-  return <AppShell render={(id) => (id === "settings" ? <AgentSettingsView /> : undefined)} />;
+  return (
+    <AppShell
+      render={(id) => {
+        if (id === "settings") return <AgentSettingsView />;
+        if (id !== "inbox") return undefined;
+        if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} notice={classer.notice} subscribe={classer.subscribe} />;
+        return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
+      }}
+    />
+  );
 }

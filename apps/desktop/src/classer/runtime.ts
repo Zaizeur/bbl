@@ -1,0 +1,139 @@
+import type { ImportInput, ImportResult } from "@bbl/import";
+import type { UserProfile } from "@bbl/contracts";
+import { invoke } from "@tauri-apps/api/core";
+import { openAppDb } from "../db/app-db";
+import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
+import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
+import { loadSettings } from "../settings/agent-settings";
+import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { submitMessage, type Submission } from "./InboxView";
+
+/** Ce que l'écran voit de la chaîne Classer. */
+export interface Classer {
+  list(): Promise<InboxRow[]>;
+  /** Lien ou texte collé. */
+  submit(value: string): Promise<Submission>;
+  submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Pause ou dernière panne de l'analyse, ou null. */
+  notice(): string | null;
+  subscribe(listener: () => void): () => void;
+}
+
+type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings">;
+
+const describe = (r: ImportResult) =>
+  submitMessage(r.status, r.status === "unsupported" || r.status === "error" ? r.message : undefined);
+
+/** Assemble file, gestionnaires et exécution en série à partir des accès à la plateforme. */
+export function createClasser(platform: Platform, clock: { now(): number } = { now: () => Date.now() }) {
+  const listeners = new Set<() => void>();
+  const changed = () => listeners.forEach((l) => l());
+  let paused: string | null = null;
+  let failure: string | null = null;
+  const queue = new TaskQueue(platform.db, (name, data) => {
+    const resumeAt = "resumeAt" in data && data.resumeAt ? new Date(data.resumeAt).toLocaleTimeString("fr-FR") : null;
+    paused = name === "queue.paused" ? `Limite d'abonnement atteinte : reprise ${resumeAt ? `à ${resumeAt}` : "plus tard"}.` : null;
+    changed();
+  }, clock);
+
+  // La file ne garde pas la cause d'un échec : on la retient ici pour l'afficher.
+  const on = (kind: TaskKind, handler: Handler) =>
+    queue.on(kind, async (payload) => {
+      const result = await handler(payload);
+      if (result.status === "failed") failure = result.message;
+      else if (result.status === "done") failure = null;
+      return result;
+    });
+  const deps: ClasserDeps = {
+    ...platform,
+    queue: { on, enqueue: (kind, payload) => queue.enqueue(kind, payload) },
+    newId: () => crypto.randomUUID(),
+    now: () => new Date(clock.now()).toISOString(),
+    emit: () => {},
+  };
+  registerClasser(deps);
+
+  let running: Promise<void> | null = null;
+  let again = false;
+  /** Vide la file, une tâche à la fois ; un appel pendant un passage en demande un autre. */
+  const kick = (): Promise<void> => {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      do {
+        again = false;
+        while (await queue.runNext()) {
+          changed();
+          // Limite atteinte : on attend le prochain tour, même si l'heure de reprise annoncée est déjà passée.
+          if (queue.paused) return;
+        }
+      } while (again);
+    })()
+      .catch((e: unknown) => {
+        failure = String(e);
+      })
+      .finally(() => {
+        running = null;
+        changed();
+      });
+    return running;
+  };
+
+  const run = async (input: ImportInput): Promise<Submission> => {
+    const r = await importAndQueue(input, deps);
+    let message = describe(r);
+    let accepted = r.status !== "error" && r.status !== "unsupported";
+    if (input.kind === "url" && r.status === "error" && r.message.startsWith("Page injoignable")) {
+      await queue.enqueue("import", input);
+      message = submitMessage("queued");
+      accepted = true;
+    }
+    void kick();
+    return { message, accepted };
+  };
+
+  const api: Classer = {
+    list: () => listImports(platform.db),
+    submit: (value) => run(/^https?:\/\/\S+$/i.test(value) ? { kind: "url", url: value } : { kind: "text", text: value }),
+    submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
+    notice: () => paused ?? (failure ? `Analyse en échec : ${failure}` : null),
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+  };
+  return { api, queue, kick };
+}
+
+/** pdf.js n'est chargé qu'au premier PDF, avec son worker servi par l'app (CSP « self »). */
+async function extractPdf(data: Uint8Array, fileName: string) {
+  const [{ pdfExtractor }, pdfjs, worker] = await Promise.all([
+    import("@bbl/import"), import("pdfjs-dist"), import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+  ]);
+  pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+  return pdfExtractor(pdfjs.getDocument)(data, fileName);
+}
+
+/** Nouvelle tentative périodique : page injoignable, reprise après la limite Pro. */
+const TICK_MS = 60_000;
+let started: Promise<Classer> | null = null;
+
+/** Démarre la chaîne sur la base et le cœur Rust de l'app (une seule fois). */
+export function startClasser(profile: UserProfile | null): Promise<Classer> {
+  started ??= openAppDb().then(async (db: Db) => {
+    const provider = new ClaudeCodeProvider(invoke as never, sqlTraceSink(db.run));
+    const { api, queue, kick } = createClasser({
+      db, provider, settings: () => loadSettings(), extractPdf,
+      fetch: (url) => invoke("http_fetch", { url }),
+      parseHtml: (html) => new DOMParser().parseFromString(html, "text/html"),
+    });
+    if (profile) await syncProfile(db, profile);
+    await queue.recover();
+    void kick();
+    setInterval(() => void kick(), TICK_MS);
+    return api;
+  });
+  return started;
+}

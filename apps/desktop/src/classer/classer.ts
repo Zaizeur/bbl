@@ -1,0 +1,81 @@
+import { classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult } from "@bbl/import";
+import type { BblEvents, Provider, UserProfile } from "@bbl/contracts";
+import { TYPOLOGIES } from "@bbl/demo";
+import type { AgentSettings } from "../settings/agent-settings";
+import { resolveRoute } from "../settings/agent-settings";
+import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
+
+const TYPOLOGY_IDS = Object.keys(TYPOLOGIES) as [string, ...string[]];
+
+export interface ClasserDeps {
+  db: Db;
+  queue: Pick<TaskQueue, "on" | "enqueue">;
+  provider: Provider;
+  /** Commande Tauri http_fetch (le réseau passe par le cœur Rust). */
+  fetch(url: string): Promise<{ status: number; body: string; finalUrl: string }>;
+  parseHtml(html: string, url: string): Document;
+  extractPdf(data: Uint8Array, fileName: string): Promise<Extracted | null>;
+  settings(): AgentSettings;
+  newId(): string;
+  now(): string;
+  emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
+}
+
+/** Une page injoignable mérite un nouvel essai ; les autres erreurs d'import sont définitives. */
+const isTransient = (r: ImportResult) => r.status === "error" && r.message.startsWith("Page injoignable");
+
+/**
+ * Importe tout de suite (sans LLM) puis met la classification en file.
+ * Sert aux PDF et au texte collé, et au gestionnaire « import » pour les liens.
+ */
+export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Promise<ImportResult> {
+  const r = await importSource(input, {
+    repo: sqlImportRepo(deps.db), fetch: deps.fetch, parseHtml: deps.parseHtml, extractPdf: deps.extractPdf,
+    now: deps.now, newId: deps.newId,
+  });
+  if (r.status === "imported") await deps.queue.enqueue("classify", { itemId: r.item.id });
+  return r;
+}
+
+/** Enregistre les gestionnaires « import » (lien ou texte) et « classify » (Extracteur puis Juge). */
+export function registerClasser(deps: ClasserDeps): void {
+  deps.queue.on("import", async (payload): Promise<HandlerResult> => {
+    const r = await importAndQueue(payload as ImportInput, deps);
+    return isTransient(r) && r.status === "error" ? { status: "failed", message: r.message } : { status: "done" };
+  });
+  deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
+    const s = deps.settings();
+    return classifyItem((payload as { itemId: string }).itemId, {
+      db: deps.db, provider: deps.provider, typologies: TYPOLOGY_IDS, newId: deps.newId, now: deps.now, emit: deps.emit,
+      routes: { extractor: resolveRoute(s, "extractor"), relation_judge: resolveRoute(s, "relation_judge") },
+    });
+  });
+}
+
+/** Recopie le profil déclaré à l'onboarding dans user_profile, que lit l'Extracteur. */
+export async function syncProfile(db: Db, p: UserProfile): Promise<void> {
+  await db.run(
+    `INSERT INTO user_profile (id, typologies, level, tools, goal, language) VALUES (1,?,?,?,?,?)
+     ON CONFLICT(id) DO UPDATE SET typologies = excluded.typologies, level = excluded.level, tools = excluded.tools, goal = excluded.goal`,
+    [JSON.stringify(p.typologies), p.level, JSON.stringify(p.tools), p.goal, p.language]);
+}
+
+export interface InboxRow {
+  id: string;
+  title: string;
+  status: string;
+  summary: string | null;
+  score: number | null;
+  /** « Pourquoi ça te concerne », texte simple venu de l'Extracteur. */
+  why: string | null;
+  importedAt: string;
+}
+
+/** Derniers imports pour la boîte de réception. */
+export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
+  const rows = await db.all<Record<string, unknown>>(
+    "SELECT id, title, status, summary, score, relevance_reason, imported_at FROM knowledge_item ORDER BY imported_at DESC LIMIT ?", [limit]);
+  return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
+    summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
+    why: (r.relevance_reason as string) ?? null, importedAt: r.imported_at as string }));
+}

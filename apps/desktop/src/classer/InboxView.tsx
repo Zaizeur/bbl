@@ -1,0 +1,114 @@
+import { useEffect, useState } from "react";
+import { GlassPanel } from "../ui/GlassPanel";
+import type { InboxRow } from "./classer";
+
+const STATUS: Record<string, string> = {
+  pending: "En attente d'analyse",
+  classified: "Analysé",
+  duplicate: "Doublon",
+  error: "Rien d'exploitable",
+};
+
+export interface Submission {
+  message: string;
+  /** Faux si rien n'a été enregistré : la saisie est alors gardée. */
+  accepted: boolean;
+}
+
+export interface InboxViewProps {
+  load(): Promise<InboxRow[]>;
+  /** Lien ou texte collé. */
+  submit(value: string): Promise<Submission>;
+  submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
+  notice?(): string | null;
+  /** Prévient quand l'analyse en arrière-plan avance. */
+  subscribe?(listener: () => void): () => void;
+}
+
+/** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
+export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxViewProps) {
+  const [rows, setRows] = useState<InboxRow[]>([]);
+  const [value, setValue] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const refresh = () => load().then(setRows, () => setMessage("Impossible de lire la base locale."));
+  const [alert, setAlert] = useState<string | null>(notice?.() ?? null);
+  useEffect(() => {
+    void refresh();
+    return subscribe?.(() => {
+      setAlert(notice?.() ?? null);
+      void refresh();
+    });
+  }, []);
+  const send = async (action: () => Promise<Submission>) => {
+    setBusy(true);
+    const result = await action().catch((err: unknown) => ({ message: String(err), accepted: false }));
+    setMessage(result.message);
+    setBusy(false);
+    await refresh();
+    return result.accepted;
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <GlassPanel>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!value.trim()) return;
+            if (await send(() => submit(value.trim()))) setValue("");
+          }}
+        >
+          <label htmlFor="import-input" className="text-sm font-medium">Importer un lien ou un texte</label>
+          <textarea id="import-input" rows={3} value={value} onChange={(e) => setValue(e.target.value)}
+            className="rounded-lg bg-black/20 p-3 text-sm" placeholder="https://… ou colle le texte d'un post, d'une transcription…" />
+          <button type="submit" disabled={busy || !value.trim()} className="self-start rounded-lg px-4 py-2 glass-2 disabled:opacity-50">
+            Importer
+          </button>
+          {submitPdf && (
+            <label className="text-sm">
+              Ou choisis un PDF
+              <input type="file" accept="application/pdf" disabled={busy} className="ml-3 text-sm"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) await send(async () => submitPdf(file.name, new Uint8Array(await file.arrayBuffer())));
+                }} />
+            </label>
+          )}
+          {message && <p role="status" className="text-sm">{message}</p>}
+          {alert && <p role="alert" className="text-sm">{alert}</p>}
+        </form>
+      </GlassPanel>
+      <GlassPanel>
+        <h2 className="mb-3 text-base font-semibold">Derniers imports</h2>
+        {rows.length === 0 ? <p className="text-sm opacity-70">Aucun import pour l'instant.</p> : (
+          <ul className="flex flex-col gap-3">
+            {rows.map((r) => (
+              <li key={r.id} className="flex flex-col gap-1">
+                <span className="font-medium">{r.title}</span>
+                <span className="text-xs opacity-80">
+                  {STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
+                </span>
+                {r.summary && <span className="text-sm">{r.summary}</span>}
+                {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </GlassPanel>
+    </div>
+  );
+}
+
+/** Message affiché après une soumission (lien mis en file ou résultat d'un import de texte). */
+export function submitMessage(kind: "queued" | "imported" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
+  switch (kind) {
+    case "queued": return "Lien ajouté : il sera téléchargé puis analysé.";
+    case "imported": return "Importé : l'analyse est en file.";
+    case "duplicate": return "Déjà connu sous une autre adresse : marqué comme doublon.";
+    case "already_imported": return "Ce contenu est déjà dans ta bibliothèque.";
+    default: return detail ?? "Import impossible.";
+  }
+}
