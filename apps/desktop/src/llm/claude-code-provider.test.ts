@@ -31,6 +31,15 @@ test("relance une seule fois si le schéma est invalide et cumule l’usage", as
   expect(traces).toMatchObject([{ status: "invalid_schema", attempts: 2, usage: { inputTokens: 200 } }]);
 });
 
+test("la relance signale les champs en défaut, l'entrée d'origine restant en tête", async () => {
+  const { p, invoke } = setup([{ raw: '{"summary":3}', usage }, { raw: '{"summary":"ok"}', usage }]);
+  expect(await p.call(req)).toMatchObject({ ok: true, value: { summary: "ok" }, attempts: 2 });
+  const inputs = (invoke.mock.calls as unknown as [string, { input: string }][]).map((c) => c[1].input);
+  expect(inputs[0]).toBe("i");
+  expect(inputs[1]).toMatch(/^i\n\n## Correction demandée/);
+  expect(inputs[1]).toContain("- summary : invalid_type");
+});
+
 test("remonte la limite d’abonnement sans relancer", async () => {
   const { p, invoke, traces } = setup([{ error: "rate_limited: usage limit reached" }]);
   const r = await p.call(req);
