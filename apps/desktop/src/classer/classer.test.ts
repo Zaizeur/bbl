@@ -7,6 +7,7 @@ import { buildExtractorInput, EXTRACTOR_PROMPT_VERSION } from "@bbl/import";
 import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { TaskQueue, type Db } from "../queue/task-queue";
+import { loadTree } from "../tree/tree-data";
 import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps } from "./classer";
 
 const migration = ["001_init", "002_relevance_reason"]
@@ -66,6 +67,9 @@ test("un lien mis en file est téléchargé, importé puis analysé par la chaî
   expect(row).toMatchObject({ title: "Le cache de prompt", status: "classified", summary: OUTPUT.summary, why: OUTPUT.relevance.why });
   expect(sqlite.prepare("SELECT count(*) AS n FROM claim").get()).toEqual({ n: 1 });
   expect(events).toContain("skill.proposed");
+  const tree = await loadTree(db);
+  expect(tree.demo).toBe(false);
+  expect(tree.skills).toMatchObject([{ title: "Cache de prompt", typology: "cost_perf", diode: "grey" }]);
 });
 
 test("texte collé : importé tout de suite, analyse en file ; page injoignable : nouvel essai prévu", async () => {

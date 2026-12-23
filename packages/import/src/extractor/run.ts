@@ -82,24 +82,38 @@ export async function runExtractor(
 
 /**
  * Enregistre une extraction : affirmations (« à tester » pour une pratique de source C, sinon « current »),
- * lien vers la compétence existante, ou événement skill.proposed pour l'Inbox. Sans affirmation, rien n'est proposé.
+ * puis rattachement à la compétence de l'arbre. Une compétence inconnue est ajoutée à l'arbre et signalée par
+ * skill.proposed. Sans affirmation, aucune compétence n'est créée.
  */
 export async function saveExtraction(
   db: SqlDb, item: KnowledgeItem, result: Extract<ExtractionResult, { ok: true }>,
   deps: { newId(): string; emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void },
 ): Promise<string[]> {
   const { output, score } = result;
-  const skillRow = output.skill.existing ? (await db.all("SELECT id FROM skill WHERE slug = ?", [output.skill.slug]))[0] : undefined;
   const ids: string[] = [];
   for (const c of output.claims) {
     const id = deps.newId();
     ids.push(id);
     await db.run("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,?,?,?,?)",
       [id, item.id, c.text, c.quote, c.sort, c.product, initialStatus(c.sort, result.trust)]);
-    if (skillRow) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillRow.id as string, id]);
   }
+  const added = ids.length > 0 && (await attachSkill(db, output, ids, deps.newId));
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, output.relevance.why, item.id]);
-  if (!skillRow && ids.length > 0) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
+  if (added) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
   return ids;
+}
+
+/** Rattache les affirmations à la compétence du même slug, créée au besoin. Vrai si elle vient d'être créée. */
+async function attachSkill(db: SqlDb, output: ExtractorOutput, claimIds: string[], newId: () => string): Promise<boolean> {
+  const { slug, title, level } = output.skill;
+  const find = async () => (await db.all("SELECT id FROM skill WHERE slug = ?", [slug]))[0]?.id as string | undefined;
+  let skillId = await find();
+  const added = skillId === undefined;
+  if (added) {
+    await db.run("INSERT INTO skill (id, slug, title, typology, level) VALUES (?,?,?,?,?)", [newId(), slug, title, output.typology, level]);
+    skillId = await find();
+  }
+  for (const claimId of claimIds) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillId!, claimId]);
+  return added;
 }

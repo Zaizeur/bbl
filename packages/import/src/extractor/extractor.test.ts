@@ -101,28 +101,45 @@ describe("enregistrement", () => {
     return { sqlite, sql: { run: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).all(...p) as Record<string, unknown>[] } };
   }
 
-  test("nouvelle compétence : affirmations enregistrées, contenu classé, skill.proposed émis", async () => {
+  test("nouvelle compétence : ajoutée à l'arbre avec ses affirmations, skill.proposed émis", async () => {
     const { sqlite, sql } = db();
+    sqlite.exec("DELETE FROM skill");
     const r = await runExtractor(item, "A", ctx, { provider: provider(), route });
     if (!r.ok) throw new Error(r.message);
     const events: unknown[] = [];
     let n = 0;
     const ids = await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: (name, data) => events.push({ name, data }) });
     expect(ids).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(sqlite.prepare("SELECT id, slug, title, typology, level FROM skill").all()).toEqual([
+      { id: "c5", slug: "sous-agents-claude-code", title: "Sous-agents de Claude Code", typology: "agents_tools", level: fixture.output.skill.level }]);
     expect(sqlite.prepare("SELECT status, typology, score, relevance_reason FROM knowledge_item").get())
       .toEqual({ status: "classified", typology: "agents_tools", score: 0.95, relevance_reason: fixture.output.relevance.why });
-    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim").get()).toEqual({ n: 0 });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim WHERE skill_id = 'c5'").get()).toEqual({ n: 4 });
     expect(events).toEqual([{ name: "skill.proposed", data: { itemId: "item-1", slug: "sous-agents-claude-code", title: "Sous-agents de Claude Code" } }]);
   });
 
-  test("sans affirmation : contenu classé, aucune compétence proposée", async () => {
+  test("sans affirmation : contenu classé, aucune compétence créée", async () => {
     const { sqlite, sql } = db();
+    sqlite.exec("DELETE FROM skill");
     const r = await runExtractor(item, "A", ctx, { provider: provider({ ...fixture.output, claims: [] }), route });
     if (!r.ok) throw new Error(r.message);
     const events: unknown[] = [];
     expect(await saveExtraction(sql, item, r, { newId: () => "c1", emit: (name) => events.push(name) })).toEqual([]);
     expect(sqlite.prepare("SELECT status, score, relevance_reason FROM knowledge_item").get())
       .toEqual({ status: "classified", score: 0, relevance_reason: fixture.output.relevance.why });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill").get()).toEqual({ n: 0 });
+    expect(events).toEqual([]);
+  });
+
+  test("slug déjà pris mais annoncé nouveau : rattaché, pas de doublon", async () => {
+    const { sqlite, sql } = db();
+    const r = await runExtractor(item, "A", ctx, { provider: provider(), route });
+    if (!r.ok) throw new Error(r.message);
+    const events: unknown[] = [];
+    let n = 0;
+    await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: (name) => events.push(name) });
+    expect(sqlite.prepare("SELECT id FROM skill").all()).toEqual([{ id: "sk-1" }]);
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim WHERE skill_id = 'sk-1'").get()).toEqual({ n: 4 });
     expect(events).toEqual([]);
   });
 
