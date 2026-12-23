@@ -1,10 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { App } from "./App";
 import { Diode } from "./ui/Diode";
 
-afterEach(cleanup);
+beforeEach(() => localStorage.setItem("bbl.onboarding.v1", JSON.stringify({ done: true, demoMode: true, profile: null })));
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 test("affiche la coque avec les 7 écrans en français, Accueil par défaut", () => {
   render(<App />);
@@ -26,4 +30,10 @@ test("la diode porte un libellé et un symbole, pas seulement une couleur", () =
   render(<Diode color="yellow" />);
   const d = screen.getByRole("img", { name: "À réviser" });
   expect(d.textContent).toBe("◷");
+});
+
+test("premier lancement : l’onboarding s’affiche", () => {
+  localStorage.clear();
+  render(<App checkClaude={async () => ({ ready: true, detail: "ok" })} />);
+  expect(screen.getByRole("heading", { name: "Bienvenue" })).toBeTruthy();
 });

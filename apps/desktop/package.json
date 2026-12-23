@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@bbl/contracts": "workspace:*",
+    "@bbl/demo": "workspace:*",
     "@tauri-apps/api": "^2.0.0",
     "lucide-react": "^1.94.0",
     "react": "^19.0.0",
