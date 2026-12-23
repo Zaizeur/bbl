@@ -117,6 +117,14 @@ describe("Juge de relations et journal des statuts", () => {
     expect(claim("c-old")).toMatchObject({ status: "current" });
   });
 
+  test("audit B10 : un article officiel sans date de publication ne rend pas obsolète une information datée", async () => {
+    const { sql, deps, claim, sqlite } = setup("B", "A", replaces);
+    sqlite.exec("UPDATE knowledge_item SET published_at = NULL WHERE id = 'i-new'"); // page sans date lisible, importée après coup
+    await relateItemClaims(sql, "i-new", deps);
+    expect(claim("c-old")).toMatchObject({ superseded_by: null });
+    expect(claim("c-old")).not.toMatchObject({ status: "obsolete" });
+  });
+
   test("audit B2 : un vieil article officiel importé tard ne rend pas obsolète l'information plus récente", async () => {
     const { sql, deps, claim } = setup("B", "A", replaces, undefined, { newPublished: "2025-06-01T00:00:00Z" });
     await relateItemClaims(sql, "i-new", deps);

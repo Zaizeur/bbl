@@ -1,0 +1,78 @@
+import type { BblEvents, KnowledgeItem, LlmRoute, Provider, Source } from "@bbl/contracts";
+import { runExtractor, saveExtraction } from "./extractor";
+import { relateItemClaims } from "./relations";
+import { effectiveTrust } from "./relations/trust";
+import type { SqlDb } from "./repo";
+
+/** Même forme que le HandlerResult de la file (apps/desktop/src/queue), sans en dépendre. */
+export type ClassifyResult = { status: "done" } | { status: "rate_limited"; resumeAt?: string } | { status: "failed"; message: string };
+
+export interface ClassifyDeps {
+  db: SqlDb;
+  provider: Provider;
+  routes: { extractor: LlmRoute; relation_judge: LlmRoute };
+  typologies: readonly [string, ...string[]];
+  newId(): string;
+  now(): string;
+  emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
+}
+
+const json = (v: unknown): string[] => {
+  try {
+    const a = JSON.parse(String(v ?? "[]"));
+    return Array.isArray(a) ? a.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Tâche « classify » : Extracteur puis Juge de relations sur un contenu importé.
+ * Rejouable : un contenu déjà classé ne repasse que par le Juge (relations et statuts sont idempotents).
+ */
+export async function classifyItem(itemId: string, deps: ClassifyDeps): Promise<ClassifyResult> {
+  const { db } = deps;
+  const row = (await db.all(
+    `SELECT k.*, s.trust_level, s.product AS source_product, s.user_trusted
+     FROM knowledge_item k JOIN source s ON s.id = k.source_id WHERE k.id = ?`, [itemId]))[0];
+  if (!row) return { status: "failed", message: `Contenu introuvable : ${itemId}` };
+  const status = row.status as KnowledgeItem["status"];
+  if (status === "duplicate" || status === "error") return { status: "done" };
+
+  if (status === "pending") {
+    if (!deps.routes.extractor.enabled) return { status: "failed", message: "L'Extracteur est désactivé dans les réglages." };
+    const item: KnowledgeItem = {
+      id: itemId, sourceId: row.source_id as string, canonicalUrl: (row.canonical_url as string) ?? null, title: row.title as string,
+      author: (row.author as string) ?? null, publishedAt: (row.published_at as string) ?? null, importedAt: row.imported_at as string,
+      text: row.text as string, summary: null, typology: null, simhash: (row.simhash as string) ?? null, score: null, status,
+    };
+    const profileRow = (await db.all("SELECT typologies, level, tools, goal FROM user_profile WHERE id = 1", []))[0];
+    const profile = {
+      typologies: json(profileRow?.typologies), level: (profileRow?.level as string) ?? "beginner",
+      tools: json(profileRow?.tools), goal: (profileRow?.goal as string) ?? null,
+    };
+    const skills = (await db.all("SELECT slug, title FROM skill ORDER BY slug", [])).map((s) => ({ slug: s.slug as string, title: s.title as string }));
+    // Confiance de la source pour le score ; le niveau A par produit est réévalué affirmation par affirmation par le Juge.
+    const sourceTrust = row.trust_level as Source["trustLevel"];
+    const trust = sourceTrust === "A" ? "A" : effectiveTrust(sourceTrust, null, null, Boolean(row.user_trusted));
+    const res = await runExtractor(item, trust, { profile, skills, typologies: deps.typologies },
+      { provider: deps.provider, route: deps.routes.extractor });
+    if (!res.ok) {
+      if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
+      if (res.error === "no_valid_claim") {
+        await db.run("UPDATE knowledge_item SET status = 'error' WHERE id = ?", [itemId]);
+        return { status: "done" };
+      }
+      return { status: "failed", message: res.message };
+    }
+    await saveExtraction(db, item, res, deps);
+  }
+
+  if (!deps.routes.relation_judge.enabled) return { status: "done" };
+  const rel = await relateItemClaims(db, itemId, { ...deps, route: deps.routes.relation_judge });
+  if (rel.rateLimited) return { status: "rate_limited", resumeAt: rel.rateLimited.resumeAt };
+  if (rel.failed.length > 0 && rel.judged === 0) {
+    return { status: "failed", message: `Juge de relations en panne : ${rel.failed[0]!.message}` };
+  }
+  return { status: "done" };
+}
