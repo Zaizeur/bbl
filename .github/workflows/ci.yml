@@ -29,4 +29,11 @@ jobs:
         with: { workspaces: apps/desktop/src-tauri }
       - run: pnpm install --frozen-lockfile
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - run: pnpm --filter @bbl/desktop tauri build --no-bundle
+      - run: pnpm --filter @bbl/desktop tauri build
+      # Installeur d'essai privé (non signé) : artefact du run, jamais une release publique.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bbl-windows-installeur
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 30
