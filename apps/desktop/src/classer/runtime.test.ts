@@ -6,7 +6,7 @@ import { expect, test, vi } from "vitest";
 import { FakeProvider } from "@bbl/demo";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
-import { createClasser } from "./runtime";
+import { createClasser, toInput } from "./runtime";
 
 const migration = ["001_init", "002_relevance_reason"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
@@ -49,4 +49,10 @@ test("lien injoignable : remis en file ; lien non pris en charge : message direc
   expect((await api.submit("https://blog.example.com/a")).message).toContain("Lien ajouté");
   expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "import" }]);
   expect(await api.submit("https://youtu.be/abc")).toMatchObject({ accepted: false, message: expect.stringContaining("transcription") });
+});
+
+test("un lien YouTube ou X suivi d'un texte garde sa source, les autres restent du texte libre", () => {
+  expect(toInput("https://youtu.be/abc")).toEqual({ kind: "url", url: "https://youtu.be/abc" });
+  expect(toInput("https://youtu.be/abc\n\nBonjour à tous")).toEqual({ kind: "text", url: "https://youtu.be/abc", text: "Bonjour à tous" });
+  expect(toInput("https://anthropic.com/a\nun commentaire")).toEqual({ kind: "text", text: "https://anthropic.com/a\nun commentaire" });
 });

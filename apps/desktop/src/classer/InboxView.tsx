@@ -62,7 +62,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
         >
           <label htmlFor="import-input" className="text-sm font-medium">Importer un lien ou un texte</label>
           <textarea id="import-input" rows={3} value={value} onChange={(e) => setValue(e.target.value)}
-            className="rounded-lg bg-black/20 p-3 text-sm" placeholder="https://… ou colle le texte d'un post, d'une transcription…" />
+            className="rounded-lg bg-black/20 p-3 text-sm" placeholder="Un lien (article, dépôt GitHub, post X), un texte, ou un lien YouTube suivi de la transcription" />
           <button type="submit" disabled={busy || !value.trim()} className="self-start rounded-lg px-4 py-2 glass-2 disabled:opacity-50">
             Importer
           </button>

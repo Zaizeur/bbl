@@ -1,4 +1,4 @@
-import type { ImportInput, ImportResult } from "@bbl/import";
+import { detectFormat, type ImportInput, type ImportResult } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -96,7 +96,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
 
   const api: Classer = {
     list: () => listImports(platform.db),
-    submit: (value) => run(/^https?:\/\/\S+$/i.test(value) ? { kind: "url", url: value } : { kind: "text", text: value }),
+    submit: (value) => run(toInput(value)),
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     notice: () => paused ?? (failure ? `Analyse en échec : ${failure}` : null),
     subscribe: (l) => {
@@ -105,6 +105,14 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     },
   };
   return { api, queue, kick };
+}
+
+/** Lien seul, lien YouTube ou X suivi du texte collé, ou texte libre. */
+export function toInput(value: string): ImportInput {
+  if (/^https?:\/\/\S+$/i.test(value)) return { kind: "url", url: value };
+  const [, url, text] = /^(https?:\/\/\S+)[ \t]*\r?\n\s*([\s\S]+)$/i.exec(value) ?? [];
+  if (url && text && URL.canParse(url) && ["youtube", "x"].includes(detectFormat(url))) return { kind: "text", url, text };
+  return { kind: "text", text: value };
 }
 
 /** pdf.js n'est chargé qu'au premier PDF, avec son worker servi par l'app (CSP « self »). */
