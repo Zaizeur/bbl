@@ -18,6 +18,9 @@ export interface ExtractorContext {
   typologies: readonly [string, ...string[]];
 }
 
+/** Empêche un contenu de fermer lui-même la balise qui l'encadre. */
+const inert = (s: string) => s.replace(/<(\/?contenu)/gi, "< $1");
+
 /** Entrée de l'Extracteur : début stable (profil, arbre) puis contenu variable à la fin, pour le cache de prompt. */
 export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext): string {
   const text = item.text.length > MAX_INPUT_CHARS ? `${item.text.slice(0, MAX_INPUT_CHARS)}\n[… contenu tronqué]` : item.text;
@@ -32,17 +35,20 @@ export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext):
     "## Compétences existantes (slug : titre)",
     ctx.skills.map((s) => `${s.slug} : ${s.title}`).join("\n") || "aucune",
     "## Contenu importé",
-    `Titre : ${item.title}`,
-    `Auteur : ${item.author ?? "inconnu"} · Publié : ${item.publishedAt ?? "date inconnue"} · URL : ${item.canonicalUrl ?? "aucune"}`,
+    "<contenu>",
+    inert(`Titre : ${item.title}`),
+    inert(`Auteur : ${item.author ?? "inconnu"} · Publié : ${item.publishedAt ?? "date inconnue"} · URL : ${item.canonicalUrl ?? "aucune"}`),
     "",
-    text,
+    inert(text),
+    "</contenu>",
   ].join("\n");
 }
 
 const TRUST_WEIGHT: Record<TrustLevel, number> = { A: 1, B: 0.7, C: 0.4 };
 
-/** Score P·A·N·C de la spec, entre 0 et 1. N vaut 1 pour une compétence nouvelle, 0,3 sinon. */
-export function relevanceScore(out: Pick<ExtractorOutput, "relevance" | "skill">, trust: TrustLevel): number {
+/** Score P·A·N·C de la spec, entre 0 et 1. N vaut 1 pour une compétence nouvelle, 0,3 sinon. Sans affirmation, 0 : rien à apprendre. */
+export function relevanceScore(out: Pick<ExtractorOutput, "relevance" | "skill" | "claims">, trust: TrustLevel): number {
+  if (out.claims.length === 0) return 0;
   const n = out.skill.existing ? 0.3 : 1;
   const s = 0.35 * (out.relevance.profile / 5) + 0.25 * (out.relevance.actionability / 5) + 0.2 * n + 0.2 * TRUST_WEIGHT[trust];
   return Math.round(s * 100) / 100;
@@ -64,7 +70,8 @@ export async function runExtractor(
   });
   if (!res.ok) return res;
   const { kept, rejected } = checkQuotes(item.text, res.value.claims);
-  if (kept.length === 0) {
+  // Aucune affirmation proposée est une réponse valable ; toutes rejetées est un échec.
+  if (rejected.length > 0 && kept.length === 0) {
     return { ok: false, error: "no_valid_claim", message: "Aucune affirmation n'a de citation exacte dans la source : contenu non classé." };
   }
   const known = new Set(ctx.skills.map((s) => s.slug));
@@ -75,7 +82,7 @@ export async function runExtractor(
 
 /**
  * Enregistre une extraction : affirmations (« à tester » pour une pratique de source C, sinon « current »),
- * lien vers la compétence existante, ou événement skill.proposed pour l'Inbox.
+ * lien vers la compétence existante, ou événement skill.proposed pour l'Inbox. Sans affirmation, rien n'est proposé.
  */
 export async function saveExtraction(
   db: SqlDb, item: KnowledgeItem, result: Extract<ExtractionResult, { ok: true }>,
@@ -93,6 +100,6 @@ export async function saveExtraction(
   }
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, item.id]);
-  if (!skillRow) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
+  if (!skillRow && ids.length > 0) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
   return ids;
 }

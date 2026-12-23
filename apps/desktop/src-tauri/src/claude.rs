@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +21,7 @@ pub struct Route {
 #[serde(rename_all = "camelCase")]
 #[allow(dead_code)] // `agent` servira aux traces côté Rust (PR5).
 pub struct LlmCallArgs {
+    pub call_id: String,
     pub agent: String,
     pub route: Route,
     pub system_prompt: String,
@@ -33,6 +36,9 @@ pub struct Usage {
     pub output_tokens: u64,
     pub cache_read_tokens: u64,
     pub duration_ms: u64,
+    /// Identifiant réel du modèle servi, lu dans `modelUsage`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -52,6 +58,20 @@ pub struct ClaudeStatus {
     pub installed: bool,
     pub version: Option<String>,
     pub logged_in: bool,
+    pub auth_method: Option<String>,
+    pub api_key_in_env: bool,
+}
+
+/// Lit `claude auth status --json` (le code de sortie vaut 0 même sans connexion).
+pub fn parse_auth_status(stdout: &str) -> (bool, Option<String>) {
+    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap_or_default();
+    let method = v["authMethod"].as_str().filter(|m| *m != "none").map(str::to_string);
+    (v["loggedIn"].as_bool().unwrap_or(false), method)
+}
+
+/// Une clé API dans l'environnement passe avant l'abonnement (et serait facturée). On la signale sans la retirer.
+fn api_key_in_env() -> bool {
+    ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"].iter().any(|k| std::env::var(k).is_ok_and(|v| !v.trim().is_empty()))
 }
 
 const ALLOWED_MODELS: [&str; 3] = ["haiku", "sonnet", "opus"];
@@ -204,6 +224,7 @@ pub fn parse_cli_output_at(stdout: &str, stderr: &str, now: u64) -> LlmCallResul
             output_tokens: n("output_tokens"),
             cache_read_tokens: n("cache_read_input_tokens"),
             duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
+            model: v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned()),
         },
     }
 }
@@ -243,7 +264,7 @@ fn base_command(bin: &Path, cwd: &Path) -> Command {
 
 pub fn status() -> ClaudeStatus {
     let Some(bin) = find_claude(&std::env::var("PATH").unwrap_or_default()) else {
-        return ClaudeStatus { installed: false, version: None, logged_in: false };
+        return ClaudeStatus { installed: false, version: None, logged_in: false, auth_method: None, api_key_in_env: api_key_in_env() };
     };
     let cwd = std::env::temp_dir();
     let run = |args: &[&str]| base_command(&bin, &cwd).stdin(Stdio::null()).args(args).output().ok();
@@ -251,8 +272,10 @@ pub fn status() -> ClaudeStatus {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     // `claude auth status` renvoie la méthode de connexion sans exposer de jeton.
-    let logged_in = run(&["auth", "status"]).map(|o| o.status.success()).unwrap_or(false);
-    ClaudeStatus { installed: true, version, logged_in }
+    let (logged_in, auth_method) = run(&["auth", "status", "--json"])
+        .map(|o| parse_auth_status(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or((false, None));
+    ClaudeStatus { installed: true, version, logged_in, auth_method, api_key_in_env: api_key_in_env() }
 }
 
 pub fn call(args: LlmCallArgs) -> LlmCallResult {
@@ -279,17 +302,45 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(args.input.as_bytes());
     }
-    match wait_with_timeout(child, CALL_TIMEOUT) {
+    let cancel = Arc::new(AtomicBool::new(false));
+    running().lock().unwrap().insert(args.call_id.clone(), cancel.clone());
+    let result = wait_with_timeout(child, CALL_TIMEOUT, &cancel);
+    running().lock().unwrap().remove(&args.call_id);
+    match result {
         Ok((stdout, stderr)) => parse_cli_output(&stdout, &stderr),
-        Err(e) => err(e),
+        Err(Stop::Cancelled) => LlmCallResult::Err { error: "cancelled: appel annulé".into(), resume_at: None },
+        Err(Stop::Failed(e)) => err(e),
     }
+}
+
+/// Appels en cours, par identifiant, avec leur drapeau d'annulation.
+fn running() -> &'static Mutex<HashMap<String, Arc<AtomicBool>>> {
+    static RUNNING: OnceLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+    RUNNING.get_or_init(Default::default)
+}
+
+/// Demande l'arrêt d'un appel ; false s'il est déjà terminé ou inconnu.
+pub fn cancel(call_id: &str) -> bool {
+    match running().lock().unwrap().get(call_id) {
+        Some(flag) => {
+            flag.store(true, Ordering::Relaxed);
+            true
+        }
+        None => false,
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Stop {
+    Cancelled,
+    Failed(String),
 }
 
 /// Délai maximal d'un appel : au-delà, le processus est arrêté et l'appel échoue proprement.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// Attend la fin du processus en lisant ses sorties dans des fils séparés (pas de blocage sur un tube plein).
-pub fn wait_with_timeout(mut child: Child, timeout: Duration) -> Result<(String, String), String> {
+pub fn wait_with_timeout(mut child: Child, timeout: Duration, cancel: &AtomicBool) -> Result<(String, String), Stop> {
     let read = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -305,13 +356,18 @@ pub fn wait_with_timeout(mut child: Child, timeout: Duration) -> Result<(String,
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
+            Ok(None) if cancel.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Stop::Cancelled);
+            }
             Ok(None) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("délai dépassé ({} s), appel arrêté", timeout.as_secs()));
+                return Err(Stop::Failed(format!("délai dépassé ({} s), appel arrêté", timeout.as_secs())));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(Stop::Failed(e.to_string())),
         }
     }
     Ok((out.join().unwrap_or_default(), errs.join().unwrap_or_default()))
@@ -336,7 +392,7 @@ mod tests {
             "usage":{"input_tokens":10,"cache_creation_input_tokens":5,"cache_read_input_tokens":90,"output_tokens":20}}"#;
         let expected = LlmCallResult::Ok {
             raw: r#"{"a":1}"#.into(),
-            usage: Usage { input_tokens: 15, output_tokens: 20, cache_read_tokens: 90, duration_ms: 1200 },
+            usage: Usage { input_tokens: 15, output_tokens: 20, cache_read_tokens: 90, duration_ms: 1200, model: None },
         };
         assert_eq!(parse_cli_output(out, ""), expected);
     }
@@ -402,9 +458,38 @@ mod tests {
     fn delai_maximal_arrete_le_processus() {
         let child = Command::new("sleep").arg("5").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
         let t = Instant::now();
-        let r = wait_with_timeout(child, Duration::from_millis(300));
-        assert!(r.unwrap_err().contains("délai dépassé"));
+        let r = wait_with_timeout(child, Duration::from_millis(300), &AtomicBool::new(false));
+        assert!(matches!(r, Err(Stop::Failed(e)) if e.contains("délai dépassé")));
         assert!(t.elapsed() < Duration::from_secs(2));
     }
-}
 
+    #[cfg(unix)]
+    #[test]
+    fn annulation_arrete_le_processus() {
+        let child = Command::new("sleep").arg("5").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        running().lock().unwrap().insert("c1".into(), flag.clone());
+        assert!(cancel("c1"));
+        assert!(!cancel("inconnu"));
+        let t = Instant::now();
+        assert_eq!(wait_with_timeout(child, Duration::from_secs(10), &flag), Err(Stop::Cancelled));
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn statut_de_connexion_lu_dans_le_json() {
+        let none = r#"{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty"}"#;
+        assert_eq!(parse_auth_status(none), (false, None));
+        let pro = r#"{"loggedIn": true, "authMethod": "claude.ai"}"#;
+        assert_eq!(parse_auth_status(pro), (true, Some("claude.ai".into())));
+        assert_eq!(parse_auth_status("pas du json"), (false, None));
+    }
+
+    #[test]
+    fn vrai_nom_du_modele_dans_l_usage() {
+        match parse_cli_output_at(include_str!("../fixtures/cli/out-ok.json"), "", NOW) {
+            LlmCallResult::Ok { usage, .. } => assert_eq!(usage.model.as_deref(), Some("claude-haiku-5-5")),
+            other => panic!("{other:?}"),
+        }
+    }
+}

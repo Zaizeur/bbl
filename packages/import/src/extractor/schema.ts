@@ -12,7 +12,8 @@ export type ExtractedClaim = z.infer<typeof ExtractedClaim>;
 export function extractorSchema(typologies: readonly [string, ...string[]]) {
   return z.object({
     summary: z.string().min(1).max(1200),
-    claims: z.array(ExtractedClaim).min(1).max(12),
+    /** Vide si le contenu n'apprend rien de vérifiable. */
+    claims: z.array(ExtractedClaim).max(12),
     typology: z.enum(typologies),
     skill: z.object({
       existing: z.boolean(),
