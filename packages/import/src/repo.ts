@@ -5,7 +5,7 @@ export interface ImportRepo {
   findItemByUrl(canonicalUrl: string): Promise<KnowledgeItem | null>;
   /** Empreintes des contenus déjà importés (hors doublons). */
   listSimhashes(): Promise<{ id: string; simhash: string }[]>;
-  findManualSource(domain: string | null): Promise<Source | null>;
+  findManualSource(domain: string | null, product: string | null): Promise<Source | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
 }
@@ -40,9 +40,9 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       const rows = await db.all("SELECT id, simhash FROM knowledge_item WHERE simhash IS NOT NULL AND status <> 'duplicate'", []);
       return rows.map((r) => ({ id: r.id as string, simhash: r.simhash as string }));
     },
-    async findManualSource(domain) {
+    async findManualSource(domain, product) {
       const rows = await db.all(
-        "SELECT id, kind, url, domain, product, trust_level, user_trusted FROM source WHERE kind = 'manual' AND domain IS ?", [domain]);
+        "SELECT id, kind, url, domain, product, trust_level, user_trusted FROM source WHERE kind = 'manual' AND domain IS ? AND product IS ?", [domain, product]);
       const r = rows[0];
       return r ? { id: r.id as string, kind: "manual", url: (r.url as string) ?? null, domain: (r.domain as string) ?? null,
         product: (r.product as string) ?? null, trustLevel: r.trust_level as Source["trustLevel"], userTrusted: Boolean(r.user_trusted) } : null;
