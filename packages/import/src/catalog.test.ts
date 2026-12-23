@@ -30,6 +30,7 @@ test.each([
 test("un éditeur ne fait autorité que sur ses produits", () => {
   expect(isOwnProduct("Anthropic", "Claude Code")).toBe(true);
   expect(isOwnProduct("OpenAI", "GPT-5.5")).toBe(true);
+  expect(isOwnProduct("Google", "Google DeepMind")).toBe(true);
   expect(isOwnProduct("OpenAI", "Claude")).toBe(false);
   expect(isOwnProduct("Meta", "LlamaIndex")).toBe(false);
   expect(isOwnProduct("Anthropic", null)).toBe(false);

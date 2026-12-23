@@ -30,7 +30,7 @@ export const PUBLISHERS: readonly Publisher[] = [
   },
   {
     name: "Google",
-    products: ["Gemini", "Gemma", "Google AI", "Veo", "Imagen"],
+    products: ["Google", "Gemini", "Gemma", "Veo", "Imagen"],
     hosts: ["ai.google.dev", "deepmind.google", "blog.google", "developers.googleblog.com"],
     github: ["google-gemini"],
   },
