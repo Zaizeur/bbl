@@ -10,15 +10,15 @@ export interface StatusDeps {
   emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
 }
 
-interface Row extends ClaimRef { status: ClaimStatus; date: string | null; trust: Trust }
+interface Row extends ClaimRef { status: ClaimStatus; date: string | null; published: boolean; trust: Trust }
 
 async function loadClaims(db: SqlDb, where: string, params: string[]): Promise<Row[]> {
   const rows = await db.all(
-    `SELECT c.id, c.item_id, c.text, c.product, c.status, COALESCE(k.published_at, k.imported_at) AS date, s.trust_level, s.product AS source_product, s.user_trusted
+    `SELECT c.id, c.item_id, c.text, c.product, c.status, COALESCE(k.published_at, k.imported_at) AS date, k.published_at, s.trust_level, s.product AS source_product, s.user_trusted
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id WHERE ${where}`, params);
   return rows.map((r) => ({
     id: r.id as string, itemId: r.item_id as string, text: r.text as string, product: (r.product as string) ?? null,
-    status: r.status as ClaimStatus, date: (r.date as string) ?? null,
+    status: r.status as ClaimStatus, date: (r.date as string) ?? null, published: r.published_at != null,
     trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }));
 }
@@ -58,7 +58,10 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
   for (const { newId, oldId, judgement } of judged) {
     const n = byId.get(newId)!;
     const o = byId.get(oldId)!;
-    const d = decide(judgement.relation, n.trust, o.trust);
+    // Audit B10 : sans les deux dates de publication, on ne sait pas laquelle est la plus récente ;
+    // l'éditeur peut alors contester, pas rendre obsolète.
+    const laterTrust = n.trust === "A" && !(n.published && o.published) ? "B" : n.trust;
+    const d = decide(judgement.relation, laterTrust, o.trust);
     if (!d.stored) continue;
     await db.run("INSERT OR IGNORE INTO claim_relation (from_id, to_id, type, evidence) VALUES (?,?,?,?)",
       [newId, oldId, d.stored, judgement.evidence]);
