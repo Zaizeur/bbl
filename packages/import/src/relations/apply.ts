@@ -1,0 +1,91 @@
+import type { BblEvents, ClaimStatus, LlmRoute, Provider } from "@bbl/contracts";
+import type { SqlDb } from "../repo";
+import { nearbyClaims, type ClaimRef } from "./candidates";
+import { judgePairs } from "./judge";
+import { decide, effectiveTrust, type Trust } from "./trust";
+
+export interface StatusDeps {
+  newId(): string;
+  now(): string;
+  emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
+}
+
+interface Row extends ClaimRef { status: ClaimStatus; date: string | null; trust: Trust }
+
+async function loadClaims(db: SqlDb, where: string, params: string[]): Promise<Row[]> {
+  const rows = await db.all(
+    `SELECT c.id, c.item_id, c.text, c.product, c.status, COALESCE(k.published_at, k.imported_at) AS date, s.trust_level, s.product AS source_product, s.user_trusted
+     FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id WHERE ${where}`, params);
+  return rows.map((r) => ({
+    id: r.id as string, itemId: r.item_id as string, text: r.text as string, product: (r.product as string) ?? null,
+    status: r.status as ClaimStatus, date: (r.date as string) ?? null,
+    trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
+  }));
+}
+
+/** Change un statut et le journalise dans claim_event (réversible). */
+export async function setStatus(db: SqlDb, claimId: string, from: ClaimStatus, to: ClaimStatus,
+  cause: "source" | "verification" | "arbitration", deps: StatusDeps, undoable = true): Promise<void> {
+  if (from === to) return;
+  await db.run("UPDATE claim SET status = ? WHERE id = ?", [to, claimId]);
+  await db.run("INSERT INTO claim_event (id, claim_id, old_status, new_status, cause, at, undoable) VALUES (?,?,?,?,?,?,?)",
+    [deps.newId(), claimId, from, to, cause, deps.now(), undoable ? 1 : 0]);
+  deps.emit("claim.status_changed", { claimId, from, to, cause });
+}
+
+/** La plus récente des deux est celle publiée en dernier (date de publication, sinon d'import), pas la dernière importée. */
+function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
+  return a.date && b.date && a.date < b.date ? { earlier: a, later: b } : { earlier: b, later: a };
+}
+
+/**
+ * Relations des affirmations d'un contenu avec celles déjà connues : paires proches (code),
+ * Juge de relations (LLM, par paire, ancienne puis nouvelle par date de publication),
+ * puis règles de confiance (code) et journal des statuts. Un vieil article importé tard ne peut
+ * donc pas rendre obsolète une information plus récente.
+ */
+export async function relateItemClaims(db: SqlDb, itemId: string,
+  deps: StatusDeps & { provider: Provider; route: LlmRoute }) {
+  const fresh = await loadClaims(db, "c.item_id = ?", [itemId]);
+  const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
+  const byId = new Map([...fresh, ...known].map((c) => [c.id, c]));
+  const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {
+    const { earlier, later } = byDate(byId.get(o.id)!, f);
+    return { old: earlier, fresh: later };
+  }));
+  const { judged, failed, usage, rateLimited } = await judgePairs(pairs, deps);
+  let changes = 0;
+  for (const { newId, oldId, judgement } of judged) {
+    const n = byId.get(newId)!;
+    const o = byId.get(oldId)!;
+    const d = decide(judgement.relation, n.trust, o.trust);
+    if (!d.stored) continue;
+    await db.run("INSERT OR IGNORE INTO claim_relation (from_id, to_id, type, evidence) VALUES (?,?,?,?)",
+      [newId, oldId, d.stored, judgement.evidence]);
+    if (d.newStatus && n.status !== d.newStatus) {
+      await setStatus(db, n.id, n.status, d.newStatus, "source", deps);
+      n.status = d.newStatus;
+      changes++;
+    }
+    if (d.oldStatus && o.status !== d.oldStatus) {
+      await setStatus(db, o.id, o.status, d.oldStatus, "source", deps);
+      if (d.supersede) await db.run("UPDATE claim SET superseded_by = ? WHERE id = ?", [n.id, o.id]);
+      o.status = d.oldStatus;
+      changes++;
+    }
+  }
+  return { pairs: pairs.length, judged: judged.length, failed, changes, usage, rateLimited };
+}
+
+/** Annule un changement de statut : restaure l'état précédent, journalise l'annulation. */
+export async function undoStatusEvent(db: SqlDb, eventId: string, deps: StatusDeps): Promise<boolean> {
+  const ev = (await db.all("SELECT claim_id, old_status, new_status, undoable FROM claim_event WHERE id = ?", [eventId]))[0];
+  if (!ev || !ev.undoable || !ev.old_status) return false;
+  const claimId = ev.claim_id as string;
+  const current = (await db.all("SELECT status FROM claim WHERE id = ?", [claimId]))[0]?.status as ClaimStatus | undefined;
+  if (!current || current !== ev.new_status) return false;
+  await db.run("UPDATE claim_event SET undoable = 0 WHERE id = ?", [eventId]);
+  if (ev.new_status === "obsolete") await db.run("UPDATE claim SET superseded_by = NULL WHERE id = ?", [claimId]);
+  await setStatus(db, claimId, current, ev.old_status as ClaimStatus, "arbitration", deps, false);
+  return true;
+}

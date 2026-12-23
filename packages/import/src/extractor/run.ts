@@ -2,6 +2,7 @@ import type { BblEvents, KnowledgeItem, LlmRoute, LlmUsage, Provider, Source } f
 import type { z } from "zod";
 import type { SqlDb } from "../repo";
 import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
+import { initialStatus } from "../relations/trust";
 import { checkQuotes } from "./quotes";
 import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./schema";
 
@@ -48,7 +49,7 @@ export function relevanceScore(out: Pick<ExtractorOutput, "relevance" | "skill">
 }
 
 export type ExtractionResult =
-  | { ok: true; output: ExtractorOutput; rejected: ExtractedClaim[]; score: number; usage: LlmUsage }
+  | { ok: true; output: ExtractorOutput; rejected: ExtractedClaim[]; score: number; usage: LlmUsage; trust: TrustLevel }
   | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled" | "no_valid_claim"; message: string; resumeAt?: string };
 
 /** Un appel à l'Extracteur, puis le contrôle des citations en code. */
@@ -69,11 +70,11 @@ export async function runExtractor(
   const known = new Set(ctx.skills.map((s) => s.slug));
   const skill = { ...res.value.skill, existing: res.value.skill.existing && known.has(res.value.skill.slug) };
   const output = { ...res.value, claims: kept, skill };
-  return { ok: true, output, rejected, score: relevanceScore(output, trust), usage: res.usage };
+  return { ok: true, output, rejected, score: relevanceScore(output, trust), usage: res.usage, trust };
 }
 
 /**
- * Enregistre une extraction : affirmations (statut « current », les règles de confiance viennent en PR11),
+ * Enregistre une extraction : affirmations (« à tester » pour une pratique de source C, sinon « current »),
  * lien vers la compétence existante, ou événement skill.proposed pour l'Inbox.
  */
 export async function saveExtraction(
@@ -86,8 +87,8 @@ export async function saveExtraction(
   for (const c of output.claims) {
     const id = deps.newId();
     ids.push(id);
-    await db.run("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,?,?,?,'current')",
-      [id, item.id, c.text, c.quote, c.sort, c.product]);
+    await db.run("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,?,?,?,?)",
+      [id, item.id, c.text, c.quote, c.sort, c.product, initialStatus(c.sort, result.trust)]);
     if (skillRow) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillRow.id as string, id]);
   }
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, status = 'classified' WHERE id = ?",
