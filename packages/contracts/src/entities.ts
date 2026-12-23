@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Miroir Zod de migrations/001_init.sql (les noms de champs suivent le SQL en camelCase).
+// Miroir Zod de migrations/*.sql (les noms de champs suivent le SQL en camelCase).
 export const TrustLevel = z.enum(["A", "B", "C"]);
 export const ClaimStatus = z.enum(["current", "contested", "obsolete", "rejected", "to_test"]);
 export const SkillLevel = z.enum(["beginner", "intermediate", "advanced"]);
@@ -32,6 +32,8 @@ export const KnowledgeItem = z.object({
   typology: z.string().nullable(),
   simhash: z.string().nullable(),
   score: z.number().min(0).max(1).nullable(),
+  /** « Pourquoi ça te concerne », une phrase de l'Extracteur ; null tant que le contenu n'est pas classé. */
+  relevanceReason: z.string().min(1).nullable(),
   status: z.enum(["pending", "classified", "duplicate", "error"]),
 });
 

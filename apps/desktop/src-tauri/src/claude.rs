@@ -75,7 +75,7 @@ fn api_key_in_env() -> bool {
 }
 
 const ALLOWED_MODELS: [&str; 3] = ["haiku", "sonnet", "opus"];
-const ALLOWED_EFFORTS: [&str; 3] = ["low", "medium", "high"];
+const ALLOWED_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Arguments du CLI : un seul tour, JSON validé par schéma, aucun outil ni MCP, pas de session sauvegardée.
 pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Result<Vec<String>, String> {
@@ -384,6 +384,15 @@ mod tests {
         assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
         assert!(a.contains(&"--no-session-persistence".to_string()));
         assert!(build_args(&Route { model: "gpt".into(), effort: "low".into() }, Path::new("p"), "{}").is_err());
+    }
+
+    #[test]
+    fn efforts_du_contrat_acceptes() {
+        for effort in ["low", "medium", "high", "xhigh", "max"] {
+            let a = build_args(&Route { model: "opus".into(), effort: effort.into() }, Path::new("p"), "{}").unwrap();
+            assert!(a.windows(2).any(|w| w[0] == "--effort" && w[1] == effort));
+        }
+        assert!(build_args(&Route { model: "opus".into(), effort: "ultra".into() }, Path::new("p"), "{}").is_err());
     }
 
     #[test]

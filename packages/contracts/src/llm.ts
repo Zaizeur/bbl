@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const Model = z.enum(["haiku", "sonnet", "opus"]);
-export const Effort = z.enum(["low", "medium", "high"]);
+export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Model = z.infer<typeof Model>;
 export type Effort = z.infer<typeof Effort>;
 

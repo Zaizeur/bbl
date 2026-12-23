@@ -6,13 +6,14 @@ import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import fixture from "./fixtures/subagents.json";
 import { buildExtractorInput, checkQuotes, EXTRACTOR_PROMPT_VERSION, MAX_INPUT_CHARS, relevanceScore, runExtractor, saveExtraction, type ExtractedClaim, type ExtractorContext } from "./index";
 
-const migration = readFileSync(new URL("../../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const migration = ["001_init", "002_relevance_reason"]
+  .map((f) => readFileSync(new URL(`../../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 const route = PRESETS.balanced.extractor;
 
 const item: KnowledgeItem = {
   id: "item-1", sourceId: "src-1", canonicalUrl: fixture.item.url, title: fixture.item.title, author: fixture.item.author,
   publishedAt: null, importedAt: "2026-12-21T17:00:00.000Z", text: fixture.item.text, summary: null, typology: null,
-  simhash: null, score: null, status: "pending",
+  simhash: null, score: null, relevanceReason: null, status: "pending",
 };
 const ctx: ExtractorContext = {
   profile: { typologies: ["agents_tools"], level: "intermediate", tools: ["Claude Code"], goal: "Automatiser mes revues de code" },
@@ -108,7 +109,8 @@ describe("enregistrement", () => {
     let n = 0;
     const ids = await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: (name, data) => events.push({ name, data }) });
     expect(ids).toEqual(["c1", "c2", "c3", "c4"]);
-    expect(sqlite.prepare("SELECT status, typology, score FROM knowledge_item").get()).toEqual({ status: "classified", typology: "agents_tools", score: 0.95 });
+    expect(sqlite.prepare("SELECT status, typology, score, relevance_reason FROM knowledge_item").get())
+      .toEqual({ status: "classified", typology: "agents_tools", score: 0.95, relevance_reason: fixture.output.relevance.why });
     expect(sqlite.prepare("SELECT count(*) AS n FROM skill_claim").get()).toEqual({ n: 0 });
     expect(events).toEqual([{ name: "skill.proposed", data: { itemId: "item-1", slug: "sous-agents-claude-code", title: "Sous-agents de Claude Code" } }]);
   });
@@ -119,7 +121,8 @@ describe("enregistrement", () => {
     if (!r.ok) throw new Error(r.message);
     const events: unknown[] = [];
     expect(await saveExtraction(sql, item, r, { newId: () => "c1", emit: (name) => events.push(name) })).toEqual([]);
-    expect(sqlite.prepare("SELECT status, score FROM knowledge_item").get()).toEqual({ status: "classified", score: 0 });
+    expect(sqlite.prepare("SELECT status, score, relevance_reason FROM knowledge_item").get())
+      .toEqual({ status: "classified", score: 0, relevance_reason: fixture.output.relevance.why });
     expect(events).toEqual([]);
   });
 

@@ -19,6 +19,7 @@ Spec de référence : Claude Doc « Spec v2 » (lien dans la mémoire du projet)
 - Prompt LLM modifié = version incrémentée (`extractor@2` → `extractor@3`) dans la même PR.
 - Spec avant code : 10 à 20 lignes en tête de PR (but, fichiers, contrat touché, tests).
 - Petites PR (~400 lignes max) avec tests. Changement de contrat = PR dédiée sur `packages/contracts`.
+- Schéma SQL : ne jamais modifier une migration fusionnée ; ajouter `00N_nom.sql` et l'enregistrer dans `src-tauri/src/lib.rs`.
 - Logique métier en TS ; secrets, processus, réseau en Rust via commandes Tauri typées.
 - LLM : uniquement via le Claude Code CLI de l'utilisateur (`claude -p`), jamais de jeton collecté.
 - Aucun code copié de learnharness (AGPL) : idées seulement.
