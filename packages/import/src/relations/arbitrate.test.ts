@@ -63,3 +63,12 @@ test("arbitrage : garder, adopter ou les deux, puis annuler", async () => {
     expect(await listConflicts(db)).toHaveLength(1);
   }
 });
+
+test("écarter une version écarte aussi ce qui la redit, et l'annulation le rend", async () => {
+  const { db, deps, status } = setup();
+  await corroborate(db, ["s"], deps);
+  const undo = await arbitrate(db, "o", "n", "keep_old", deps);
+  expect(status()).toEqual({ o: "current", n: "rejected", s: "rejected" });
+  await undo();
+  expect(status()).toEqual({ o: "contested", n: "current", s: "current" });
+});

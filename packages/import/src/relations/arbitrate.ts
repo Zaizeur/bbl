@@ -1,6 +1,7 @@
 import type { ClaimStatus } from "@bbl/contracts";
 import type { SqlDb } from "../repo";
 import { setStatus, type StatusDeps } from "./apply";
+import { SAME_MARK } from "./corroborate";
 
 export type Choice = "keep_old" | "adopt_new" | "both";
 
@@ -51,6 +52,19 @@ async function settle(db: SqlDb, claimId: string, deps: StatusDeps, log: (id: st
   log(claimId, status, "current");
 }
 
+/** L'affirmation et toutes celles qui disent la même chose. */
+async function sameGroup(db: SqlDb, claimId: string): Promise<string[]> {
+  const same = await db.all("SELECT from_id, to_id FROM claim_relation WHERE type = 'refines' AND substr(evidence, 1, ?) = ?", [SAME_MARK.length, SAME_MARK]);
+  const seen = new Set([claimId]);
+  for (const x of seen) {
+    for (const r of same) {
+      if (r.from_id === x) seen.add(r.to_id as string);
+      if (r.to_id === x) seen.add(r.from_id as string);
+    }
+  }
+  return [...seen];
+}
+
 /**
  * Applique le choix de l'utilisateur. L'affirmation écartée passe « rejected » (réversible), jamais « obsolete » :
  * ce statut reste réservé aux sources officielles. Rend la fonction d'annulation.
@@ -62,7 +76,7 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
     "SELECT from_id, to_id, type, evidence FROM claim_relation WHERE type IN ('contradicts','replaces') AND from_id = ? AND to_id = ?", [freshId, oldId]);
   if (removed.length === 0) return async () => {};
   let added = false;
-  let superseded = false;
+  const superseded: string[] = [];
 
   if (choice === "both") {
     await db.run("DELETE FROM claim_relation WHERE type IN ('contradicts','replaces') AND from_id = ? AND to_id = ?", [freshId, oldId]);
@@ -74,17 +88,25 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
     await settle(db, freshId, deps, log);
   } else {
     const [lost, kept] = choice === "keep_old" ? [freshId, oldId] : [oldId, freshId];
-    const status = (await db.all("SELECT status FROM claim WHERE id = ?", [lost]))[0]!.status as ClaimStatus;
-    await setStatus(db, lost, status, "rejected", "arbitration", deps);
-    log(lost, status, "rejected");
-    if (choice === "adopt_new") {
-      await db.run("UPDATE claim SET superseded_by = ? WHERE id = ?", [kept, lost]);
-      superseded = true;
+    // Ce qui redit l'affirmation écartée est écarté avec elle, sinon les deux versions resteraient actuelles.
+    const winners = new Set(await sameGroup(db, kept));
+    const losers = (await sameGroup(db, lost)).filter((id) => !winners.has(id));
+    for (const id of losers) {
+      const status = (await db.all("SELECT status FROM claim WHERE id = ?", [id]))[0]?.status as ClaimStatus | undefined;
+      if (!status || status === "rejected" || status === "obsolete") continue;
+      await setStatus(db, id, status, "rejected", "arbitration", deps);
+      log(id, status, "rejected");
+      if (choice === "adopt_new") {
+        await db.run("UPDATE claim SET superseded_by = ? WHERE id = ?", [kept, id]);
+        superseded.push(id);
+      }
     }
-    // Tout ce que l'affirmation écartée contredisait peut retrouver son statut.
-    const partners = await db.all(
-      "SELECT from_id AS id FROM claim_relation WHERE to_id = ? AND type <> 'refines' UNION SELECT to_id AS id FROM claim_relation WHERE from_id = ? AND type <> 'refines'", [lost, lost]);
-    for (const p of partners) await settle(db, p.id as string, deps, log);
+    // Tout ce que les affirmations écartées contredisaient peut retrouver son statut.
+    for (const id of losers) {
+      const partners = await db.all(
+        "SELECT from_id AS id FROM claim_relation WHERE to_id = ? AND type <> 'refines' UNION SELECT to_id AS id FROM claim_relation WHERE from_id = ? AND type <> 'refines'", [id, id]);
+      for (const p of partners) await settle(db, p.id as string, deps, log);
+    }
   }
 
   return async () => {
@@ -92,7 +114,7 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
       const now = (await db.all("SELECT status FROM claim WHERE id = ?", [c.id]))[0]?.status;
       if (now === c.to) await setStatus(db, c.id, c.to, c.from, "arbitration", deps, false);
     }
-    if (superseded) await db.run("UPDATE claim SET superseded_by = NULL WHERE id = ?", [oldId]);
+    for (const id of superseded) await db.run("UPDATE claim SET superseded_by = NULL WHERE id = ?", [id]);
     if (added) await db.run("DELETE FROM claim_relation WHERE type = 'refines' AND from_id = ? AND to_id = ?", [freshId, oldId]);
     if (choice === "both") {
       for (const r of removed) {
