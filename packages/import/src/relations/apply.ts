@@ -1,6 +1,7 @@
 import type { BblEvents, ClaimStatus, LlmRoute, Provider } from "@bbl/contracts";
 import type { SqlDb } from "../repo";
 import { nearbyClaims, type ClaimRef } from "./candidates";
+import { corroborate, SAME_MARK } from "./corroborate";
 import { judgePairs } from "./judge";
 import { decide, effectiveTrust, type Trust } from "./trust";
 
@@ -64,7 +65,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     const d = decide(judgement.relation, laterTrust, o.trust);
     if (!d.stored) continue;
     await db.run("INSERT OR IGNORE INTO claim_relation (from_id, to_id, type, evidence) VALUES (?,?,?,?)",
-      [newId, oldId, d.stored, judgement.evidence]);
+      [newId, oldId, d.stored, judgement.relation === "same" ? SAME_MARK + judgement.evidence : judgement.evidence]);
     if (d.newStatus && n.status !== d.newStatus) {
       await setStatus(db, n.id, n.status, d.newStatus, "source", deps);
       n.status = d.newStatus;
@@ -77,6 +78,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
       changes++;
     }
   }
+  changes += await corroborate(db, fresh.map((c) => c.id), deps);
   return { pairs: pairs.length, judged: judged.length, failed, changes, usage, rateLimited };
 }
 

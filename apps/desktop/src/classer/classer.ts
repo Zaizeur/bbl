@@ -68,14 +68,18 @@ export interface InboxRow {
   score: number | null;
   /** « Pourquoi ça te concerne », texte simple venu de l'Extracteur. */
   why: string | null;
+  /** Compétence de l'arbre nourrie par ce contenu. */
+  skill?: string | null;
   importedAt: string;
 }
 
 /** Derniers imports pour la boîte de réception. */
 export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   const rows = await db.all<Record<string, unknown>>(
-    "SELECT id, title, status, summary, score, relevance_reason, imported_at FROM knowledge_item ORDER BY imported_at DESC LIMIT ?", [limit]);
+    `SELECT id, title, status, summary, score, relevance_reason, imported_at,
+       (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill
+     FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
-    why: (r.relevance_reason as string) ?? null, importedAt: r.imported_at as string }));
+    why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string }));
 }

@@ -1,5 +1,7 @@
+import type { Conflict } from "@bbl/import";
 import { useEffect, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
+import { ArbitrationPanel, type ArbitrationPanelProps } from "./ArbitrationPanel";
 import type { InboxRow } from "./classer";
 
 const STATUS: Record<string, string> = {
@@ -21,17 +23,22 @@ export interface InboxViewProps {
   submit(value: string): Promise<Submission>;
   submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
   notice?(): string | null;
+  /** File « À arbitrer ». */
+  conflicts?(): Promise<Conflict[]>;
+  arbitrate?: ArbitrationPanelProps["arbitrate"];
   /** Prévient quand l'analyse en arrière-plan avance. */
   subscribe?(listener: () => void): () => void;
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const refresh = () => load().then(setRows, () => setMessage("Impossible de lire la base locale."));
+  const [open, setOpen] = useState<Conflict[]>([]);
+  const refresh = () =>
+    Promise.all([load().then(setRows), conflicts?.().then(setOpen)]).catch(() => setMessage("Impossible de lire la base locale."));
   const [alert, setAlert] = useState<string | null>(notice?.() ?? null);
   useEffect(() => {
     void refresh();
@@ -81,6 +88,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
           {alert && <p role="alert" className="text-sm">{alert}</p>}
         </form>
       </GlassPanel>
+      {arbitrate && <ArbitrationPanel conflicts={open} arbitrate={arbitrate} onChange={refresh} />}
       <GlassPanel>
         <h2 className="mb-3 text-base font-semibold">Derniers imports</h2>
         {rows.length === 0 ? <p className="text-sm opacity-70">Aucun import pour l'instant.</p> : (
@@ -91,6 +99,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
                 <span className="text-xs opacity-80">
                   {STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
                 </span>
+                {r.skill && <span className="text-sm">Compétence : {r.skill}</span>}
                 {r.summary && <span className="text-sm">{r.summary}</span>}
                 {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
               </li>

@@ -30,7 +30,8 @@ export interface Decision {
 
 /** Règles de confiance (code, gratuit) : seul A rend obsolète ; B et C ne peuvent que contester. */
 export function decide(relation: Relation, newTrust: Trust, oldTrust: Trust): Decision {
-  if (relation === "refines") return { supersede: false, stored: "refines" };
+  // « same » est gardé comme « précise » (marqué à l'écriture) : la corroboration en a besoin.
+  if (relation === "refines" || relation === "same") return { supersede: false, stored: "refines" };
   if (relation !== "contradicts" && relation !== "replaces") return { supersede: false, stored: null };
   if (newTrust === "A") return { oldStatus: "obsolete", supersede: true, stored: relation };
   if (oldTrust === "A") return { newStatus: "contested", supersede: false, stored: relation };
