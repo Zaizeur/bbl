@@ -40,12 +40,13 @@ test("premier lancement : l’onboarding s’affiche", () => {
 
 test("la boîte de réception affiche les imports de la chaîne", async () => {
   const classer = async () => ({
-    list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, importedAt: "2026-12-23T10:00:00Z" }],
+    list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, why: "Tu veux réduire tes coûts.", importedAt: "2026-12-23T10:00:00Z" }],
     submit: async () => ({ message: "Texte trop court.", accepted: false }), submitPdf: async () => ({ message: "", accepted: true }), notice: () => null, subscribe: () => () => {},
   });
   render(<App classer={classer} />);
   fireEvent.click(screen.getByRole("button", { name: "Boîte de réception" }));
   expect(await screen.findByText("Le cache de prompt")).toBeTruthy();
+  expect(screen.getByText("Pourquoi ça te concerne : Tu veux réduire tes coûts.")).toBeTruthy();
   // Une saisie refusée reste dans le champ.
   const field = screen.getByLabelText("Importer un lien ou un texte") as HTMLTextAreaElement;
   fireEvent.change(field, { target: { value: "mon texte" } });

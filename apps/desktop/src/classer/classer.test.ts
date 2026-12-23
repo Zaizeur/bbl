@@ -9,7 +9,8 @@ import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { TaskQueue, type Db } from "../queue/task-queue";
 import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps } from "./classer";
 
-const migration = readFileSync(new URL("../../../../packages/contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const migration = ["001_init", "002_relevance_reason"]
+  .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 const URL_OK = "https://blog.example.com/cache";
 const SENTENCES = [
   "Le cache de prompt réduit le coût des appels répétés quand le début du prompt reste identique d'un appel à l'autre.",
@@ -62,7 +63,7 @@ test("un lien mis en file est téléchargé, importé puis analysé par la chaî
   await queue.enqueue("import", { kind: "url", url: URL_OK });
   expect(await queue.drain()).toBe(2);
   const [row] = await listImports(db);
-  expect(row).toMatchObject({ title: "Le cache de prompt", status: "classified", summary: OUTPUT.summary });
+  expect(row).toMatchObject({ title: "Le cache de prompt", status: "classified", summary: OUTPUT.summary, why: OUTPUT.relevance.why });
   expect(sqlite.prepare("SELECT count(*) AS n FROM claim").get()).toEqual({ n: 1 });
   expect(events).toContain("skill.proposed");
 });

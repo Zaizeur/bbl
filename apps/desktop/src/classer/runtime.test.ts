@@ -8,7 +8,8 @@ import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
 import { createClasser } from "./runtime";
 
-const migration = readFileSync(new URL("../../../../packages/contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const migration = ["001_init", "002_relevance_reason"]
+  .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 const TEXT = "Le cache de prompt réduit le coût des appels répétés quand le début du prompt reste identique d'un appel à l'autre. "
   + "Il faut placer les instructions et les documents stables au début, puis la question variable à la fin du message envoyé.";
 

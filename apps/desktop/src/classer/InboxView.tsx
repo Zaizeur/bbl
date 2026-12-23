@@ -92,6 +92,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
                   {STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
                 </span>
                 {r.summary && <span className="text-sm">{r.summary}</span>}
+                {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
               </li>
             ))}
           </ul>

@@ -66,13 +66,16 @@ export interface InboxRow {
   status: string;
   summary: string | null;
   score: number | null;
+  /** « Pourquoi ça te concerne », texte simple venu de l'Extracteur. */
+  why: string | null;
   importedAt: string;
 }
 
 /** Derniers imports pour la boîte de réception. */
 export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   const rows = await db.all<Record<string, unknown>>(
-    "SELECT id, title, status, summary, score, imported_at FROM knowledge_item ORDER BY imported_at DESC LIMIT ?", [limit]);
+    "SELECT id, title, status, summary, score, relevance_reason, imported_at FROM knowledge_item ORDER BY imported_at DESC LIMIT ?", [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
-    summary: (r.summary as string) ?? null, score: (r.score as number) ?? null, importedAt: r.imported_at as string }));
+    summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
+    why: (r.relevance_reason as string) ?? null, importedAt: r.imported_at as string }));
 }
