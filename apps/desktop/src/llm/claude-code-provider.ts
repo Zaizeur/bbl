@@ -72,7 +72,8 @@ export class ClaudeCodeProvider implements Provider {
         });
 
       if ("error" in res) {
-        const kind = res.error.startsWith("rate_limited") ? "rate_limited" : "cli_error";
+        // invalid_schema ici : le CLI a déjà relancé en interne, on ne relance pas une seconde fois.
+        const kind = res.error.startsWith("rate_limited") ? "rate_limited" : res.error.startsWith("invalid_schema") ? "invalid_schema" : "cli_error";
         await trace(kind);
         return { ok: false, error: kind, message: res.error, resumeAt: res.resumeAt };
       }

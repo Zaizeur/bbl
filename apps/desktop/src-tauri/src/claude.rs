@@ -2,9 +2,10 @@
 //! Le harness ne voit jamais de jeton : il lance le binaire non modifié et lit sa sortie JSON.
 
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,23 +94,102 @@ pub fn find_claude(path_var: &str) -> Option<PathBuf> {
 
 fn looks_rate_limited(text: &str) -> bool {
     let t = text.to_lowercase();
-    t.contains("usage limit") || t.contains("limit reached") || t.contains("rate limit")
+    t.contains("usage limit")
+        || t.contains("limit reached")
+        || t.contains("rate limit")
+        // Messages réels du CLI 2.1.355 : « You've hit your 5-hour limit », « weekly limit », « Opus limit ».
+        || (t.contains("hit your") && t.contains("limit"))
+}
+
+/// Codes fiables renvoyés par le CLI quand l'abonnement est épuisé (HTTP 429, `usage_limit_reached`).
+fn is_rate_limit_payload(v: &serde_json::Value) -> bool {
+    v["api_error_status"].as_u64() == Some(429)
+        || v["api_error"].as_str() == Some("usage_limit_reached")
+        || v["api_error_type"].as_str() == Some("rate_limit_error")
+}
+
+/// Convertit un nombre de jours depuis 1970-01-01 en (année, mois, jour) (algorithme de H. Hinnant).
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Lit « resets 5:28pm (UTC) » et renvoie la prochaine occurrence en ISO 8601.
+/// Seul le fuseau UTC est interprété ; sinon `None` et la file applique son délai croissant.
+pub fn parse_reset(text: &str, now_secs: u64) -> Option<String> {
+    let t = text.to_lowercase();
+    let rest = &t[t.find("resets ")? + 7..];
+    if !rest.contains("(utc)") {
+        return None;
+    }
+    let time = rest.split_whitespace().next()?;
+    let (clock, pm) = if let Some(c) = time.strip_suffix("pm") {
+        (c, true)
+    } else {
+        (time.strip_suffix("am")?, false)
+    };
+    let (h, m) = match clock.split_once(':') {
+        Some((h, m)) => (h.parse::<u64>().ok()?, m.parse::<u64>().ok()?),
+        None => (clock.parse::<u64>().ok()?, 0),
+    };
+    if !(1..=12).contains(&h) || m > 59 {
+        return None;
+    }
+    let hour = (h % 12) + if pm { 12 } else { 0 };
+    let day = now_secs / 86_400;
+    let mut target = day * 86_400 + hour * 3600 + m * 60;
+    if target <= now_secs {
+        target += 86_400;
+    }
+    let (y, mo, d) = civil_from_days((target / 86_400) as i64);
+    let sod = target % 86_400;
+    Some(format!("{y:04}-{mo:02}-{d:02}T{:02}:{:02}:00Z", sod / 3600, (sod % 3600) / 60))
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Lit le résultat `--output-format json` du CLI.
 pub fn parse_cli_output(stdout: &str, stderr: &str) -> LlmCallResult {
+    parse_cli_output_at(stdout, stderr, now_secs())
+}
+
+pub fn parse_cli_output_at(stdout: &str, stderr: &str, now: u64) -> LlmCallResult {
     let v: serde_json::Value = match serde_json::from_str(stdout.trim()) {
         Ok(v) => v,
         Err(_) => {
             let msg = if stderr.trim().is_empty() { stdout } else { stderr };
             let error = if looks_rate_limited(msg) { "rate_limited" } else { "cli_error" };
-            return LlmCallResult::Err { error: format!("{error}: {}", msg.trim()), resume_at: None };
+            let msg = if msg.trim().is_empty() { "Claude Code n’a rien renvoyé" } else { msg.trim() };
+            return LlmCallResult::Err { error: format!("{error}: {msg}"), resume_at: parse_reset(msg, now) };
         }
     };
     let text = v["result"].as_str().unwrap_or_default();
     if v["is_error"].as_bool().unwrap_or(false) {
-        let error = if looks_rate_limited(text) { "rate_limited" } else { "cli_error" };
-        return LlmCallResult::Err { error: format!("{error}: {text}"), resume_at: None };
+        if is_rate_limit_payload(&v) || looks_rate_limited(text) {
+            return LlmCallResult::Err { error: format!("rate_limited: {text}"), resume_at: parse_reset(text, now) };
+        }
+        let errors = v["errors"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|e| e.as_str()).collect::<Vec<_>>().join(" ; "))
+            .unwrap_or_default();
+        let detail = [text, errors.as_str(), v["subtype"].as_str().unwrap_or_default()]
+            .into_iter()
+            .find(|s| !s.trim().is_empty())
+            .unwrap_or("erreur inconnue de Claude Code");
+        // Le CLI a déjà relancé plusieurs fois en interne : la sortie ne respecte pas le schéma.
+        let schema = v["terminal_reason"].as_str() == Some("structured_output_retry_exhausted")
+            || v["subtype"].as_str().is_some_and(|s| s.contains("structured_output"));
+        let error = if schema { "invalid_schema" } else { "cli_error" };
+        return LlmCallResult::Err { error: format!("{error}: {detail}"), resume_at: None };
     }
     let raw = match &v["structured_output"] {
         serde_json::Value::Null => text.to_string(),
@@ -199,10 +279,42 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(args.input.as_bytes());
     }
-    match child.wait_with_output() {
-        Ok(out) => parse_cli_output(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr)),
-        Err(e) => err(e.to_string()),
+    match wait_with_timeout(child, CALL_TIMEOUT) {
+        Ok((stdout, stderr)) => parse_cli_output(&stdout, &stderr),
+        Err(e) => err(e),
     }
+}
+
+/// Délai maximal d'un appel : au-delà, le processus est arrêté et l'appel échoue proprement.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// Attend la fin du processus en lisant ses sorties dans des fils séparés (pas de blocage sur un tube plein).
+pub fn wait_with_timeout(mut child: Child, timeout: Duration) -> Result<(String, String), String> {
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        })
+    };
+    let out = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let errs = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("délai dépassé ({} s), appel arrêté", timeout.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(100)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Ok((out.join().unwrap_or_default(), errs.join().unwrap_or_default()))
 }
 
 #[cfg(test)]
@@ -241,4 +353,58 @@ mod tests {
             other => panic!("{other:?}"),
         }
     }
+
+    // Sorties réelles du CLI 2.1.355 face à un faux serveur (audit du 22 déc.).
+    const NOW: u64 = 1_766_480_400; // 2025-12-23T09:00:00Z
+
+    #[test]
+    fn vraies_limites_5h_hebdo_opus_avec_heure_de_reprise() {
+        for f in [
+            include_str!("../fixtures/cli/out-limit5.json"),
+            include_str!("../fixtures/cli/out-limit7.json"),
+            include_str!("../fixtures/cli/out-limito.json"),
+        ] {
+            match parse_cli_output_at(f, "", NOW) {
+                LlmCallResult::Err { error, resume_at } => {
+                    assert!(error.starts_with("rate_limited"), "{error}");
+                    assert_eq!(resume_at.as_deref(), Some("2025-12-23T17:28:00Z"));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn schema_epuise_donne_une_erreur_lisible() {
+        match parse_cli_output_at(include_str!("../fixtures/cli/out-bad.json"), "", NOW) {
+            LlmCallResult::Err { error, .. } => {
+                assert!(error.starts_with("invalid_schema: "), "{error}");
+                assert!(error.len() > "invalid_schema: ".len() + 5);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(parse_cli_output_at(include_str!("../fixtures/cli/out-ok.json"), "", NOW), LlmCallResult::Ok { .. }));
+    }
+
+    #[test]
+    fn heure_de_reprise() {
+        assert_eq!(parse_reset("resets 5:28pm (UTC)", NOW).as_deref(), Some("2025-12-23T17:28:00Z"));
+        // Heure déjà passée aujourd'hui : demain.
+        assert_eq!(parse_reset("resets 8am (UTC)", NOW).as_deref(), Some("2025-12-24T08:00:00Z"));
+        assert_eq!(parse_reset("resets 12am (UTC)", NOW).as_deref(), Some("2025-12-24T00:00:00Z"));
+        // Fuseau non UTC : la file applique son délai croissant.
+        assert_eq!(parse_reset("resets 5pm (Europe/Paris)", NOW), None);
+        assert_eq!(parse_reset("pas d'heure", NOW), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delai_maximal_arrete_le_processus() {
+        let child = Command::new("sleep").arg("5").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let t = Instant::now();
+        let r = wait_with_timeout(child, Duration::from_millis(300));
+        assert!(r.unwrap_err().contains("délai dépassé"));
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
 }
+
