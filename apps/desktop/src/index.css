@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
 /* Jetons du design system (Spec v2, section Design system). */
-@theme {
+/* `static` : les couleurs de diode sont lues par `var()` en style inline, Tailwind ne doit pas les élaguer. */
+@theme static {
   --color-bg-0: #070a12;
   --color-bg-1: #0e1424;
   --color-text: #e8ecf4;

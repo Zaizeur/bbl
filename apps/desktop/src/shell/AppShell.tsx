@@ -35,7 +35,7 @@ export function AppShell({ render }: { render?: (id: ScreenId) => ReactNode }) {
           </button>
         ))}
       </nav>
-      <main className="flex flex-1 flex-col gap-4">
+      <main className="flex min-w-0 flex-1 flex-col gap-4">
         <header className="px-2 pt-2">
           <h1 className="text-2xl font-semibold">{screen.label}</h1>
           <p className="mt-1 text-sm text-[var(--color-text-2)]">{screen.hint}</p>

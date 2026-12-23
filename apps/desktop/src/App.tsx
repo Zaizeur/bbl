@@ -7,16 +7,22 @@ import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { AppShell } from "./shell/AppShell";
+import { openAppDb } from "./db/app-db";
+import { loadTree } from "./tree/tree-data";
+import { TreeView } from "./tree/TreeView";
 
 // La vérification de connexion n'écrit pas de trace.
 const defaultCheck: ClaudeCheck = () => new ClaudeCodeProvider(invoke as never, { record: () => {} }).status();
 
+const defaultTree = async () => loadTree(await openAppDb());
+
 interface AppProps {
+  tree?: typeof defaultTree;
   checkClaude?: ClaudeCheck;
   classer?: typeof startClasser;
 }
 
-export function App({ checkClaude = defaultCheck, classer: start = startClasser }: AppProps) {
+export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree }: AppProps) {
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +45,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser 
     <AppShell
       render={(id) => {
         if (id === "settings") return <AgentSettingsView />;
+        if (id === "tree") return <TreeView load={tree} />;
         if (id !== "inbox") return undefined;
         if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} notice={classer.notice} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
