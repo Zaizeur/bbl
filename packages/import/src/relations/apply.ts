@@ -14,12 +14,12 @@ interface Row extends ClaimRef { status: ClaimStatus; date: string | null; trust
 
 async function loadClaims(db: SqlDb, where: string, params: string[]): Promise<Row[]> {
   const rows = await db.all(
-    `SELECT c.id, c.item_id, c.text, c.product, c.status, COALESCE(k.published_at, k.imported_at) AS date, s.trust_level, s.product AS source_product
+    `SELECT c.id, c.item_id, c.text, c.product, c.status, COALESCE(k.published_at, k.imported_at) AS date, s.trust_level, s.product AS source_product, s.user_trusted
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id WHERE ${where}`, params);
   return rows.map((r) => ({
     id: r.id as string, itemId: r.item_id as string, text: r.text as string, product: (r.product as string) ?? null,
     status: r.status as ClaimStatus, date: (r.date as string) ?? null,
-    trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null),
+    trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }));
 }
 
@@ -33,17 +33,27 @@ export async function setStatus(db: SqlDb, claimId: string, from: ClaimStatus, t
   deps.emit("claim.status_changed", { claimId, from, to, cause });
 }
 
+/** La plus récente des deux est celle publiée en dernier (date de publication, sinon d'import), pas la dernière importée. */
+function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
+  return a.date && b.date && a.date < b.date ? { earlier: a, later: b } : { earlier: b, later: a };
+}
+
 /**
  * Relations des affirmations d'un contenu avec celles déjà connues : paires proches (code),
- * Juge de relations (LLM, par paire), puis règles de confiance (code) et journal des statuts.
+ * Juge de relations (LLM, par paire, ancienne puis nouvelle par date de publication),
+ * puis règles de confiance (code) et journal des statuts. Un vieil article importé tard ne peut
+ * donc pas rendre obsolète une information plus récente.
  */
 export async function relateItemClaims(db: SqlDb, itemId: string,
   deps: StatusDeps & { provider: Provider; route: LlmRoute }) {
   const fresh = await loadClaims(db, "c.item_id = ?", [itemId]);
   const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
   const byId = new Map([...fresh, ...known].map((c) => [c.id, c]));
-  const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => ({ old: byId.get(o.id)!, fresh: f })));
-  const { judged, usage, rateLimited } = await judgePairs(pairs, deps);
+  const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {
+    const { earlier, later } = byDate(byId.get(o.id)!, f);
+    return { old: earlier, fresh: later };
+  }));
+  const { judged, failed, usage, rateLimited } = await judgePairs(pairs, deps);
   let changes = 0;
   for (const { newId, oldId, judgement } of judged) {
     const n = byId.get(newId)!;
@@ -64,7 +74,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
       changes++;
     }
   }
-  return { pairs: pairs.length, judged: judged.length, changes, usage, rateLimited };
+  return { pairs: pairs.length, judged: judged.length, failed, changes, usage, rateLimited };
 }
 
 /** Annule un changement de statut : restaure l'état précédent, journalise l'annulation. */

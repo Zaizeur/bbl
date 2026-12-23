@@ -15,6 +15,8 @@ describe("règles de confiance (code)", () => {
     expect(effectiveTrust("A", "GPT", "Claude")).toBe("B");
     expect(effectiveTrust("A", null, "Claude")).toBe("B");
     expect(effectiveTrust("C", "Claude", "Claude")).toBe("C");
+    expect(effectiveTrust("C", null, "Claude", true)).toBe("B");
+    expect(effectiveTrust("A", "Claude", "Claude", true)).toBe("A");
   });
   test("tableau de la spec : seul A rend obsolète, B et C contestent", () => {
     expect(decide("replaces", "A", "B")).toEqual({ oldStatus: "obsolete", supersede: true, stored: "replaces" });
@@ -31,7 +33,7 @@ describe("règles de confiance (code)", () => {
   });
 });
 
-test("paires proches : même produit, autre contenu, mots en commun", () => {
+test("paires proches : autre contenu, mots en commun, quel que soit le nom du produit", () => {
   const fresh = { id: "n", itemId: "i2", text: "La fenêtre de contexte de Claude Sonnet passe à un million de tokens", product: "Claude" };
   const known = [
     { id: "o1", itemId: "i1", text: "La fenêtre de contexte de Claude Sonnet est de 200 000 tokens", product: "Claude" },
@@ -39,7 +41,10 @@ test("paires proches : même produit, autre contenu, mots en commun", () => {
     { id: "o3", itemId: "i2", text: "La fenêtre de contexte de Claude Sonnet est grande", product: "Claude" },
     { id: "o4", itemId: "i1", text: "Les sous-agents ont leurs propres outils", product: "Claude" },
   ];
-  expect(nearbyClaims(fresh, known).map((c) => c.id)).toEqual(["o1"]);
+  expect(nearbyClaims(fresh, known).map((c) => c.id)).toEqual(["o1", "o2"]);
+  // Audit B3 : un même produit nommé à deux niveaux de précision est comparé.
+  const precise = { ...fresh, product: "Claude Sonnet 5.6" };
+  expect(nearbyClaims(precise, [known[0]!]).map((c) => c.id)).toEqual(["o1"]);
 });
 
 describe("Juge de relations et journal des statuts", () => {
@@ -48,15 +53,20 @@ describe("Juge de relations et journal des statuts", () => {
   const OLD = "La fenêtre de contexte de Claude Sonnet est de 200 000 tokens";
   const NEW = "La fenêtre de contexte de Claude Sonnet passe à un million de tokens";
 
-  function setup(oldTrust: string, newTrust: string, judgement: Judgement, rateLimitAfter?: number) {
+  function setup(oldTrust: string, newTrust: string, judgement: Judgement | null, rateLimitAfter?: number,
+    opts: { newPublished?: string; oldTrusted?: number } = {}) {
+    const newDate = opts.newPublished ?? DATE_NEW;
+    const [earlier, later] = newDate < DATE_OLD
+      ? [{ id: "c-new", text: NEW, date: newDate }, { id: "c-old", text: OLD, date: DATE_OLD }]
+      : [{ id: "c-old", text: OLD, date: DATE_OLD }, { id: "c-new", text: NEW, date: newDate }];
     const sqlite = new DatabaseSync(":memory:");
     sqlite.exec(migration);
-    sqlite.exec(`INSERT INTO source (id, kind, product, trust_level) VALUES ('s-old','manual','Claude','${oldTrust}'), ('s-new','manual','Claude','${newTrust}');
+    sqlite.exec(`INSERT INTO source (id, kind, product, trust_level, user_trusted) VALUES ('s-old','manual','Claude','${oldTrust}',${opts.oldTrusted ?? 0}), ('s-new','manual','Claude','${newTrust}',0);
       INSERT INTO knowledge_item (id, source_id, title, published_at, imported_at, text, status) VALUES
-        ('i-old','s-old','a','${DATE_OLD}','${DATE_OLD}','x','classified'), ('i-new','s-new','b','${DATE_NEW}','${DATE_NEW}','y','classified');
+        ('i-old','s-old','a','${DATE_OLD}','${DATE_OLD}','x','classified'), ('i-new','s-new','b','${newDate}','${DATE_NEW}','y','classified');
       INSERT INTO claim (id, item_id, text, quote, sort, product) VALUES ('c-old','i-old','${OLD}','q','fact','Claude'), ('c-new','i-new','${NEW}','q','fact','Claude');`);
-    const provider = new FakeProvider([{ agent: "relation_judge", promptVersion: JUDGE_PROMPT_VERSION,
-      input: judgeInput({ id: "c-old", text: OLD, date: DATE_OLD }, { id: "c-new", text: NEW, date: DATE_NEW }), output: judgement }], { rateLimitAfter });
+    const provider = new FakeProvider(judgement ? [{ agent: "relation_judge", promptVersion: JUDGE_PROMPT_VERSION,
+      input: judgeInput(earlier, later), output: judgement }] : [], { rateLimitAfter });
     const events: unknown[] = [];
     let n = 0;
     const deps = { provider, route, newId: () => `e${++n}`, now: () => "2026-12-21T18:00:00Z", emit: (_: string, d: unknown) => events.push(d) };
@@ -105,5 +115,26 @@ describe("Juge de relations et journal des statuts", () => {
     const { sql, deps, claim } = setup("B", "A", replaces, 0);
     expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ judged: 0, changes: 0, rateLimited: { resumeAt: "2026-01-01T05:00:00Z" } });
     expect(claim("c-old")).toMatchObject({ status: "current" });
+  });
+
+  test("audit B2 : un vieil article officiel importé tard ne rend pas obsolète l'information plus récente", async () => {
+    const { sql, deps, claim } = setup("B", "A", replaces, undefined, { newPublished: "2025-06-01T00:00:00Z" });
+    await relateItemClaims(sql, "i-new", deps);
+    // Le vieil article officiel devient l'« ancienne » : rien n'est obsolète, la plus récente (B) est seulement contestée.
+    expect(claim("c-old")).toEqual({ status: "contested", superseded_by: null });
+    expect(claim("c-new")).toMatchObject({ status: "current" });
+  });
+
+  test("une source marquée fiable compte comme B : contre une C, les deux sont contestées", async () => {
+    const { sql, deps, claim } = setup("C", "C", { relation: "contradicts", evidence: "x" }, undefined, { oldTrusted: 1 });
+    await relateItemClaims(sql, "i-new", deps);
+    expect([claim("c-old"), claim("c-new")]).toMatchObject([{ status: "contested" }, { status: "contested" }]);
+  });
+
+  test("une panne du Juge est relancée une fois puis rendue avec sa cause", async () => {
+    const { sql, deps } = setup("B", "A", null);
+    const r = await relateItemClaims(sql, "i-new", deps);
+    expect(r).toMatchObject({ judged: 0, changes: 0, failed: [{ newId: "c-new", oldId: "c-old", error: "cli_error" }] });
+    expect(deps.provider.calls).toHaveLength(2);
   });
 });

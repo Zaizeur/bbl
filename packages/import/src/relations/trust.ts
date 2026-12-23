@@ -9,8 +9,9 @@ const norm = (p: string | null) => p?.trim().toLowerCase() || null;
  * Le niveau A dépend du produit : un éditeur n'est officiel que sur ses propres produits
  * (un blog OpenAI n'est pas une source officielle sur Claude). Ailleurs, il compte comme B.
  */
-export function effectiveTrust(sourceTrust: Trust, sourceProduct: string | null, claimProduct: string | null): Trust {
-  if (sourceTrust !== "A") return sourceTrust;
+export function effectiveTrust(sourceTrust: Trust, sourceProduct: string | null, claimProduct: string | null, userTrusted = false): Trust {
+  // Une source que l'utilisateur a marquée fiable compte au moins comme B (spec, niveaux de confiance).
+  if (sourceTrust !== "A") return userTrusted ? "B" : sourceTrust;
   const s = norm(sourceProduct);
   const c = norm(claimProduct);
   return s && c && (c === s || c.startsWith(`${s} `)) ? "A" : "B";

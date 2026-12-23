@@ -12,12 +12,15 @@ const STOP = new Set("le la les un une des de du et ou en au aux est sont pour p
 
 const bag = (t: string) => new Set(tokens(t).filter((w) => !STOP.has(w)));
 
-/** Paires proches (code, gratuit) : même produit, recouvrement de mots suffisant, k meilleures. */
+/**
+ * Paires proches (code, gratuit) : autre contenu, recouvrement de mots suffisant, k meilleures.
+ * Pas de filtre sur le produit : les noms varient (« Claude », « Claude Code », « Claude Opus 5.6 ») et le filtre
+ * faisait manquer de vraies contradictions (audit du 22 déc.). Le Juge écarte les paires sans rapport.
+ */
 export function nearbyClaims(fresh: ClaimRef, known: ClaimRef[], k = 5, minJaccard = 0.2): ClaimRef[] {
   const a = bag(fresh.text);
-  const p = fresh.product?.toLowerCase() ?? null;
   return known
-    .filter((c) => c.itemId !== fresh.itemId && (c.product?.toLowerCase() ?? null) === p)
+    .filter((c) => c.itemId !== fresh.itemId)
     .map((c) => {
       const b = bag(c.text);
       let inter = 0;

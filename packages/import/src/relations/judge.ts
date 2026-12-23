@@ -18,6 +18,13 @@ export const Judgement = z.object({
 });
 export type Judgement = z.infer<typeof Judgement>;
 
+export interface FailedPair {
+  newId: string;
+  oldId: string;
+  error: string;
+  message: string;
+}
+
 export interface JudgedPair {
   newId: string;
   oldId: string;
@@ -30,27 +37,34 @@ export function judgeInput(oldC: Side, newC: Side): string {
   return `ANCIENNE (${oldC.date ?? "date inconnue"}) : ${oldC.text}\nNOUVELLE (${newC.date ?? "date inconnue"}) : ${newC.text}`;
 }
 
-/** Juge chaque paire, 3 appels simultanés au plus. S'arrête à la première limite d'abonnement. */
+/**
+ * Juge chaque paire, 3 appels simultanés au plus. Une panne (CLI, format) est relancée une fois puis rendue
+ * avec sa cause ; la première limite d'abonnement arrête tout.
+ */
 export async function judgePairs(
   pairs: { old: Side; fresh: Side }[], deps: { provider: Provider; route: LlmRoute; concurrency?: number },
-): Promise<{ judged: JudgedPair[]; usage: LlmUsage[]; rateLimited?: { resumeAt?: string } }> {
+): Promise<{ judged: JudgedPair[]; failed: FailedPair[]; usage: LlmUsage[]; rateLimited?: { resumeAt?: string } }> {
   const judged: JudgedPair[] = [];
+  const failed: FailedPair[] = [];
   const usage: LlmUsage[] = [];
   let rateLimited: { resumeAt?: string } | undefined;
   let next = 0;
   const worker = async () => {
     while (next < pairs.length && !rateLimited) {
       const { old, fresh } = pairs[next++]!;
-      const res = await deps.provider.call({
+      const call = () => deps.provider.call({
         agent: "relation_judge", promptVersion: JUDGE_PROMPT_VERSION, route: deps.route,
         systemPrompt: JUDGE_SYSTEM_PROMPT, input: judgeInput(old, fresh), schema: Judgement,
       });
+      let res = await call();
+      if (!res.ok && (res.error === "cli_error" || res.error === "invalid_schema")) res = await call();
       if (res.ok) {
         usage.push(res.usage);
         judged.push({ newId: fresh.id, oldId: old.id, judgement: res.value });
       } else if (res.error === "rate_limited") rateLimited = { resumeAt: res.resumeAt };
+      else failed.push({ newId: fresh.id, oldId: old.id, error: res.error, message: res.message });
     }
   };
   await Promise.all(Array.from({ length: Math.min(deps.concurrency ?? 3, pairs.length) }, worker));
-  return { judged, usage, rateLimited };
+  return { judged, failed, usage, rateLimited };
 }
