@@ -37,3 +37,13 @@ test("premier lancement : l’onboarding s’affiche", () => {
   render(<App checkClaude={async () => ({ ready: true, detail: "ok" })} />);
   expect(screen.getByRole("heading", { name: "Bienvenue" })).toBeTruthy();
 });
+
+test("la boîte de réception affiche les imports de la chaîne", async () => {
+  const classer = async () => ({
+    list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, importedAt: "2026-12-23T10:00:00Z" }],
+    submit: async () => "", submitPdf: async () => "", notice: () => null, subscribe: () => () => {},
+  });
+  render(<App classer={classer} />);
+  fireEvent.click(screen.getByRole("button", { name: "Boîte de réception" }));
+  expect(await screen.findByText("Le cache de prompt")).toBeTruthy();
+});

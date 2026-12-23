@@ -16,6 +16,9 @@ importers:
       '@bbl/demo':
         specifier: workspace:*
         version: link:../../packages/demo
+      '@bbl/import':
+        specifier: workspace:*
+        version: link:../../packages/import
       '@tauri-apps/api':
         specifier: ^2.0.0
         version: 2.13.0
@@ -25,6 +28,9 @@ importers:
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
+      pdfjs-dist:
+        specifier: ^5.7.284
+        version: 5.7.284
       react:
         specifier: ^19.0.0
         version: 19.3.1
