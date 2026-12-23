@@ -1,13 +1,15 @@
 import { KnowledgeItem, type Source } from "@bbl/contracts";
 import { publisherFor } from "./catalog";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
+import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
 import type { ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, type UrlFormat } from "./url";
 
 export type ImportInput =
   | { kind: "url"; url: string }
-  | { kind: "text"; text: string; title?: string }
+  /** `url` : lien d'une vidéo YouTube ou d'un post X dont le texte est collé. */
+  | { kind: "text"; text: string; title?: string; url?: string }
   | { kind: "pdf"; fileName: string; data: Uint8Array };
 
 export type ImportResult =
@@ -29,13 +31,6 @@ export interface ImportDeps {
   newId(): string;
 }
 
-const LATER: Partial<Record<UrlFormat, string>> = {
-  youtube: "Les vidéos YouTube arrivent bientôt : colle la transcription en texte libre en attendant.",
-  x: "Pas d'API gratuite fiable pour X : colle le texte du post en texte libre.",
-  github: "L'import des dépôts GitHub arrive bientôt : colle le README en texte libre en attendant.",
-  pdf: "Télécharge le PDF puis glisse-le sur la fenêtre pour l'importer.",
-};
-
 /**
  * Importe un contenu demandé par l'utilisateur : extraction locale, dédoublonnage (URL canonique puis SimHash),
  * enregistrement en statut « pending » pour l'Extracteur (PR10). Ne consomme aucun quota LLM.
@@ -52,22 +47,22 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     const existing = await deps.repo.findItemByUrl(url);
     if (existing) return { status: "already_imported", item: existing };
     const format = detectFormat(url);
-    if (format !== "article") return { status: "unsupported", format, message: LATER[format]! };
-    let res;
-    try {
-      res = await deps.fetch(url);
-    } catch (e) {
-      return { status: "error", message: `Page injoignable : ${e instanceof Error ? e.message : String(e)}` };
+    if (format === "youtube") return { status: "unsupported", format, message: YOUTUBE_HELP };
+    if (format === "pdf") {
+      return { status: "unsupported", format, message: "Télécharge le PDF puis glisse-le sur la fenêtre pour l'importer." };
     }
-    if (res.status < 200 || res.status >= 300) return { status: "error", message: `La page a répondu ${res.status}.` };
-    const finalUrl = canonicalUrl(res.finalUrl || url);
+    const found = format === "article" ? await fetchArticle(url, deps)
+      : format === "x" ? await importTweet(url, deps) : await importGithub(url, deps);
+    if ("unsupported" in found) return { status: "unsupported", format, message: found.unsupported };
+    if ("error" in found) return { status: "error", message: found.error };
+    const finalUrl = canonicalUrl(found.url);
     if (finalUrl !== url) {
       const redirected = await deps.repo.findItemByUrl(finalUrl);
       if (redirected) return { status: "already_imported", item: redirected };
       url = finalUrl;
     }
-    extracted = extractArticle(deps.parseHtml(res.body, url));
-    if (!extracted) return { status: "error", message: "Aucun texte d'article trouvé sur cette page. Colle le texte à la place." };
+    if (!found.extracted) return { status: "error", message: "Aucun texte d'article trouvé sur cette page. Colle le texte à la place." };
+    extracted = found.extracted;
   } else if (input.kind === "pdf") {
     try {
       extracted = await deps.extractPdf(input.data, input.fileName);
@@ -76,14 +71,32 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     }
     if (!extracted) return { status: "error", message: "Ce PDF ne contient pas de texte (document scanné ?). Colle le texte à la place." };
   } else {
+    let format: UrlFormat | null = null;
+    if (input.url) {
+      try {
+        url = canonicalUrl(input.url);
+        format = detectFormat(url);
+      } catch {
+        return { status: "error", message: "Ce lien n'est pas une adresse web valide." };
+      }
+      // Jamais pour une autre adresse : un texte collé ne doit pas hériter de la confiance d'un éditeur.
+      // Et seulement une vidéo ou un post : une chaîne ou un profil regrouperait des textes différents.
+      if (!isPastable(url)) return { status: "error", message: "Colle le lien d'une vidéo ou d'un post précis, ou le texte seul." };
+      const existing = await deps.repo.findItemByUrl(url);
+      if (existing) return { status: "already_imported", item: existing };
+    }
     const text = cleanText(input.text);
-    if (text.length < MIN_TEXT_CHARS) return { status: "error", message: `Texte trop court (${MIN_TEXT_CHARS} caractères au moins).` };
-    const title = input.title?.trim() || text.split("\n")[0]!.slice(0, 80);
-    extracted = { title, author: null, publishedAt: null, text };
+    const min = format === "x" ? MIN_POST_CHARS : MIN_TEXT_CHARS;
+    if (text.length < min) return { status: "error", message: `Texte trop court (${min} caractères au moins).` };
+    const meta = format === "youtube" ? await youtubeMeta(url!, deps) : null;
+    const title = input.title?.trim() || meta?.title || text.split("\n")[0]!.slice(0, 80);
+    extracted = { title, author: meta?.author ?? null, publishedAt: null, text };
   }
 
   const hash = simhash(extracted.text);
-  const near = (await deps.repo.listSimhashes()).find((s) => hamming(s.simhash, hash) <= NEAR_DUPLICATE_BITS);
+  // SimHash peu fiable sur un texte court : un post avec un lien n'est dédoublonné que par son adresse.
+  const near = url && extracted.text.length < MIN_TEXT_CHARS ? undefined
+    : (await deps.repo.listSimhashes()).find((s) => hamming(s.simhash, hash) <= NEAR_DUPLICATE_BITS);
   const source = await manualSource(url ? domainOf(url) : null, url, deps);
   const item = KnowledgeItem.parse({
     id: deps.newId(), sourceId: source.id, canonicalUrl: url, title: extracted.title, author: extracted.author,
@@ -92,6 +105,19 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   });
   await deps.repo.insertItem(item);
   return near ? { status: "duplicate", item, duplicateOf: near.id } : { status: "imported", item };
+}
+
+/** `extracted` nul : page sans article ; la redirection reste à vérifier avant de le dire. */
+async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: string; extracted: Extracted | null } | { error: string }> {
+  let res;
+  try {
+    res = await deps.fetch(url);
+  } catch (e) {
+    return { error: `Page injoignable : ${e instanceof Error ? e.message : String(e)}` };
+  }
+  if (res.status < 200 || res.status >= 300) return { error: `La page a répondu ${res.status}.` };
+  const finalUrl = canonicalUrl(res.finalUrl || url);
+  return { url: finalUrl, extracted: extractArticle(deps.parseHtml(res.body, finalUrl)) };
 }
 
 /**

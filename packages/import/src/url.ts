@@ -9,6 +9,7 @@ export function canonicalUrl(raw: string): string {
   u.hostname = u.hostname.toLowerCase().replace(/^www\./, "");
   u.hash = "";
   u.port = "";
+  normalizePlatform(u);
   for (const key of [...u.searchParams.keys()]) if (TRACKING.test(key)) u.searchParams.delete(key);
   u.searchParams.sort();
   let out = u.toString();
@@ -16,15 +17,37 @@ export function canonicalUrl(raw: string): string {
   return out.replace(/\/\?/, "?").replace(/^(https:\/\/[^/?]+)\/$/, "$1");
 }
 
+/** Une seule adresse par vidéo et par post, quelle que soit la forme du lien. */
+function normalizePlatform(u: URL): void {
+  const host = u.hostname.replace(/^(m|mobile)\./, "");
+  if (host === "youtube.com" || host === "youtu.be") {
+    const id = host === "youtu.be" ? u.pathname.split("/")[1]
+      : u.pathname === "/watch" ? u.searchParams.get("v") : /^\/(?:shorts|live|embed)\/([^/]+)/.exec(u.pathname)?.[1];
+    if (!id) return;
+    u.hostname = "youtube.com";
+    u.pathname = "/watch";
+    u.search = new URLSearchParams({ v: id }).toString();
+  } else if (host === "x.com" || host === "twitter.com") {
+    const post = /^\/([^/]+)\/status\/(\d+)/.exec(u.pathname);
+    if (!post) return;
+    u.hostname = "x.com";
+    u.pathname = `/${post[1]}/status/${post[2]}`;
+    u.search = "";
+  }
+}
+
 export type UrlFormat = "article" | "youtube" | "x" | "github" | "pdf";
 
-/** Devine le format d'une URL (seul « article » est importé en PR9 ; le reste arrive en PR9b et PR21). */
+/** Devine le format d'une URL (les PDF se glissent sur la fenêtre ; voir platforms.ts pour le reste). */
 export function detectFormat(url: string): UrlFormat {
   const u = new URL(url);
-  const host = u.hostname.replace(/^www\.|^m\./, "");
+  const host = u.hostname.replace(/^(www|m|mobile)\./, "");
   if (host === "youtube.com" || host === "youtu.be") return "youtube";
   if (host === "x.com" || host === "twitter.com") return "x";
-  if (host === "github.com" && u.pathname.split("/").filter(Boolean).length >= 2) return "github";
+  const segments = u.pathname.split("/").filter(Boolean);
+  // Les pages du site GitHub lui-même restent des articles.
+  const site = ["about", "blog", "features", "topics", "collections", "orgs", "sponsors", "marketplace", "resources", "solutions"];
+  if (host === "github.com" && segments.length >= 2 && !site.includes(segments[0]!)) return "github";
   if (u.pathname.toLowerCase().endsWith(".pdf")) return "pdf";
   return "article";
 }
