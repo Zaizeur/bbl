@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { InboxView } from "./classer/InboxView";
 import { startClasser, type Classer } from "./classer/runtime";
+import { HomeView, loadHome } from "./home/HomeView";
 import { ClaudeCodeProvider } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
@@ -15,14 +16,16 @@ import { TreeView } from "./tree/TreeView";
 const defaultCheck: ClaudeCheck = () => new ClaudeCodeProvider(invoke as never, { record: () => {} }).status();
 
 const defaultTree = async () => loadTree(await openAppDb());
+const defaultHome = async () => loadHome(await openAppDb());
 
 interface AppProps {
   tree?: typeof defaultTree;
+  home?: typeof defaultHome;
   checkClaude?: ClaudeCheck;
   classer?: typeof startClasser;
 }
 
-export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree }: AppProps) {
+export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome }: AppProps) {
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +48,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
     <AppShell
       render={(id) => {
         if (id === "settings") return <AgentSettingsView />;
+        if (id === "home") return <HomeView load={home} />;
         if (id === "tree") return <TreeView load={tree} />;
         if (id !== "inbox") return undefined;
         if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
