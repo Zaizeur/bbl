@@ -53,12 +53,20 @@ async fn http_fetch(url: String) -> Result<fetch::FetchResult, String> {
 pub const DB_URL: &str = "sqlite:bbl.db";
 
 fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "schema_initial",
-        sql: include_str!("../../../../packages/contracts/migrations/001_init.sql"),
-        kind: MigrationKind::Up,
-    }]
+    vec![
+        Migration {
+            version: 1,
+            description: "schema_initial",
+            sql: include_str!("../../../../packages/contracts/migrations/001_init.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "pourquoi_ca_te_concerne",
+            sql: include_str!("../../../../packages/contracts/migrations/002_relevance_reason.sql"),
+            kind: MigrationKind::Up,
+        },
+    ]
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -72,6 +80,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// Un fichier ajouté dans packages/contracts/migrations doit aussi être embarqué ici, dans l'ordre.
+    #[test]
+    fn toutes_les_migrations_sont_embarquees() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../packages/contracts/migrations");
+        let files = std::fs::read_dir(dir).unwrap().count() as i64;
+        let versions: Vec<i64> = super::migrations().iter().map(|m| m.version).collect();
+        assert_eq!(versions, (1..=files).collect::<Vec<_>>());
+    }
+
     #[test]
     fn version_non_vide() {
         assert!(!super::app_version().is_empty());

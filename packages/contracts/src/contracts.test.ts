@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
-import { AgentId, PRESETS, Skill, computeDiode, type DiodeInput } from "./index";
+import { AgentId, KnowledgeItem, LlmRoute, PRESETS, Skill, computeDiode, type DiodeInput } from "./index";
 
 const mastery = (m: Partial<NonNullable<DiodeInput["mastery"]>>) => ({
   skillId: "s1", startedAt: null, quizPassedAt: null, projectValidatedAt: null, ...m,
@@ -46,4 +46,21 @@ test("la migration 001 s'applique sur une base vide", () => {
   db.exec(readFileSync(new URL("../migrations/001_init.sql", import.meta.url), "utf8"));
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => (r as { name: string }).name);
   for (const t of ["source", "knowledge_item", "claim", "skill", "mastery", "llm_call", "task_queue"]) expect(tables).toContain(t);
+});
+
+test("la migration 002 garde les contenus existants, et la ligne suit le contrat Zod", () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = (f: string) => readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8");
+  db.exec(sql("001_init"));
+  db.exec(`INSERT INTO source (id, kind, trust_level) VALUES ('s','manual','C');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text) VALUES ('i','s','t','${T}','x');`);
+  db.exec(sql("002_relevance_reason"));
+  const row = db.prepare("SELECT * FROM knowledge_item").get() as Record<string, unknown>;
+  const camel = Object.fromEntries(Object.entries(row).map(([k, v]) => [k.replace(/_(.)/g, (_, c: string) => c.toUpperCase()), v]));
+  expect(KnowledgeItem.strict().parse(camel)).toMatchObject({ id: "i", relevanceReason: null });
+});
+
+test("les efforts xhigh et max sont permis, un effort inconnu est refusé", () => {
+  for (const effort of ["xhigh", "max"]) expect(LlmRoute.safeParse({ model: "opus", effort, enabled: true }).success).toBe(true);
+  expect(LlmRoute.safeParse({ model: "opus", effort: "ultra", enabled: true }).success).toBe(false);
 });

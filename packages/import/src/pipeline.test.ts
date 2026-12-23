@@ -6,7 +6,8 @@ import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import fixture from "./extractor/fixtures/subagents.json";
 import { buildExtractorInput, classifyItem, EXTRACTOR_PROMPT_VERSION, type ClassifyDeps } from "./index";
 
-const migration = readFileSync(new URL("../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const migration = ["001_init", "002_relevance_reason"]
+  .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 const typologies = Object.keys(TYPOLOGIES) as [string, ...string[]];
 
 function setup(opts: { rateLimitAfter?: number; output?: unknown } = {}) {
@@ -16,7 +17,7 @@ function setup(opts: { rateLimitAfter?: number; output?: unknown } = {}) {
   sqlite.prepare("INSERT INTO knowledge_item (id, source_id, canonical_url, title, author, imported_at, text, status) VALUES (?,?,?,?,?,?,?,'pending')")
     .run("i1", "s", fixture.item.url, fixture.item.title, fixture.item.author, "2026-12-21T17:00:00.000Z", fixture.item.text);
   const item = { id: "i1", sourceId: "s", canonicalUrl: fixture.item.url, title: fixture.item.title, author: fixture.item.author,
-    publishedAt: null, importedAt: "2026-12-21T17:00:00.000Z", text: fixture.item.text, summary: null, typology: null, simhash: null, score: null, status: "pending" as const };
+    publishedAt: null, importedAt: "2026-12-21T17:00:00.000Z", text: fixture.item.text, summary: null, typology: null, simhash: null, score: null, relevanceReason: null, status: "pending" as const };
   const ctx = { profile: { typologies: [], level: "beginner", tools: [], goal: null }, skills: [], typologies };
   const provider = new FakeProvider([{ agent: "extractor", promptVersion: EXTRACTOR_PROMPT_VERSION, input: buildExtractorInput(item, ctx),
     output: opts.output ?? fixture.output }], { rateLimitAfter: opts.rateLimitAfter });

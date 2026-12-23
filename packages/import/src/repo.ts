@@ -17,7 +17,7 @@ export interface SqlDb {
   all(sql: string, params: Param[]): Promise<Record<string, unknown>[]> | Record<string, unknown>[];
 }
 
-const ITEM_COLS = "id, source_id, canonical_url, title, author, published_at, imported_at, text, summary, typology, simhash, score, status";
+const ITEM_COLS = "id, source_id, canonical_url, title, author, published_at, imported_at, text, summary, typology, simhash, score, relevance_reason, status";
 
 function toItem(r: Record<string, unknown>): KnowledgeItem {
   return {
@@ -25,11 +25,11 @@ function toItem(r: Record<string, unknown>): KnowledgeItem {
     title: r.title as string, author: (r.author as string) ?? null, publishedAt: (r.published_at as string) ?? null,
     importedAt: r.imported_at as string, text: r.text as string, summary: (r.summary as string) ?? null,
     typology: (r.typology as string) ?? null, simhash: (r.simhash as string) ?? null,
-    score: (r.score as number) ?? null, status: r.status as KnowledgeItem["status"],
+    score: (r.score as number) ?? null, relevanceReason: (r.relevance_reason as string) ?? null, status: r.status as KnowledgeItem["status"],
   };
 }
 
-/** Implémentation SQL de ImportRepo sur la migration 001 (index FTS tenu à jour). */
+/** Implémentation SQL de ImportRepo sur les migrations de @bbl/contracts (index FTS tenu à jour). */
 export function sqlImportRepo(db: SqlDb): ImportRepo {
   return {
     async findItemByUrl(url) {
@@ -52,8 +52,8 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
         [s.id, s.kind, s.url, s.domain, s.product, s.trustLevel, s.userTrusted ? 1 : 0]);
     },
     async insertItem(i) {
-      await db.run(`INSERT INTO knowledge_item (${ITEM_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        [i.id, i.sourceId, i.canonicalUrl, i.title, i.author, i.publishedAt, i.importedAt, i.text, i.summary, i.typology, i.simhash, i.score, i.status]);
+      await db.run(`INSERT INTO knowledge_item (${ITEM_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [i.id, i.sourceId, i.canonicalUrl, i.title, i.author, i.publishedAt, i.importedAt, i.text, i.summary, i.typology, i.simhash, i.score, i.relevanceReason, i.status]);
       await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, summary FROM knowledge_item WHERE id = ?", [i.id]);
     },
   };

@@ -87,7 +87,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   const item = KnowledgeItem.parse({
     id: deps.newId(), sourceId: source.id, canonicalUrl: url, title: extracted.title, author: extracted.author,
     publishedAt: extracted.publishedAt, importedAt: deps.now(), text: extracted.text, summary: null, typology: null,
-    simhash: hash, score: null, status: near ? "duplicate" : "pending",
+    simhash: hash, score: null, relevanceReason: null, status: near ? "duplicate" : "pending",
   });
   await deps.repo.insertItem(item);
   return near ? { status: "duplicate", item, duplicateOf: near.id } : { status: "imported", item };

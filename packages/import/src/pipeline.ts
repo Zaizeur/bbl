@@ -44,7 +44,7 @@ export async function classifyItem(itemId: string, deps: ClassifyDeps): Promise<
     const item: KnowledgeItem = {
       id: itemId, sourceId: row.source_id as string, canonicalUrl: (row.canonical_url as string) ?? null, title: row.title as string,
       author: (row.author as string) ?? null, publishedAt: (row.published_at as string) ?? null, importedAt: row.imported_at as string,
-      text: row.text as string, summary: null, typology: null, simhash: (row.simhash as string) ?? null, score: null, status,
+      text: row.text as string, summary: null, typology: null, simhash: (row.simhash as string) ?? null, score: null, relevanceReason: null, status,
     };
     const profileRow = (await db.all("SELECT typologies, level, tools, goal FROM user_profile WHERE id = 1", []))[0];
     const profile = {
