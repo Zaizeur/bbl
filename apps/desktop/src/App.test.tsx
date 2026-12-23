@@ -39,14 +39,27 @@ test("premier lancement : l’onboarding s’affiche", () => {
 });
 
 test("la boîte de réception affiche les imports de la chaîne", async () => {
+  const chosen: string[] = [];
   const classer = async () => ({
     list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, why: "Tu veux réduire tes coûts.", importedAt: "2026-12-23T10:00:00Z" }],
     submit: async () => ({ message: "Texte trop court.", accepted: false }), submitPdf: async () => ({ message: "", accepted: true }), notice: () => null, subscribe: () => () => {},
+    conflicts: async () => [{
+      old: { id: "o", text: "Le contexte est de 200 000 tokens", quote: "q", status: "contested" as const, title: "A", domain: "a.dev", publishedAt: null },
+      fresh: { id: "n", text: "Le contexte est d’un million de tokens", quote: "q", status: "contested" as const, title: "B", domain: "b.dev", publishedAt: null },
+    }],
+    arbitrate: async (_c: unknown, choice: string) => {
+      chosen.push(choice);
+      return async () => void chosen.push("annulé");
+    },
   });
   render(<App classer={classer} />);
   fireEvent.click(screen.getByRole("button", { name: "Boîte de réception" }));
   expect(await screen.findByText("Le cache de prompt")).toBeTruthy();
   expect(screen.getByText("Pourquoi ça te concerne : Tu veux réduire tes coûts.")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Adopter la nouvelle" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Annuler le dernier arbitrage" }));
+  await screen.findByText("À arbitrer (1)");
+  expect(chosen).toEqual(["adopt_new", "annulé"]);
   // Une saisie refusée reste dans le champ.
   const field = screen.getByLabelText("Importer un lien ou un texte") as HTMLTextAreaElement;
   fireEvent.change(field, { target: { value: "mon texte" } });

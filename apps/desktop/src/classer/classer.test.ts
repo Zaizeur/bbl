@@ -67,6 +67,7 @@ test("un lien mis en file est téléchargé, importé puis analysé par la chaî
   expect(row).toMatchObject({ title: "Le cache de prompt", status: "classified", summary: OUTPUT.summary, why: OUTPUT.relevance.why });
   expect(sqlite.prepare("SELECT count(*) AS n FROM claim").get()).toEqual({ n: 1 });
   expect(events).toContain("skill.proposed");
+  expect(row!.skill).toBe("Cache de prompt");
   const tree = await loadTree(db);
   expect(tree.demo).toBe(false);
   expect(tree.skills).toMatchObject([{ title: "Cache de prompt", typology: "cost_perf", diode: "grey" }]);

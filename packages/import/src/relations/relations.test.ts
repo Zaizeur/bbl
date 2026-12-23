@@ -24,7 +24,8 @@ describe("règles de confiance (code)", () => {
     expect(decide("contradicts", "C", "A")).toEqual({ newStatus: "contested", supersede: false, stored: "contradicts" });
     expect(decide("replaces", "B", "C")).toEqual({ newStatus: "contested", oldStatus: "contested", supersede: false, stored: "replaces" });
     expect(decide("refines", "C", "A")).toEqual({ supersede: false, stored: "refines" });
-    expect(decide("same", "A", "C").stored).toBeNull();
+    expect(decide("same", "A", "C")).toEqual({ supersede: false, stored: "refines" });
+    expect(decide("unrelated", "A", "C").stored).toBeNull();
   });
   test("une pratique de source C est à tester", () => {
     expect(initialStatus("practice", "C")).toBe("to_test");
