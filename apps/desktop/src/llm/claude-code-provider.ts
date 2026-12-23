@@ -2,7 +2,7 @@ import type { AgentId, IpcCommands, LlmRequest, LlmResult, LlmUsage, Provider } 
 import type { ZodError } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
-type Invoke = <K extends "claude_status" | "llm_call">(
+type Invoke = <K extends "claude_status" | "llm_call" | "llm_cancel">(
   cmd: K,
   args: IpcCommands[K]["args"],
 ) => Promise<IpcCommands[K]["result"]>;
@@ -29,6 +29,7 @@ const add = (a: LlmUsage, b: LlmUsage): LlmUsage => ({
   outputTokens: a.outputTokens + b.outputTokens,
   cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
   durationMs: a.durationMs + b.durationMs,
+  model: b.model ?? a.model,
 });
 
 /** Fournisseur V1 : le Claude Code CLI de l'utilisateur, appelé par le cœur Rust. */
@@ -44,7 +45,16 @@ export class ClaudeCodeProvider implements Provider {
     const s = await this.invoke("claude_status", {});
     if (!s.installed) return { ready: false, detail: "Claude Code n’est pas installé." };
     if (!s.loggedIn) return { ready: false, detail: "Claude Code est installé mais pas connecté : lance « claude » dans un terminal." };
-    return { ready: true, detail: `Claude Code ${s.version ?? ""} connecté.`.trim() };
+    const how = s.authMethod ? ` (connexion : ${s.authMethod})` : "";
+    const base = `Claude Code ${s.version ?? ""} connecté${how}.`.replace("  ", " ");
+    if (s.apiKeyInEnv) {
+      // On prévient sans retirer la clé : les conditions de Claude Code interdisent de désactiver un mode de connexion.
+      return {
+        ready: true,
+        detail: `${base} Attention : une clé API (ANTHROPIC_API_KEY) est définie sur ce PC. Claude Code l’utilise avant ton abonnement, et cet usage est facturé.`,
+      };
+    }
+    return { ready: true, detail: base };
   }
 
   async call<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {
@@ -54,25 +64,32 @@ export class ClaudeCodeProvider implements Provider {
     // Une seule relance si la sortie ne respecte pas le schéma, en disant au modèle ce qui n'allait pas.
     for (let attempt = 1; attempt <= 2; attempt++) {
       if (req.signal?.aborted) return { ok: false, error: "cancelled", message: "Appel annulé" };
+      const callId = crypto.randomUUID();
+      const onAbort = () => void this.invoke("llm_cancel", { callId }).catch(() => {});
+      req.signal?.addEventListener("abort", onAbort, { once: true });
       const res = await this.invoke("llm_call", {
+        callId,
         agent: req.agent,
         route: req.route,
         systemPrompt: req.systemPrompt,
         input,
         jsonSchema,
-      });
+      }).finally(() => req.signal?.removeEventListener("abort", onAbort));
       const trace = (status: LlmTrace["status"]) =>
         this.traces.record({
           agent: req.agent,
           promptVersion: req.promptVersion,
           provider: "claude_code",
-          model: req.route.model,
+          model: usage.model ?? req.route.model,
           effort: req.route.effort,
           usage,
           status,
           attempts: attempt,
         });
 
+      if ("error" in res && res.error.startsWith("cancelled")) {
+        return { ok: false, error: "cancelled", message: "Appel annulé" };
+      }
       if ("error" in res) {
         // invalid_schema ici : le CLI a déjà relancé en interne, on ne relance pas une seconde fois.
         const kind = res.error.startsWith("rate_limited") ? "rate_limited" : res.error.startsWith("invalid_schema") ? "invalid_schema" : "cli_error";
