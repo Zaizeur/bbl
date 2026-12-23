@@ -1,4 +1,7 @@
 mod claude;
+mod fetch;
+
+use tauri_plugin_sql::{Migration, MigrationKind};
 
 /// Version de l'app exposée à la webview (sert de test de fumée de l'IPC).
 #[tauri::command]
@@ -40,10 +43,29 @@ fn llm_cancel(call_id: String) -> bool {
     claude::cancel(&call_id)
 }
 
+/// Télécharge une page pour l'import (http/https, 30 s, 10 Mo au plus).
+#[tauri::command]
+async fn http_fetch(url: String) -> Result<fetch::FetchResult, String> {
+    fetch::fetch(&fetch::client(), &url, fetch::MAX_BODY).await
+}
+
+/// Base locale de l'app ; les migrations versionnées viennent de packages/contracts.
+pub const DB_URL: &str = "sqlite:bbl.db";
+
+fn migrations() -> Vec<Migration> {
+    vec![Migration {
+        version: 1,
+        description: "schema_initial",
+        sql: include_str!("../../../../packages/contracts/migrations/001_init.sql"),
+        kind: MigrationKind::Up,
+    }]
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel])
+        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch])
         .run(tauri::generate_context!())
         .expect("échec du lancement de BBL");
 }
