@@ -1,5 +1,5 @@
 import { DIODES, type Diode as DiodeColor } from "@bbl/contracts";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 import { EDGE_STYLE } from "./layout";
@@ -8,6 +8,19 @@ import { typologyMeta, type Tree, type TreeSkill } from "./tree-data";
 
 // sigma.js exige WebGL dès son import : chargé seulement quand le graphe s'affiche.
 const LazyGraph = lazy(() => import("./SkillGraph"));
+
+/** Sans WebGL (pilote bloqué, bureau à distance), sigma lève une erreur : la liste reste utilisable. */
+class GraphBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed
+      ? <p role="alert" className="p-3 text-sm">Le graphe ne peut pas s’afficher sur cette machine. La liste ci-dessous reste disponible.</p>
+      : this.props.children;
+  }
+}
 
 const Ring = ({ color }: { color: string }) => (
   <span aria-hidden className="inline-block size-3 shrink-0 rounded-full border-2" style={{ borderColor: color }} />
@@ -81,9 +94,11 @@ export function TreeView({ load, Graph = LazyGraph }: TreeViewProps) {
       </div>
       <div className="grid gap-4 xl:grid-cols-[1fr_18rem]">
         <GlassPanel className="!p-3">
-          <Suspense fallback={<p className="text-sm">Dessin de l’arbre…</p>}>
-            <Graph tree={tree} lit={lit} selected={selected} onSelect={setSelected} />
-          </Suspense>
+          <GraphBoundary>
+            <Suspense fallback={<p className="text-sm">Dessin de l’arbre…</p>}>
+              <Graph tree={tree} lit={lit} selected={selected} onSelect={setSelected} />
+            </Suspense>
+          </GraphBoundary>
           <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-2)]">
             {typologies.map((t) => (
               <span key={t} className="flex items-center gap-1.5"><Ring color={typologyMeta(t).color} />{typologyMeta(t).label}</span>

@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { DEMO_SKILLS, seedDemo } from "@bbl/demo";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../queue/task-queue";
 import { buildGraph } from "./layout";
 import { demoTree, loadTree } from "./tree-data";
@@ -67,4 +67,14 @@ test("filtre par état et montre le voisinage d’une compétence", async () => 
 
   fireEvent.click(screen.getByRole("button", { name: /Obsolète \(3\)/ }));
   expect(within(list).getAllByRole("button")).toHaveLength(3);
+});
+
+test("un graphe qui plante (pas de WebGL) laisse la liste utilisable", async () => {
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  render(<TreeView load={async () => demoTree()} Graph={() => {
+    throw new Error("WebGL indisponible");
+  }} />);
+  expect((await screen.findByRole("alert")).textContent).toContain("ne peut pas s’afficher");
+  expect(screen.getByRole("region", { name: "Liste des compétences" })).toBeTruthy();
+  quiet.mockRestore();
 });
