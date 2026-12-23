@@ -5,7 +5,8 @@ import { describe, expect, test } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { canonicalUrl, detectFormat, hamming, importSource, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
 
-const migration = readFileSync(new URL("../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
+const migration = ["001_init", "002_relevance_reason"]
+  .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 
 const PARA = "Claude Code permet de lancer des sous-agents qui travaillent en parallèle sur des tâches indépendantes. "
   + "Chaque sous-agent a son propre contexte, ce qui évite de polluer la conversation principale avec des recherches longues. "

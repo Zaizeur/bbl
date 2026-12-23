@@ -20,7 +20,7 @@ export const PRESET_LABELS: Record<z.infer<typeof Preset>, string> = {
 };
 
 export const MODEL_LABELS: Record<z.infer<typeof Model>, string> = { haiku: "Haiku", sonnet: "Sonnet", opus: "Opus" };
-export const EFFORT_LABELS: Record<z.infer<typeof Effort>, string> = { low: "Faible", medium: "Moyen", high: "Élevé" };
+export const EFFORT_LABELS: Record<z.infer<typeof Effort>, string> = { low: "Faible", medium: "Moyen", high: "Élevé", xhigh: "Très élevé", max: "Maximal" };
 
 /** Ce qu'on enregistre : un préréglage et les écarts agent par agent. */
 export const AgentSettings = z.object({

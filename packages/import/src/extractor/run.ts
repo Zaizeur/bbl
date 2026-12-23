@@ -98,8 +98,8 @@ export async function saveExtraction(
       [id, item.id, c.text, c.quote, c.sort, c.product, initialStatus(c.sort, result.trust)]);
     if (skillRow) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillRow.id as string, id]);
   }
-  await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, status = 'classified' WHERE id = ?",
-    [output.summary, output.typology, score, item.id]);
+  await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
+    [output.summary, output.typology, score, output.relevance.why, item.id]);
   if (!skillRow && ids.length > 0) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
   return ids;
 }
