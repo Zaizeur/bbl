@@ -107,13 +107,10 @@ export async function saveExtraction(
 /** Rattache les affirmations à la compétence du même slug, créée au besoin. Vrai si elle vient d'être créée. */
 async function attachSkill(db: SqlDb, output: ExtractorOutput, claimIds: string[], newId: () => string): Promise<boolean> {
   const { slug, title, level } = output.skill;
-  const find = async () => (await db.all("SELECT id FROM skill WHERE slug = ?", [slug]))[0]?.id as string | undefined;
-  let skillId = await find();
-  const added = skillId === undefined;
-  if (added) {
-    await db.run("INSERT INTO skill (id, slug, title, typology, level) VALUES (?,?,?,?,?)", [newId(), slug, title, output.typology, level]);
-    skillId = await find();
-  }
-  for (const claimId of claimIds) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillId!, claimId]);
-  return added;
+  // OR IGNORE : le slug est unique, une compétence déjà là (même créée à l'instant) est réutilisée.
+  const id = newId();
+  await db.run("INSERT OR IGNORE INTO skill (id, slug, title, typology, level) VALUES (?,?,?,?,?)", [id, slug, title, output.typology, level]);
+  const skillId = (await db.all("SELECT id FROM skill WHERE slug = ?", [slug]))[0]!.id as string;
+  for (const claimId of claimIds) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [skillId, claimId]);
+  return skillId === id;
 }
