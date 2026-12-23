@@ -1,4 +1,5 @@
 import type { AgentId, IpcCommands, LlmRequest, LlmResult, LlmUsage, Provider } from "@bbl/contracts";
+import type { ZodError } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
 type Invoke = <K extends "claude_status" | "llm_call">(
@@ -49,14 +50,15 @@ export class ClaudeCodeProvider implements Provider {
   async call<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {
     const jsonSchema = JSON.stringify(zodToJsonSchema(req.schema, { target: "jsonSchema7", $refStrategy: "none" }));
     let usage = ZERO;
-    // Une seule relance si la sortie ne respecte pas le schéma.
+    let input = req.input;
+    // Une seule relance si la sortie ne respecte pas le schéma, en disant au modèle ce qui n'allait pas.
     for (let attempt = 1; attempt <= 2; attempt++) {
       if (req.signal?.aborted) return { ok: false, error: "cancelled", message: "Appel annulé" };
       const res = await this.invoke("llm_call", {
         agent: req.agent,
         route: req.route,
         systemPrompt: req.systemPrompt,
-        input: req.input,
+        input,
         jsonSchema,
       });
       const trace = (status: LlmTrace["status"]) =>
@@ -88,9 +90,16 @@ export class ClaudeCodeProvider implements Provider {
         await trace("invalid_schema");
         return { ok: false, error: "invalid_schema", message: checked.error.message };
       }
+      input = `${req.input}\n\n${retryNote(checked.error)}`;
     }
     throw new Error("inaccessible");
   }
+}
+
+/** Champs en défaut, sans recopier la réponse : les messages Zod peuvent citer du texte venu d'un contenu importé. */
+function retryNote(error: ZodError): string {
+  const issues = error.issues.slice(0, 5).map((i) => `- ${i.path.join(".") || "réponse entière"} : ${i.code}`);
+  return ["## Correction demandée", "Ta réponse précédente ne respectait pas le format attendu :", ...issues, "Réponds de nouveau, uniquement avec le JSON complet et conforme au schéma."].join("\n");
 }
 
 function safeJson(raw: string): unknown {
