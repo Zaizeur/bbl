@@ -41,6 +41,13 @@ const iso = (v: unknown): string | null => {
   return d && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
 };
 
+/** Adresse canonique d'une vidéo ou d'un post : les seules auxquelles un texte collé peut être rattaché. */
+export function isPastable(url: string): boolean {
+  const u = new URL(url);
+  if (u.hostname === "youtube.com") return u.pathname === "/watch" && u.searchParams.has("v");
+  return u.hostname === "x.com" && /^\/\w+\/status\/\d+$/.test(u.pathname);
+}
+
 /** Titre et auteur d'une vidéo (oEmbed) ; null si indisponible, le collage reste possible sans. */
 export async function youtubeMeta(url: string, deps: PlatformDeps): Promise<{ title: string | null; author: string | null }> {
   try {
@@ -127,10 +134,15 @@ export async function importGithub(url: string, deps: PlatformDeps): Promise<Pla
     let publishedAt: string | null = null;
     const path = str(readme.data?.path);
     if (path) {
-      const commits = await deps.fetch(`${api}/commits?per_page=1&path=${encodeURIComponent(path)}`);
-      if (commits.status === 200) {
-        const [last] = JSON.parse(commits.body) as { commit?: { committer?: { date?: unknown } } }[];
-        publishedAt = iso(last?.commit?.committer?.date);
+      // Facultatif : un échec ici ne doit pas perdre le README déjà lu.
+      try {
+        const commits = await deps.fetch(`${api}/commits?per_page=1&path=${encodeURIComponent(path)}`);
+        if (commits.status === 200) {
+          const [last] = JSON.parse(commits.body) as { commit?: { committer?: { date?: unknown } } }[];
+          publishedAt = iso(last?.commit?.committer?.date);
+        }
+      } catch {
+        publishedAt = null;
       }
     }
     const title = str(info.data.full_name) ?? `${owner}/${name}`;

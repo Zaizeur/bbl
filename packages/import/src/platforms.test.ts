@@ -73,6 +73,11 @@ describe("GitHub", () => {
     expect((await url("https://github.com/anthropics/outil")).status).toBe("already_imported");
   });
 
+  test("date du README illisible : le dépôt s'importe sans date", async () => {
+    const { url } = setup({ ...repoPages, [`${API}/commits?per_page=1&path=README.md`]: { message: "?" } });
+    expect(await url("https://github.com/anthropics/outil")).toMatchObject({ status: "imported", item: { publishedAt: null } });
+  });
+
   test("notes d'une version", async () => {
     const { url } = setup({
       [`${API}/releases/tags/v2.0`]: { html_url: "https://github.com/anthropics/outil/releases/tag/v2.0", name: "v2.0",
@@ -125,8 +130,9 @@ describe("lien suivi d'un texte collé", () => {
   });
 
   test("refusé pour toute autre adresse : pas de confiance d'éditeur sur un texte collé", async () => {
-    const r = await setup().run({ kind: "text", url: "https://anthropic.com/news/x", text: transcript });
-    expect(r.status).toBe("error");
+    for (const url of ["https://anthropic.com/news/x", "https://youtube.com/@chaine", "https://x.com/ada"]) {
+      expect((await setup().run({ kind: "text", url, text: transcript })).status).toBe("error");
+    }
   });
 
   test("deux posts courts presque identiques restent distincts", async () => {

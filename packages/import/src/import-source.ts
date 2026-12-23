@@ -1,7 +1,7 @@
 import { KnowledgeItem, type Source } from "@bbl/contracts";
 import { publisherFor } from "./catalog";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
-import { importGithub, importTweet, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
+import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
 import type { ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, type UrlFormat } from "./url";
@@ -80,7 +80,8 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
         return { status: "error", message: "Ce lien n'est pas une adresse web valide." };
       }
       // Jamais pour une autre adresse : un texte collé ne doit pas hériter de la confiance d'un éditeur.
-      if (format !== "youtube" && format !== "x") return { status: "error", message: "Colle le lien seul ou le texte seul." };
+      // Et seulement une vidéo ou un post : une chaîne ou un profil regrouperait des textes différents.
+      if (!isPastable(url)) return { status: "error", message: "Colle le lien d'une vidéo ou d'un post précis, ou le texte seul." };
       const existing = await deps.repo.findItemByUrl(url);
       if (existing) return { status: "already_imported", item: existing };
     }

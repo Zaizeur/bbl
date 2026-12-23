@@ -1,4 +1,4 @@
-import { detectFormat, type ImportInput, type ImportResult } from "@bbl/import";
+import { canonicalUrl, isPastable, type ImportInput, type ImportResult } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -111,7 +111,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
 export function toInput(value: string): ImportInput {
   if (/^https?:\/\/\S+$/i.test(value)) return { kind: "url", url: value };
   const [, url, text] = /^(https?:\/\/\S+)[ \t]*\r?\n\s*([\s\S]+)$/i.exec(value) ?? [];
-  if (url && text && URL.canParse(url) && ["youtube", "x"].includes(detectFormat(url))) return { kind: "text", url, text };
+  if (url && text && URL.canParse(url) && isPastable(canonicalUrl(url))) return { kind: "text", url, text };
   return { kind: "text", text: value };
 }
 
