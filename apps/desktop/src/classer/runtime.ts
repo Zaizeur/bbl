@@ -6,14 +6,14 @@ import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
 import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
-import { submitMessage } from "./InboxView";
+import { submitMessage, type Submission } from "./InboxView";
 
 /** Ce que l'écran voit de la chaîne Classer. */
 export interface Classer {
   list(): Promise<InboxRow[]>;
-  /** Lien ou texte collé ; renvoie le message à afficher. */
-  submit(value: string): Promise<string>;
-  submitPdf(fileName: string, data: Uint8Array): Promise<string>;
+  /** Lien ou texte collé. */
+  submit(value: string): Promise<Submission>;
+  submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
   /** Pause ou dernière panne de l'analyse, ou null. */
   notice(): string | null;
   subscribe(listener: () => void): () => void;
@@ -81,15 +81,17 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     return running;
   };
 
-  const run = async (input: ImportInput) => {
+  const run = async (input: ImportInput): Promise<Submission> => {
     const r = await importAndQueue(input, deps);
     let message = describe(r);
+    let accepted = r.status !== "error" && r.status !== "unsupported";
     if (input.kind === "url" && r.status === "error" && r.message.startsWith("Page injoignable")) {
       await queue.enqueue("import", input);
       message = submitMessage("queued");
+      accepted = true;
     }
     void kick();
-    return message;
+    return { message, accepted };
   };
 
   const api: Classer = {

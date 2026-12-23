@@ -28,7 +28,7 @@ test("un texte est importé, l'analyse part seule et la panne est affichée", as
   const { api, kick } = setup();
   const seen = vi.fn();
   api.subscribe(seen);
-  expect(await api.submit(TEXT)).toBe("Importé : l'analyse est en file.");
+  expect(await api.submit(TEXT)).toEqual({ message: "Importé : l'analyse est en file.", accepted: true });
   await kick();
   expect(seen).toHaveBeenCalled();
   expect(await api.list()).toMatchObject([{ status: "pending" }]);
@@ -45,7 +45,7 @@ test("limite d'abonnement : pause annoncée, rien n'est perdu", async () => {
 
 test("lien injoignable : remis en file ; lien non pris en charge : message direct", async () => {
   const { api, sqlite } = setup();
-  expect(await api.submit("https://blog.example.com/a")).toContain("Lien ajouté");
+  expect((await api.submit("https://blog.example.com/a")).message).toContain("Lien ajouté");
   expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "import" }]);
-  expect(await api.submit("https://youtu.be/abc")).toContain("transcription");
+  expect(await api.submit("https://youtu.be/abc")).toMatchObject({ accepted: false, message: expect.stringContaining("transcription") });
 });

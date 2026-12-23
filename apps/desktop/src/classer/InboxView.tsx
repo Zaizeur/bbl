@@ -9,11 +9,17 @@ const STATUS: Record<string, string> = {
   error: "Rien d'exploitable",
 };
 
+export interface Submission {
+  message: string;
+  /** Faux si rien n'a été enregistré : la saisie est alors gardée. */
+  accepted: boolean;
+}
+
 export interface InboxViewProps {
   load(): Promise<InboxRow[]>;
-  /** Lien ou texte collé ; renvoie un message à afficher. */
-  submit(value: string): Promise<string>;
-  submitPdf?(fileName: string, data: Uint8Array): Promise<string>;
+  /** Lien ou texte collé. */
+  submit(value: string): Promise<Submission>;
+  submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
   notice?(): string | null;
   /** Prévient quand l'analyse en arrière-plan avance. */
   subscribe?(listener: () => void): () => void;
@@ -34,11 +40,13 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
       void refresh();
     });
   }, []);
-  const send = async (action: () => Promise<string>) => {
+  const send = async (action: () => Promise<Submission>) => {
     setBusy(true);
-    setMessage(await action().catch((err: unknown) => String(err)));
+    const result = await action().catch((err: unknown) => ({ message: String(err), accepted: false }));
+    setMessage(result.message);
     setBusy(false);
     await refresh();
+    return result.accepted;
   };
 
   return (
@@ -49,8 +57,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe }: InboxV
           onSubmit={async (e) => {
             e.preventDefault();
             if (!value.trim()) return;
-            await send(() => submit(value.trim()));
-            setValue("");
+            if (await send(() => submit(value.trim()))) setValue("");
           }}
         >
           <label htmlFor="import-input" className="text-sm font-medium">Importer un lien ou un texte</label>
