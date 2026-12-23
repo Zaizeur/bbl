@@ -95,15 +95,18 @@ export class TaskQueue {
       this.emit("queue.resumed", {});
     }
 
+    // Seules les tâches dont le traitement est branché sont éligibles : une autre ne bloque pas la file.
+    const kinds = [...this.handlers.keys()];
+    if (kinds.length === 0) return false;
     const [task] = await this.db.all<Row>(
       `SELECT id, kind, payload, attempts FROM task_queue
        WHERE status = 'queued' AND (not_before IS NULL OR not_before <= ?)
+         AND kind IN (${kinds.map(() => "?").join(",")})
        ORDER BY priority, created_at LIMIT 1`,
-      [new Date(now).toISOString()],
+      [new Date(now).toISOString(), ...kinds],
     );
     if (!task) return false;
-    const handler = this.handlers.get(task.kind);
-    if (!handler) return false;
+    const handler = this.handlers.get(task.kind)!;
 
     await this.db.run("UPDATE task_queue SET status = 'running', attempts = attempts + 1 WHERE id = ?", [task.id]);
     let result: HandlerResult;
