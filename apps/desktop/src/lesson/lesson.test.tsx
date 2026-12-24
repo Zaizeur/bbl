@@ -379,11 +379,13 @@ test("Vérificateur désactivé : aucun appel de relecture", async () => {
 
 test("compétence supprimée pendant l'écriture : ni relecture payée, ni cours enregistré", async () => {
   const { sqlite, lessons, kick, calls, checks } = setup();
+  // La suppression tombe au moment où l'Auteur est appelé.
+  calls.push = (...c) => {
+    sqlite.exec("DELETE FROM skill_claim; DELETE FROM skill WHERE id = 'cache'");
+    return Array.prototype.push.apply(calls, c);
+  };
   await lessons.request("cache");
-  const run = kick();
-  while (calls.length === 0) await new Promise((r) => setTimeout(r, 0));
-  sqlite.exec("DELETE FROM skill_claim; DELETE FROM skill WHERE id = 'cache'");
-  await run;
+  await kick();
   expect([calls.length, checks.length]).toEqual([1, 0]);
   expect(sqlite.prepare("SELECT status FROM task_queue").all()).toEqual([{ status: "done" }]);
 });
