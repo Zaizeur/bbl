@@ -134,3 +134,19 @@ test("l’écran demande confirmation avant de fusionner", async () => {
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
   expect(merge).toHaveBeenCalledWith(expect.any(String), target.id);
 });
+
+test("les cours fusionnés gardent des versions distinctes", async () => {
+  const { db, rows } = twoSkills();
+  await db.run("INSERT INTO lesson (id, skill_id, version, claim_ids, prompt_version, model) VALUES ('m','b',1,'[]','p','m'), ('n','a',2,'[]','p','m')", []);
+  await mergeSkill(db, "a", "b");
+  expect(rows("SELECT id, version FROM lesson ORDER BY version")).toEqual(["m 1", "l 2", "n 3"]);
+});
+
+test("une fusion qui bouclerait les prérequis est refusée sans rien changer", async () => {
+  const { db, rows } = twoSkills();
+  await db.run("INSERT INTO skill_edge VALUES ('a','z','prerequisite'), ('z','b','prerequisite')", []);
+  const before = rows("SELECT * FROM skill_claim ORDER BY skill_id, claim_id");
+  await expect(mergeSkill(db, "a", "b")).rejects.toThrow("prérequis");
+  await expect(mergeSkill(db, "b", "a")).rejects.toThrow("prérequis");
+  expect(rows("SELECT * FROM skill_claim ORDER BY skill_id, claim_id")).toEqual(before);
+});
