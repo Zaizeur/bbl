@@ -2,7 +2,7 @@ import type { BblEvents, ClaimStatus, LlmRoute, Provider } from "@bbl/contracts"
 import type { SqlDb } from "../repo";
 import { nearbyClaims, type ClaimRef } from "./candidates";
 import { corroborate, SAME_MARK } from "./corroborate";
-import { judgePairs } from "./judge";
+import { judgePairs, type Judgement } from "./judge";
 import { decide, effectiveTrust, type Trust } from "./trust";
 
 export interface StatusDeps {
@@ -44,19 +44,25 @@ function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
  * Juge de relations (LLM, par paire, ancienne puis nouvelle par date de publication),
  * puis règles de confiance (code) et journal des statuts. Un vieil article importé tard ne peut
  * donc pas rendre obsolète une information plus récente.
+ * Rejouable : seules les paires sans relation enregistrée repassent par le Juge.
  */
 export async function relateItemClaims(db: SqlDb, itemId: string,
   deps: StatusDeps & { provider: Provider; route: LlmRoute }, alreadyJudged: string[] = []) {
-  const fresh = (await loadClaims(db, "c.item_id = ?", [itemId])).filter((c) => !alreadyJudged.includes(c.id));
+  const fresh = (await loadClaims(db, "c.item_id = ? AND c.status NOT IN ('rejected','obsolete')", [itemId])).filter((c) => !alreadyJudged.includes(c.id));
   const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
   const byId = new Map([...fresh, ...known].map((c) => [c.id, c]));
   const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {
     const { earlier, later } = byDate(byId.get(o.id)!, f);
     return { old: earlier, fresh: later };
   }));
-  const { judged, failed, usage, rateLimited } = await judgePairs(pairs, deps);
+  // Analyse reprise (limite d'abonnement, coupure) : une paire déjà jugée garde sa relation, que l'utilisateur a pu arbitrer depuis.
+  const relations = await db.all("SELECT from_id, to_id, type, evidence FROM claim_relation", []);
+  const stored = new Map(relations.map((r) => [`${r.from_id} ${r.to_id}`, { relation: r.type as Judgement["relation"], evidence: (r.evidence as string) ?? "" }]));
+  const isStored = (p: (typeof pairs)[number]) => stored.has(`${p.fresh.id} ${p.old.id}`);
+  const again = pairs.filter(isStored).map((p) => ({ newId: p.fresh.id, oldId: p.old.id, judgement: stored.get(`${p.fresh.id} ${p.old.id}`)! }));
+  const { judged, failed, usage, rateLimited } = await judgePairs(pairs.filter((p) => !isStored(p)), deps);
   let changes = 0;
-  for (const { newId, oldId, judgement } of judged) {
+  for (const { newId, oldId, judgement } of [...again, ...judged]) {
     const n = byId.get(newId)!;
     const o = byId.get(oldId)!;
     // Audit B10 : sans les deux dates de publication, on ne sait pas laquelle est la plus récente ;
