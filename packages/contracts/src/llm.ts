@@ -60,6 +60,13 @@ export const PRESETS: Record<Preset, Record<AgentId, LlmRoute>> = {
   },
 };
 
+/** Image jointe à un appel (capture d'écran à transcrire) : contenu non fiable, comme tout texte importé. */
+export interface LlmImage {
+  mediaType: "image/png" | "image/jpeg";
+  /** Octets en base64, sans préfixe « data: ». */
+  data: string;
+}
+
 export interface LlmRequest<T> {
   agent: AgentId;
   promptVersion: string;
@@ -67,6 +74,8 @@ export interface LlmRequest<T> {
   systemPrompt: string;
   /** Dossier de connaissances : début stable, partie variable à la fin (cache de prompt). */
   input: string;
+  /** Envoyées après `input`, dans l'ordre. */
+  images?: LlmImage[];
   schema: z.ZodType<T>;
   signal?: AbortSignal;
 }

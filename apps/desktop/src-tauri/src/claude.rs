@@ -27,6 +27,44 @@ pub struct LlmCallArgs {
     pub system_prompt: String,
     pub input: String,
     pub json_schema: String,
+    pub images: Vec<Image>,
+}
+
+/// Image jointe à l'appel (morceau d'une capture d'écran), en base64.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Image {
+    pub media_type: String,
+    pub data: String,
+}
+
+const MAX_IMAGES: usize = 20;
+const MAX_IMAGE_CHARS: usize = 30_000_000;
+
+/// Message utilisateur au format `--input-format stream-json` : le texte puis les images.
+/// Passer les images dans le message évite de donner à Claude un outil de lecture de fichiers.
+pub fn image_message(input: &str, images: &[Image]) -> Result<String, String> {
+    if images.len() > MAX_IMAGES || images.iter().map(|i| i.data.len()).sum::<usize>() > MAX_IMAGE_CHARS {
+        return Err("images trop nombreuses ou trop lourdes".into());
+    }
+    let mut content = vec![serde_json::json!({ "type": "text", "text": input })];
+    for i in images {
+        if !["image/png", "image/jpeg"].contains(&i.media_type.as_str()) {
+            return Err(format!("type d'image non pris en charge : {}", i.media_type));
+        }
+        content.push(serde_json::json!({ "type": "image", "source": { "type": "base64", "media_type": i.media_type, "data": i.data } }));
+    }
+    let message = serde_json::json!({ "type": "user", "message": { "role": "user", "content": content } });
+    Ok(format!("{message}\n"))
+}
+
+/// Ligne « result » d'une sortie `stream-json` ; sans elle, la sortie telle quelle (erreur de lancement).
+pub fn result_line(stdout: &str) -> &str {
+    stdout
+        .lines()
+        .rev()
+        .find(|l| serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["type"] == "result"))
+        .unwrap_or(stdout)
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -102,6 +140,14 @@ pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Resul
         "--system-prompt-file".into(),
         prompt_file.to_string_lossy().into_owned(),
     ])
+}
+
+/// Entrée et sortie ligne par ligne, seule façon de joindre des images à `claude -p`.
+pub fn use_stream_json(args: &mut Vec<String>) {
+    if let Some(i) = args.iter().position(|a| a == "--output-format") {
+        args[i + 1] = "stream-json".into();
+    }
+    args.extend(["--input-format".into(), "stream-json".into(), "--verbose".into()]);
 }
 
 /// Cherche l'exécutable dans le PATH (claude.exe, ou claude.cmd pour une installation npm).
@@ -291,23 +337,35 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
     if let Err(e) = std::fs::write(&prompt_file, &args.system_prompt) {
         return err(e.to_string());
     }
-    let cli_args = match build_args(&args.route, &prompt_file, &args.json_schema) {
+    let mut cli_args = match build_args(&args.route, &prompt_file, &args.json_schema) {
         Ok(a) => a,
         Err(e) => return err(e),
+    };
+    let stdin_data = if args.images.is_empty() {
+        args.input
+    } else {
+        use_stream_json(&mut cli_args);
+        match image_message(&args.input, &args.images) {
+            Ok(m) => m,
+            Err(e) => return err(e),
+        }
     };
     let mut child = match base_command(&bin, &tmp.0).args(&cli_args).spawn() {
         Ok(c) => c,
         Err(e) => return err(e.to_string()),
     };
+    // Dans un fil à part : une entrée lourde (images) ne doit pas bloquer la lecture des sorties ni l'annulation.
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(args.input.as_bytes());
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(stdin_data.as_bytes());
+        });
     }
     let cancel = Arc::new(AtomicBool::new(false));
     running().lock().unwrap().insert(args.call_id.clone(), cancel.clone());
     let result = wait_with_timeout(child, CALL_TIMEOUT, &cancel);
     running().lock().unwrap().remove(&args.call_id);
     match result {
-        Ok((stdout, stderr)) => parse_cli_output(&stdout, &stderr),
+        Ok((stdout, stderr)) => parse_cli_output(if args.images.is_empty() { &stdout } else { result_line(&stdout) }, &stderr),
         Err(Stop::Cancelled) => LlmCallResult::Err { error: "cancelled: appel annulé".into(), resume_at: None },
         Err(Stop::Failed(e)) => err(e),
     }
@@ -384,6 +442,31 @@ mod tests {
         assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
         assert!(a.contains(&"--no-session-persistence".to_string()));
         assert!(build_args(&Route { model: "gpt".into(), effort: "low".into() }, Path::new("p"), "{}").is_err());
+    }
+
+    #[test]
+    fn images_dans_le_message_sans_donner_d_outil() {
+        let r = Route { model: "sonnet".into(), effort: "low".into() };
+        let mut a = build_args(&r, Path::new("p.md"), "{}").unwrap();
+        use_stream_json(&mut a);
+        assert!(a.windows(2).any(|w| w[0] == "--output-format" && w[1] == "stream-json"));
+        assert!(a.windows(2).any(|w| w[0] == "--input-format" && w[1] == "stream-json"));
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()));
+        let png = Image { media_type: "image/png".into(), data: "aGk=".into() };
+        let line = image_message("Lis \"ceci\"\nstp", &[png.clone()]).unwrap();
+        assert_eq!(line.trim_end().lines().count(), 1);
+        let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["message"]["content"][0]["text"], "Lis \"ceci\"\nstp");
+        assert_eq!(v["message"]["content"][1]["source"]["data"], "aGk=");
+        assert!(image_message("x", &[Image { media_type: "text/html".into(), data: String::new() }]).is_err());
+        assert!(image_message("x", &vec![png; 21]).is_err());
+    }
+
+    #[test]
+    fn lit_le_resultat_dans_une_sortie_stream_json() {
+        let out = "{\"type\":\"system\"}\n{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}\n";
+        assert!(matches!(parse_cli_output(result_line(out), ""), LlmCallResult::Ok { raw, .. } if raw == "ok"));
+        assert_eq!(result_line("panne"), "panne");
     }
 
     #[test]

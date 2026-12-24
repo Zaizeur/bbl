@@ -1,5 +1,5 @@
-import { attachItemSkill, canonicalUrl, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
-import type { BblEvents, Provider, UserProfile } from "@bbl/contracts";
+import { attachItemSkill, canonicalUrl, classifyItem, importSource, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
+import type { BblEvents, LlmImage, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
 import { resolveRoute } from "../settings/agent-settings";
@@ -72,12 +72,32 @@ async function queueReplaced(itemId: string, { previousText, analyzed }: { previ
   await deps.queue.enqueue("classify", { itemId, replaced });
 }
 
-/** Enregistre les gestionnaires « import » (lien ou texte) et « classify » (Extracteur puis Juge). */
+/** Une capture en attente de lecture : ses morceaux restent dans la base jusqu'à la transcription. */
+export interface TranscribeJob {
+  jobId: string;
+  name: string;
+  images: LlmImage[];
+}
+
+/** Lit la capture, importe le texte, puis efface la tâche et les images avec elle. */
+async function transcribe(job: TranscribeJob, deps: ClasserDeps): Promise<HandlerResult> {
+  const r = await transcribeImages(job.images, { provider: deps.provider, route: resolveRoute(deps.settings(), "extractor") });
+  if (!r.ok) {
+    return r.error === "rate_limited" ? { status: "rate_limited", resumeAt: r.resumeAt } : { status: "failed", message: r.message };
+  }
+  const imported = await importAndQueue({ kind: "image", text: r.value.texte, title: r.value.titre.trim() || job.name }, deps);
+  if (imported.status === "error") return { status: "failed", message: imported.message };
+  await deps.db.run("DELETE FROM task_queue WHERE kind = 'transcribe' AND json_extract(payload, '$.jobId') = ?", [job.jobId]);
+  return { status: "done" };
+}
+
+/** Enregistre les gestionnaires « import » (lien ou texte), « transcribe » (image) et « classify » (Extracteur puis Juge). */
 export function registerClasser(deps: ClasserDeps): void {
   deps.queue.on("import", async (payload): Promise<HandlerResult> => {
     const r = await importAndQueue(payload as ImportInput, deps);
     return isTransient(r) && r.status === "error" ? { status: "failed", message: r.message } : { status: "done" };
   });
+  deps.queue.on("transcribe", (payload) => transcribe(payload as TranscribeJob, deps));
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
     const s = deps.settings();
     const { itemId, attachOnly, replaced } = payload as { itemId: string; attachOnly?: boolean; replaced?: Replaced };
@@ -165,10 +185,19 @@ export async function listFailedLinks(db: Db): Promise<InboxRow[]> {
     why: null, importedAt: r.at, retry: true }));
 }
 
+/** Images pas encore transcrites : aucun contenu n'existe encore, seule la tâche les porte. */
+export async function listImages(db: Db): Promise<InboxRow[]> {
+  const rows = await db.all<{ id: string; name: string; status: string; at: string }>(
+    `SELECT id, json_extract(payload, '$.name') AS name, status, created_at AS at FROM task_queue
+     WHERE kind = 'transcribe' AND status <> 'done' ORDER BY at DESC`, []);
+  return rows.map((r) => ({ id: r.id, title: r.name, status: r.status === "failed" ? "unreadable" : "reading", summary: null,
+    score: null, why: null, importedAt: r.at, retry: r.status === "failed" }));
+}
+
 /** Remet en file le téléchargement d'un lien ou l'analyse d'un contenu, avec trois nouveaux essais. */
 export async function retryImport(db: Db, queue: Pick<TaskQueue, "enqueue">, id: string): Promise<void> {
   const tasks = await db.all<{ id: string; status: string; payload: string }>(
-    `SELECT id, status, payload FROM task_queue WHERE (kind = 'import' AND id = ?)
+    `SELECT id, status, payload FROM task_queue WHERE (kind IN ('import','transcribe') AND id = ?)
        OR (kind = 'classify' AND json_extract(payload, '$.itemId') = ?)`, [id, id]);
   // Déjà en file (double clic) : ne rien ajouter.
   if (tasks.some((t) => t.status !== "failed" && t.status !== "done")) return;

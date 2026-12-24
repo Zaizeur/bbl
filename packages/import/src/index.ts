@@ -11,3 +11,4 @@ export * from "./extractor";
 export * from "./relations";
 export * from "./pipeline";
 export * from "./watch";
+export * from "./transcribe";

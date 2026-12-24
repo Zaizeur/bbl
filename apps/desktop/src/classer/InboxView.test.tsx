@@ -15,6 +15,18 @@ test("un post X propose de coller le fil, envoyé sous son lien", async () => {
   await vi.waitFor(() => expect(submit).toHaveBeenCalledWith("https://x.com/ada/status/123\ntout le fil"));
 });
 
+test("Ctrl+V d'une capture l'envoie ; un texte collé est laissé au champ", async () => {
+  const submitImage = vi.fn(async () => ({ message: "Image ajoutée", accepted: true }));
+  render(<InboxView load={async () => []} submit={vi.fn()} submitImage={submitImage} />);
+  const file = new File(["x"], "capture.png", { type: "image/png" });
+  const paste = (text: string) => fireEvent.paste(screen.getByLabelText("Importer un lien ou un texte"), { clipboardData: { files: [file], getData: () => text } });
+  paste("du texte");
+  expect(submitImage).not.toHaveBeenCalled();
+  paste("");
+  await vi.waitFor(() => expect(submitImage).toHaveBeenCalledWith("capture.png", file));
+  expect((await screen.findByRole("status")).textContent).toBe("Image ajoutée");
+});
+
 test("supprimer demande une confirmation, et affiche le refus", async () => {
   const remove = vi.fn(async () => { throw new Error("Claude analyse ce contenu."); });
   const row = { id: "i1", title: "Un article", status: "classified", summary: null, score: null, why: null, importedAt: "2026-12-24T07:00:00Z" };

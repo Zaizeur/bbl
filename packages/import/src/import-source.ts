@@ -11,6 +11,8 @@ export type ImportInput =
   | { kind: "url"; url: string }
   /** `url` : lien d'une vidéo YouTube ou d'un post X dont le texte est collé. */
   | { kind: "text"; text: string; title?: string; url?: string }
+  /** Texte transcrit d'une capture d'écran : traité comme un texte collé, jamais officiel ni crédible. */
+  | { kind: "image"; text: string; title?: string }
   | { kind: "pdf"; fileName: string; data: Uint8Array };
 
 export type ImportResult =
@@ -79,6 +81,10 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
       return { status: "error", message: "Ce fichier n'est pas un PDF lisible." };
     }
     if (!extracted) return { status: "error", message: "Ce PDF ne contient pas de texte (document scanné ?). Colle le texte à la place." };
+  } else if (input.kind === "image") {
+    const text = cleanText(input.text);
+    if (text.length < MIN_POST_CHARS) return { status: "error", message: "Aucun texte lisible sur cette image." };
+    extracted = { title: input.title?.trim() || text.split("\n")[0]!.slice(0, 80), author: null, publishedAt: null, text };
   } else {
     let format: UrlFormat | null = null;
     if (input.url) {
@@ -106,7 +112,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
 
   const hash = simhash(extracted.text);
   // SimHash peu fiable sur un texte court : un post avec un lien n'est dédoublonné que par son adresse.
-  const near = url && extracted.text.length < MIN_TEXT_CHARS ? undefined
+  const near = (url || input.kind === "image") && extracted.text.length < MIN_TEXT_CHARS ? undefined
     : (await deps.repo.listSimhashes()).find((s) => hamming(s.simhash, hash) <= NEAR_DUPLICATE_BITS);
   const source = await manualSource(url ? domainOf(url) : null, url, person, deps);
   const item = KnowledgeItem.parse({

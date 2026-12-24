@@ -1,4 +1,4 @@
-import type { AgentId, LlmRoute, LlmUsage } from "./llm";
+import type { AgentId, LlmImage, LlmRoute, LlmUsage } from "./llm";
 
 export interface PracticeFile {
   path: string;
@@ -20,7 +20,7 @@ export interface IpcCommands {
     result: { installed: boolean; version: string | null; loggedIn: boolean; authMethod: string | null; apiKeyInEnv: boolean };
   };
   llm_call: {
-    args: { callId: string; agent: AgentId; route: LlmRoute; systemPrompt: string; input: string; jsonSchema: string };
+    args: { callId: string; agent: AgentId; route: LlmRoute; systemPrompt: string; input: string; jsonSchema: string; images?: LlmImage[] };
     result: { raw: string; usage: LlmUsage } | { error: string; resumeAt?: string };
   };
   /** Arrête un appel en cours ; renvoie false s'il était déjà terminé. */

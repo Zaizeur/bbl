@@ -9,7 +9,8 @@ import { createQuizzes, type Quizzes } from "../quiz/quizzes";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
 import { createVideos, type Videos } from "../video/videos";
-import { attachUnattached, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { readImage } from "../images/tiles";
+import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { deleteImport } from "./delete";
 import { submitMessage, type Submission } from "./InboxView";
 
@@ -21,6 +22,8 @@ export interface Classer {
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
   /** Nouveautés des sources choisies ; rien n'est importé ni analysé. */
   watch(sources: readonly WatchSource[]): Promise<WatchResult>;
+  /** Capture d'écran : découpée ici, transcrite par la file, puis importée comme un texte. */
+  submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry(id: string): Promise<void>;
   /** Supprime un contenu importé ou un lien abandonné. */
@@ -44,7 +47,7 @@ export interface Classer {
   videos: Videos;
 }
 
-type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings"> & { workspace: Workspace };
+type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings"> & { workspace: Workspace; readImage?: typeof readImage };
 
 const describe = (r: ImportResult) =>
   submitMessage(r.status, r.status === "unsupported" || r.status === "error" ? r.message : undefined);
@@ -153,7 +156,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       changed();
       void kick();
     },
-    list: async () => [...(await listFailedLinks(platform.db)), ...(await listImports(platform.db))],
+    list: async () => [...(await listImages(platform.db)), ...(await listFailedLinks(platform.db)), ...(await listImports(platform.db))],
     retry: async (id) => {
       // Un double clic ne doit pas mettre deux fois le même contenu en file.
       if (retrying.has(id)) return;
@@ -177,6 +180,18 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       known: async (url) => Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
     }),
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
+    submitImage: async (name, file) => {
+      let images;
+      try {
+        images = await (platform.readImage ?? readImage)(file);
+      } catch (e) {
+        return { message: e instanceof Error ? e.message : String(e), accepted: false };
+      }
+      await queue.enqueue("transcribe", { jobId: deps.newId(), name, images });
+      changed();
+      void kick();
+      return { message: submitMessage("image"), accepted: true };
+    },
     notice: () => paused ?? (failure ? `Analyse en échec : ${failure}` : null),
     subscribe,
   };

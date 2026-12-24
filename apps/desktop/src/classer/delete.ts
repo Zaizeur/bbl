@@ -15,6 +15,11 @@ export async function deleteImport(db: Db, id: string, deps: StatusDeps): Promis
   const [item] = await db.all<{ url: string | null; sourceId: string }>(
     "SELECT canonical_url AS url, source_id AS sourceId FROM knowledge_item WHERE id = ?", [id]);
   if (!item) {
+    // Image pas encore lue : seule sa tâche la porte. Même ordre que plus bas, la file peut la démarrer à tout moment.
+    await db.run("DELETE FROM task_queue WHERE id = ? AND kind = 'transcribe' AND status <> 'running'", [id]);
+    if ((await db.all("SELECT 1 FROM task_queue WHERE id = ? AND kind = 'transcribe'", [id])).length > 0) {
+      throw new Error("Claude lit cette image : réessaie quand c'est fini.");
+    }
     const [link] = await db.all<{ url: string }>("SELECT json_extract(payload, '$.url') AS url FROM task_queue WHERE id = ? AND kind = 'import'", [id]);
     if (link) await db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [link.url]);
     return;
