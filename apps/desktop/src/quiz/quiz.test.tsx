@@ -146,7 +146,7 @@ test("quiz réussi : tentative, cartes et étape enregistrées une seule fois", 
   await Promise.all([quizzes.request("cache"), quizzes.request("cache")]);
   await kick();
   expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ agent: "author", promptVersion: "quiz@1" });
+  expect(calls[0]).toMatchObject({ agent: "author", promptVersion: "quiz@2" });
   const s = (await quizzes.load("cache"))!;
   expect(s).toMatchObject({ pending: false, expired: false, result: null, notice: null });
   const answers = Object.fromEntries(s.questions.map((q, i) => [q.id, i === 0 ? 1 : right(q)]));
