@@ -142,3 +142,49 @@ describe("lien suivi d'un texte collé", () => {
     expect([a.status, b.status]).toEqual(["imported", "imported"]);
   });
 });
+
+describe("personnes du catalogue", () => {
+  const post = "Les hooks sont là, essayez-les dès aujourd'hui.";
+  const by = (handle: string) => ({ ...tweet(post), author_url: `https://twitter.com/${handle}` });
+
+  test("un post est crédible selon l'auteur que X donne, pas selon le compte écrit dans le lien", async () => {
+    const real = setup({ [OEMBED]: by("karpathy") });
+    const r = await real.url(TWEET);
+    if (r.status !== "imported") throw new Error(JSON.stringify(r));
+    expect(real.source(r.item.sourceId)).toMatchObject({ trust_level: "B", url: "bbl:person/andrej-karpathy", product: null });
+
+    const forged = TWEET.replace("/ada/", "/karpathy/");
+    const other = setup({ [`https://publish.x.com/oembed?omit_script=true&dnt=true&lang=en&url=${encodeURIComponent(forged)}`]: by("quelquun") });
+    const f = await other.url(forged);
+    if (f.status !== "imported") throw new Error(JSON.stringify(f));
+    expect(other.source(f.item.sourceId).trust_level).toBe("C");
+  });
+
+  test("un texte collé sous le lien d'une personne n'est pas crédible", async () => {
+    const { run, source } = setup();
+    const r = await run({ kind: "text", url: "https://x.com/karpathy/status/9", text: post });
+    if (r.status !== "imported") throw new Error(JSON.stringify(r));
+    expect(source(r.item.sourceId).trust_level).toBe("C");
+  });
+
+  test("un fil complet collé sur un post crédible perd ce niveau", async () => {
+    const { url, run, source } = setup({ [OEMBED]: by("karpathy") });
+    await url(TWEET);
+    const r = await run({ kind: "text", url: TWEET, text: `${post}\n\nEt une suite collée par l'utilisateur.` });
+    if (r.status !== "replaced") throw new Error(JSON.stringify(r));
+    expect(source(r.item.sourceId).trust_level).toBe("C");
+  });
+
+  test("le README d'un fork n'est pas le texte de la personne qui l'a forké", async () => {
+    for (const [fork, trust] of [[true, "C"], [false, "B"]] as const) {
+      const api = "https://api.github.com/repos/simonw/outil";
+      const { url, source } = setup({
+        [api]: { full_name: "simonw/outil", html_url: "https://github.com/simonw/outil", description: "Un outil pour piloter des agents.", fork },
+        [`${api}/readme`]: 404,
+      });
+      const r = await url("https://github.com/simonw/outil");
+      if (r.status !== "imported") throw new Error(JSON.stringify(r));
+      expect(source(r.item.sourceId).trust_level).toBe(trust);
+    }
+  });
+});

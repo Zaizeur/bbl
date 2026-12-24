@@ -1,11 +1,15 @@
 import type { KnowledgeItem, Source } from "@bbl/contracts";
 
+/** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
+export const PERSON_SOURCE = "bbl:person/";
+
 /** Ce dont l'import a besoin côté base (WS3 en est propriétaire). */
 export interface ImportRepo {
   findItemByUrl(canonicalUrl: string): Promise<KnowledgeItem | null>;
   /** Empreintes des contenus déjà importés (hors doublons). */
   listSimhashes(): Promise<{ id: string; simhash: string }[]>;
-  findManualSource(domain: string | null, product: string | null): Promise<Source | null>;
+  /** `personUrl` : la source d'une personne du catalogue ; sans lui, celles des personnes sont écartées. */
+  findManualSource(domain: string | null, product: string | null, personUrl: string | null): Promise<Source | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
   /** Remplace texte, empreinte et statut d'un contenu ; ses affirmations restent. */
@@ -42,9 +46,11 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       const rows = await db.all("SELECT id, simhash FROM knowledge_item WHERE simhash IS NOT NULL AND status <> 'duplicate'", []);
       return rows.map((r) => ({ id: r.id as string, simhash: r.simhash as string }));
     },
-    async findManualSource(domain, product) {
+    async findManualSource(domain, product, personUrl) {
       const rows = await db.all(
-        "SELECT id, kind, url, domain, product, trust_level, user_trusted FROM source WHERE kind = 'manual' AND domain IS ? AND product IS ?", [domain, product]);
+        "SELECT id, kind, url, domain, product, trust_level, user_trusted FROM source WHERE kind = 'manual' AND domain IS ? AND product IS ? "
+        + (personUrl ? "AND url = ?" : "AND (url IS NULL OR url NOT LIKE ?)"),
+        [domain, product, personUrl ?? `${PERSON_SOURCE}%`]);
       const r = rows[0];
       return r ? { id: r.id as string, kind: "manual", url: (r.url as string) ?? null, domain: (r.domain as string) ?? null,
         product: (r.product as string) ?? null, trustLevel: r.trust_level as Source["trustLevel"], userTrusted: Boolean(r.user_trusted) } : null;
@@ -57,7 +63,8 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
       await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
         [previous.text, previous.id]);
-      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ? WHERE id = ?", [next.text, next.simhash, next.status, next.id]);
+      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ?, source_id = ? WHERE id = ?",
+        [next.text, next.simhash, next.status, next.sourceId, next.id]);
       await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [next.id]);
     },
     async insertItem(i) {

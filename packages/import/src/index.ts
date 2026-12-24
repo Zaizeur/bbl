@@ -1,5 +1,6 @@
 export * from "./url";
 export * from "./catalog";
+export * from "./people";
 export * from "./simhash";
 export * from "./extract";
 export * from "./repo";

@@ -1,8 +1,9 @@
 import { KnowledgeItem, type Source } from "@bbl/contracts";
 import { publisherFor } from "./catalog";
+import { personFor, personForHandle, type Person } from "./people";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
-import type { ImportRepo } from "./repo";
+import { PERSON_SOURCE, type ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, type UrlFormat } from "./url";
 
@@ -40,6 +41,8 @@ export interface ImportDeps {
 export async function importSource(input: ImportInput, deps: ImportDeps): Promise<ImportResult> {
   let url: string | null = null;
   let extracted: Extracted | null;
+  // Seule une page récupérée par l'app peut désigner une personne du catalogue.
+  let person: Person | null = null;
   if (input.kind === "url") {
     try {
       url = canonicalUrl(input.url);
@@ -65,6 +68,10 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     }
     if (!found.extracted) return { status: "error", message: "Aucun texte d'article trouvé sur cette page. Colle le texte à la place." };
     extracted = found.extracted;
+    const account = "account" in found && typeof found.account === "string" ? found.account : null;
+    // Le README d'un fork est écrit par les auteurs du dépôt d'origine.
+    const fork = "fork" in found && found.fork === true;
+    person = format === "x" ? (account ? personForHandle(account) : null) : fork ? null : personFor(url);
   } else if (input.kind === "pdf") {
     try {
       extracted = await deps.extractPdf(input.data, input.fileName);
@@ -101,7 +108,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   // SimHash peu fiable sur un texte court : un post avec un lien n'est dédoublonné que par son adresse.
   const near = url && extracted.text.length < MIN_TEXT_CHARS ? undefined
     : (await deps.repo.listSimhashes()).find((s) => hamming(s.simhash, hash) <= NEAR_DUPLICATE_BITS);
-  const source = await manualSource(url ? domainOf(url) : null, url, deps);
+  const source = await manualSource(url ? domainOf(url) : null, url, person, deps);
   const item = KnowledgeItem.parse({
     id: deps.newId(), sourceId: source.id, canonicalUrl: url, title: extracted.title, author: extracted.author,
     publishedAt: extracted.publishedAt, importedAt: deps.now(), text: extracted.text, summary: null, typology: null,
@@ -112,7 +119,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
 }
 
 /**
- * Le fil complet d'un post déjà importé : même entrée, même adresse, même source (jamais officielle pour autant).
+ * Le fil complet d'un post déjà importé : même entrée, même adresse, source anonyme (un texte collé n'est ni officiel ni crédible).
  * Le post doit y figurer, pour que ses affirmations gardent leur citation et qu'un autre fil ne l'écrase pas.
  */
 async function replaceWithThread(existing: KnowledgeItem, text: string, deps: ImportDeps): Promise<ImportResult> {
@@ -122,7 +129,9 @@ async function replaceWithThread(existing: KnowledgeItem, text: string, deps: Im
     return { status: "error", message: "Le texte collé ne contient pas le post déjà importé : colle le fil complet, ce post compris." };
   }
   if (after.length <= before.length) return { status: "already_imported", item: existing };
-  const item: KnowledgeItem = { ...existing, text, simhash: simhash(text), status: "pending" };
+  // Le texte devient celui que l'utilisateur colle : il perd le niveau « crédible » du post récupéré.
+  const source = await manualSource(domainOf(existing.canonicalUrl!), existing.canonicalUrl, null, deps);
+  const item: KnowledgeItem = { ...existing, sourceId: source.id, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
 }
@@ -154,14 +163,16 @@ async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: strin
 
 /**
  * Source manuelle par domaine et par éditeur (deux organisations de github.com restent séparées) :
- * niveau A si le catalogue reconnaît l'adresse, sinon C.
+ * niveau A si le catalogue reconnaît l'éditeur, B pour une personne du catalogue (une source par personne), sinon C.
  */
-async function manualSource(domain: string | null, url: string | null, deps: ImportDeps): Promise<Source> {
+async function manualSource(domain: string | null, url: string | null, person: Person | null, deps: ImportDeps): Promise<Source> {
   const product = (url && publisherFor(url)?.name) || null;
-  const found = await deps.repo.findManualSource(domain, product);
+  const personUrl = !product && person ? `${PERSON_SOURCE}${person.id}` : null;
+  const found = await deps.repo.findManualSource(domain, product, personUrl);
   if (found) return found;
   const source: Source = {
-    id: deps.newId(), kind: "manual", url: url ? new URL(url).origin : null, domain, product, trustLevel: product ? "A" : "C", userTrusted: false,
+    id: deps.newId(), kind: "manual", url: personUrl ?? (url ? new URL(url).origin : null), domain, product,
+    trustLevel: product ? "A" : personUrl ? "B" : "C", userTrusted: false,
   };
   await deps.repo.insertSource(source);
   return source;

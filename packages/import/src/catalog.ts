@@ -94,7 +94,7 @@ export const PUBLISHERS: readonly Publisher[] = [
  * Sur GitHub et Hugging Face, seuls comptent la page du dépôt, ses fichiers de la branche principale et ses
  * versions : les issues, pull requests et discussions sont écrites par n'importe qui.
  */
-function isPublisherPage(rest: string[], releases: boolean): boolean {
+export function isPublisherPage(rest: string[], releases: boolean): boolean {
   const [section, ref] = rest;
   if (!section) return true;
   if (releases && section === "releases") return true;

@@ -8,7 +8,8 @@ export interface PlatformDeps {
 }
 
 export type PlatformResult =
-  | { extracted: Extracted; url: string }
+  /** `account` : compte X de l'auteur, tel que X le donne (jamais lu dans le lien saisi). */
+  | { extracted: Extracted; url: string; account?: string; fork?: boolean }
   | { unsupported: string }
   | { error: string };
 
@@ -80,7 +81,8 @@ export async function importTweet(url: string, deps: PlatformDeps): Promise<Plat
   const links = doc.querySelectorAll("blockquote > a");
   const date = links[links.length - 1]?.textContent?.trim();
   const title = `${author ?? "Post X"} : ${text.split("\n")[0]!}`.slice(0, 100);
-  return { url, extracted: { title, author, publishedAt: date ? iso(`${date} UTC`) : null, text } };
+  const account = /^https:\/\/(?:x|twitter)\.com\/(\w+)\/?$/.exec(str(res.data?.author_url) ?? "")?.[1];
+  return { url, account, extracted: { title, author, publishedAt: date ? iso(`${date} UTC`) : null, text } };
 }
 
 /** Markdown sans ce qui n'est pas du texte : commentaires, images et badges, balises HTML. */
@@ -147,7 +149,7 @@ export async function importGithub(url: string, deps: PlatformDeps): Promise<Pla
     }
     const title = str(info.data.full_name) ?? `${owner}/${name}`;
     const author = str((info.data.owner as { login?: unknown } | undefined)?.login);
-    return { url: htmlUrl, extracted: { title, author, publishedAt, text } };
+    return { url: htmlUrl, fork: info.data.fork === true, extracted: { title, author, publishedAt, text } };
   } catch (e) {
     return unreachable(e);
   }
