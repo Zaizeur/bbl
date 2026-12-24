@@ -28,6 +28,19 @@ export const WATCH_SOURCES: readonly WatchSource[] = [
   { id: "lilian-weng", label: "Lilian Weng", kind: "feed", url: "https://lilianweng.github.io/index.xml" },
 ];
 
+/**
+ * Source ajoutée par la personne : le lien d'un dépôt GitHub suit ses versions, toute autre adresse est lue comme un flux.
+ * Le nom n'est qu'un libellé : la confiance d'un import vient de son adresse, jamais de cette liste.
+ */
+export function followedSource(address: string, name?: string): WatchSource {
+  const u = new URL(address);
+  const repo = /^(?:www\.)?github\.com$/i.test(u.hostname) && detectFormat(canonicalUrl(address)) === "github"
+    ? /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/releases)?\/?$/.exec(u.pathname) : null;
+  if (!repo) return { id: address, label: name || u.hostname, kind: "feed", url: address };
+  const id = `${repo[1]}/${repo[2]}`;
+  return { ...releases(name || `${id} : versions`, id), id };
+}
+
 export interface WatchItem {
   url: string;
   title: string;

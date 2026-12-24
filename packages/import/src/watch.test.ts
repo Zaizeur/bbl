@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { expect, test } from "vitest";
-import { runWatch, WATCH_PER_SOURCE, type WatchDeps, type WatchSource } from "./watch";
+import { runWatch, WATCH_PER_SOURCE, followedSource, type WatchDeps, type WatchSource } from "./watch";
 
 const RSS = `<rss><channel><title>Blog</title>
   <item><title>Nouveau</title><link>https://exemple.fr/a?utm_source=rss</link><pubDate>Tue, 22 Dec 2026 10:00:00 GMT</pubDate></item>
@@ -60,4 +60,12 @@ test("chaque source est plafonnée aux plus récents", async () => {
   expect(r.items).toHaveLength(WATCH_PER_SOURCE);
   expect(r.items[0]!.title).toBe("19");
   expect(r.items.at(-1)!.title).toBe(String(20 - WATCH_PER_SOURCE));
+});
+
+test("source ajoutée : un dépôt suit ses versions, le reste est lu comme un flux", () => {
+  expect(followedSource("https://www.github.com/o/r.git")).toMatchObject({ id: "o/r", kind: "releases", label: "o/r : versions" });
+  expect(followedSource("https://github.com/o/r/releases").kind).toBe("releases");
+  for (const url of ["https://github.com/o/r/releases.atom", "https://github.com/o", "https://github.com/blog/x", "https://exemple.fr/o/r"]) {
+    expect(followedSource(url), url).toMatchObject({ kind: "feed", url });
+  }
 });
