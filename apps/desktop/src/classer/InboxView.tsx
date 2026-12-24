@@ -29,6 +29,8 @@ export interface InboxViewProps {
   notice?(): string | null;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry?(id: string): Promise<void>;
+  /** Relit une page déjà importée. */
+  refreshPage?(url: string): Promise<Submission>;
   /** Supprime un contenu ou un lien abandonné, après confirmation. */
   remove?(id: string): Promise<void>;
   /** Contenus analysés hors de l'arbre : leur nombre, puis leur rattrapage. */
@@ -43,7 +45,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, remove, unattached, attach }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, refreshPage, remove, unattached, attach }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -202,6 +204,12 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
                     </div>
                   </form>
                 )}
+                {r.pageUrl && refreshPage && (
+                  <button type="button" disabled={busy} onClick={() => void send(() => refreshPage(r.pageUrl!))}
+                    aria-label={`Vérifier les changements : ${r.title}`} className="self-start rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">
+                    Vérifier les changements
+                  </button>
+                )}
                 {r.retry && retry && (
                   <button type="button" onClick={() => void relaunch(r.id)} aria-label={`Relancer : ${r.title}`}
                     className="self-start rounded-lg px-3 py-1 text-sm glass-2">
@@ -240,12 +248,13 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
 }
 
 /** Message affiché après une soumission (lien mis en file ou résultat d'un import de texte). */
-export function submitMessage(kind: "queued" | "image" | "imported" | "replaced" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
+export function submitMessage(kind: "queued" | "image" | "imported" | "replaced" | "unchanged" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
   switch (kind) {
     case "image": return "Image ajoutée : Claude va en lire le texte, puis l'analyser.";
     case "queued": return "Lien ajouté : il sera téléchargé puis analysé.";
     case "imported": return "Importé : l'analyse est en file.";
     case "replaced": return "Le fil remplace le post : l'analyse repart.";
+    case "unchanged": return "La page n'a pas changé.";
     case "duplicate": return "Déjà connu sous une autre adresse : marqué comme doublon.";
     case "already_imported": return "Ce contenu est déjà dans ta bibliothèque.";
     default: return detail ?? "Import impossible.";
