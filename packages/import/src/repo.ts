@@ -39,7 +39,11 @@ function toItem(r: Record<string, unknown>): KnowledgeItem {
 export function sqlImportRepo(db: SqlDb): ImportRepo {
   return {
     async findItemByUrl(url) {
-      const rows = await db.all(`SELECT ${ITEM_COLS} FROM knowledge_item WHERE canonical_url = ?`, [url]);
+      // Un post X garde le même numéro quel que soit le compte écrit dans l'adresse (« i » depuis Thread Reader).
+      const post = /^https:\/\/x\.com\/\w+(\/status\/\d+)$/.exec(url)?.[1];
+      const rows = await db.all(
+        `SELECT ${ITEM_COLS} FROM knowledge_item WHERE canonical_url = ?${post ? " OR canonical_url GLOB ?" : ""}`,
+        post ? [url, `https://x.com/*${post}`] : [url]);
       return rows[0] ? toItem(rows[0]) : null;
     },
     async listSimhashes() {
