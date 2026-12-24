@@ -32,9 +32,10 @@ async fn llm_call(
     input: String,
     json_schema: String,
     images: Option<Vec<claude::Image>>,
+    web_domains: Option<Vec<String>>,
 ) -> claude::LlmCallResult {
     let images = images.unwrap_or_default();
-    let args = claude::LlmCallArgs { call_id, agent, route, system_prompt, input, json_schema, images };
+    let args = claude::LlmCallArgs { call_id, agent, route, system_prompt, input, json_schema, images, web_domains };
     tauri::async_runtime::spawn_blocking(move || claude::call(args))
         .await
         .unwrap_or_else(|e| claude::LlmCallResult::Err { error: format!("cli_error: {e}"), resume_at: None })

@@ -85,3 +85,12 @@ test("statut : signale une clé API qui passerait avant l’abonnement", async (
   expect(s.detail).toMatch(/connexion : claude\.ai/);
   expect(s.detail).toMatch(/clé API.*facturé/);
 });
+
+test("web : les hôtes autorisés partent avec l’appel, et seulement s’ils sont demandés", async () => {
+  const { p, invoke } = setup([{ raw: '{"summary":"ok"}', usage }, { raw: '{"summary":"ok"}', usage }]);
+  await p.call({ ...req, web: { domains: ["docs.mistral.ai"] } });
+  await p.call(req);
+  const args = (invoke.mock.calls as unknown as [string, { webDomains?: string[] }][]).map((c) => c[1]);
+  expect(args[0]!.webDomains).toEqual(["docs.mistral.ai"]);
+  expect("webDomains" in args[1]!).toBe(false);
+});
