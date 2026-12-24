@@ -7,6 +7,7 @@ import { LessonView } from "./lesson/LessonView";
 import { ClaudeCodeProvider } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
+import { PracticeView } from "./practice/PracticeView";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { AppShell } from "./shell/AppShell";
 import { openAppDb } from "./db/app-db";
@@ -65,10 +66,14 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);
             go("lesson");
+          }} onOpenProject={(skillId) => {
+            setLessonSkill(skillId);
+            go("workshop");
           }} />;
         }
-        if (id !== "inbox" && id !== "lesson") return undefined;
+        if (id !== "inbox" && id !== "lesson" && id !== "workshop") return undefined;
         if (classer && id === "lesson") return <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill} />;
+        if (classer && id === "workshop") return <PracticeView practices={classer.practices} skillId={lessonSkill} onSelect={setLessonSkill} />;
         if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} retry={classer.retry} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
