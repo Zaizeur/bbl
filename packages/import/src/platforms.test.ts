@@ -166,4 +166,25 @@ describe("personnes du catalogue", () => {
     if (r.status !== "imported") throw new Error(JSON.stringify(r));
     expect(source(r.item.sourceId).trust_level).toBe("C");
   });
+
+  test("un fil complet collé sur un post crédible perd ce niveau", async () => {
+    const { url, run, source } = setup({ [OEMBED]: by("karpathy") });
+    await url(TWEET);
+    const r = await run({ kind: "text", url: TWEET, text: `${post}\n\nEt une suite collée par l'utilisateur.` });
+    if (r.status !== "replaced") throw new Error(JSON.stringify(r));
+    expect(source(r.item.sourceId).trust_level).toBe("C");
+  });
+
+  test("le README d'un fork n'est pas le texte de la personne qui l'a forké", async () => {
+    for (const [fork, trust] of [[true, "C"], [false, "B"]] as const) {
+      const api = "https://api.github.com/repos/simonw/outil";
+      const { url, source } = setup({
+        [api]: { full_name: "simonw/outil", html_url: "https://github.com/simonw/outil", description: "Un outil pour piloter des agents.", fork },
+        [`${api}/readme`]: 404,
+      });
+      const r = await url("https://github.com/simonw/outil");
+      if (r.status !== "imported") throw new Error(JSON.stringify(r));
+      expect(source(r.item.sourceId).trust_level).toBe(trust);
+    }
+  });
 });

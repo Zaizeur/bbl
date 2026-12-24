@@ -9,7 +9,7 @@ export interface PlatformDeps {
 
 export type PlatformResult =
   /** `account` : compte X de l'auteur, tel que X le donne (jamais lu dans le lien saisi). */
-  | { extracted: Extracted; url: string; account?: string }
+  | { extracted: Extracted; url: string; account?: string; fork?: boolean }
   | { unsupported: string }
   | { error: string };
 
@@ -149,7 +149,7 @@ export async function importGithub(url: string, deps: PlatformDeps): Promise<Pla
     }
     const title = str(info.data.full_name) ?? `${owner}/${name}`;
     const author = str((info.data.owner as { login?: unknown } | undefined)?.login);
-    return { url: htmlUrl, extracted: { title, author, publishedAt, text } };
+    return { url: htmlUrl, fork: info.data.fork === true, extracted: { title, author, publishedAt, text } };
   } catch (e) {
     return unreachable(e);
   }

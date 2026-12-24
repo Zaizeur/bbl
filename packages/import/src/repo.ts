@@ -1,9 +1,9 @@
 import type { KnowledgeItem, Source } from "@bbl/contracts";
 
-/** Ce dont l'import a besoin côté base (WS3 en est propriétaire). */
 /** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
 export const PERSON_SOURCE = "bbl:person/";
 
+/** Ce dont l'import a besoin côté base (WS3 en est propriétaire). */
 export interface ImportRepo {
   findItemByUrl(canonicalUrl: string): Promise<KnowledgeItem | null>;
   /** Empreintes des contenus déjà importés (hors doublons). */
@@ -63,7 +63,8 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
       await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
         [previous.text, previous.id]);
-      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ? WHERE id = ?", [next.text, next.simhash, next.status, next.id]);
+      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ?, source_id = ? WHERE id = ?",
+        [next.text, next.simhash, next.status, next.sourceId, next.id]);
       await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [next.id]);
     },
     async insertItem(i) {

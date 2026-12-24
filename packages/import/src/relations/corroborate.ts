@@ -18,11 +18,14 @@ interface Node {
   published: string | null;
 }
 
+/** X ne donne que des liens raccourcis : un post qui en contient un cite peut-être l'autre post. */
+const hidesLink = (a: Node, b: Node) => a.domain === "x.com" && b.domain === "x.com" && a.text.includes("https://t.co/");
+
 /**
  * Deux sources B indépendantes : domaines différents, aucune ne citant l'autre. Entre deux personnes du catalogue,
  * c'est la personne qui compte (deux comptes X se valent, le blog et le post d'une même personne non).
  */
-const independent = (a: Node, b: Node) => Boolean(a.domain && b.domain && (a.person && b.person ? a.person !== b.person : a.domain !== b.domain)
+const independent = (a: Node, b: Node) => !(hidesLink(a, b) || hidesLink(b, a)) && Boolean(a.domain && b.domain && (a.person && b.person ? a.person !== b.person : a.domain !== b.domain)
   && !(b.url && a.text.includes(b.url)) && !(a.url && b.text.includes(a.url)));
 
 /** Un côté tranche avec une source A, ou deux sources B indépendantes. */

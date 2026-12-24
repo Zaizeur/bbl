@@ -21,7 +21,8 @@ test.each([
 ])("reconnu : %s", (url, id) => expect(personFor(url)?.id).toBe(id));
 
 test("un hôte ressemblant, un sous-domaine ou un autre compte ne désignent personne", () => {
-  for (const url of ["https://simonwillison.net.example.org/x", "https://blog.hamel.dev/x", "https://github.com/quelquun/llm", "https://x.com/simonw/status/1"]) {
+  for (const url of ["https://simonwillison.net.example.org/x", "https://blog.hamel.dev/x", "https://github.com/quelquun/llm", "https://x.com/simonw/status/1",
+    "https://github.com/simonw/llm/issues/1", "https://oneusefulthing.org/p/un-billet/comments"]) {
     expect([url, personFor(url)]).toEqual([url, null]);
   }
   expect(personForHandle("Karpathy")?.id).toBe("andrej-karpathy");

@@ -1,3 +1,5 @@
+import { isPublisherPage } from "./catalog";
+
 /**
  * Personnes du catalogue (niveau B). Chaque fiche vient d'une page publique (`proof`), lue le 24 décembre 2026.
  * Une personne n'est reconnue que par une adresse récupérée par l'app (son site, son dépôt, son post X),
@@ -51,6 +53,9 @@ export const PEOPLE: readonly Person[] = [
   { id: "tim-dettmers", name: "Tim Dettmers", role: "Professeur assistant à Carnegie Mellon, chercheur à Ai2", why: "Créateur de la bibliothèque bitsandbytes.", proof: "https://timdettmers.com/about/", sites: ["timdettmers.com"], x: "Tim_Dettmers" },
 ];
 
+/** Les commentaires d'un site sont écrits par ses lecteurs. */
+const COMMENTS = /\/comments?(\/|$)/;
+
 const bare = (host: string) => host.replace(/^www\./, "");
 
 /** Personne dont cette page (article ou dépôt GitHub) vient ; les posts X passent par `personForHandle`. */
@@ -58,9 +63,12 @@ export function personFor(url: string): Person | null {
   const u = new URL(url);
   const host = bare(u.hostname);
   if (host === "github.com") {
-    const owner = u.pathname.split("/").filter(Boolean)[0]?.toLowerCase();
-    return PEOPLE.find((p) => p.github?.toLowerCase() === owner) ?? null;
+    const [owner, , ...rest] = u.pathname.split("/").filter(Boolean);
+    // Comme pour un éditeur : ni issues, ni pull requests, ni discussions.
+    if (!owner || !isPublisherPage(rest, true)) return null;
+    return PEOPLE.find((p) => p.github?.toLowerCase() === owner.toLowerCase()) ?? null;
   }
+  if (COMMENTS.test(u.pathname)) return null;
   return PEOPLE.find((p) => p.sites?.includes(host)) ?? null;
 }
 

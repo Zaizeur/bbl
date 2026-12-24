@@ -69,7 +69,9 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     if (!found.extracted) return { status: "error", message: "Aucun texte d'article trouvé sur cette page. Colle le texte à la place." };
     extracted = found.extracted;
     const account = "account" in found && typeof found.account === "string" ? found.account : null;
-    person = format !== "x" ? personFor(url) : account ? personForHandle(account) : null;
+    // Le README d'un fork est écrit par les auteurs du dépôt d'origine.
+    const fork = "fork" in found && found.fork === true;
+    person = format === "x" ? (account ? personForHandle(account) : null) : fork ? null : personFor(url);
   } else if (input.kind === "pdf") {
     try {
       extracted = await deps.extractPdf(input.data, input.fileName);
@@ -117,7 +119,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
 }
 
 /**
- * Le fil complet d'un post déjà importé : même entrée, même adresse, même source (jamais officielle pour autant).
+ * Le fil complet d'un post déjà importé : même entrée, même adresse, source anonyme (un texte collé n'est ni officiel ni crédible).
  * Le post doit y figurer, pour que ses affirmations gardent leur citation et qu'un autre fil ne l'écrase pas.
  */
 async function replaceWithThread(existing: KnowledgeItem, text: string, deps: ImportDeps): Promise<ImportResult> {
@@ -127,7 +129,9 @@ async function replaceWithThread(existing: KnowledgeItem, text: string, deps: Im
     return { status: "error", message: "Le texte collé ne contient pas le post déjà importé : colle le fil complet, ce post compris." };
   }
   if (after.length <= before.length) return { status: "already_imported", item: existing };
-  const item: KnowledgeItem = { ...existing, text, simhash: simhash(text), status: "pending" };
+  // Le texte devient celui que l'utilisateur colle : il perd le niveau « crédible » du post récupéré.
+  const source = await manualSource(domainOf(existing.canonicalUrl!), existing.canonicalUrl, null, deps);
+  const item: KnowledgeItem = { ...existing, sourceId: source.id, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
 }
