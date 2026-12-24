@@ -147,6 +147,8 @@ test("une image sans texte reste listée en échec, et se relance", async () => 
   await api.retry(row!.id);
   await kick();
   expect(sqlite.prepare("SELECT kind, status, attempts FROM task_queue").all()).toEqual([{ kind: "transcribe", status: "failed", attempts: 3 }]);
+  await api.remove(row!.id);
+  expect(await api.list()).toEqual([]);
 });
 
 test("un fichier qui n'est pas une image est refusé sans rien mettre en file", async () => {

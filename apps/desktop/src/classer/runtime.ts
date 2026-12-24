@@ -11,6 +11,7 @@ import { loadSettings } from "../settings/agent-settings";
 import { createVideos, type Videos } from "../video/videos";
 import { readImage } from "../images/tiles";
 import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { deleteImport } from "./delete";
 import { submitMessage, type Submission } from "./InboxView";
 
 /** Ce que l'écran voit de la chaîne Classer. */
@@ -23,6 +24,8 @@ export interface Classer {
   submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry(id: string): Promise<void>;
+  /** Supprime un contenu importé ou un lien abandonné. */
+  remove(id: string): Promise<void>;
   /** Nombre de contenus analysés qui ne sont dans aucune compétence, et leur rattrapage. */
   unattached(): Promise<number>;
   attach(): Promise<void>;
@@ -160,6 +163,11 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       failure = null;
       changed();
       void kick();
+    },
+    remove: async (id) => {
+      await deleteImport(platform.db, id, deps);
+      failure = null;
+      changed();
     },
     conflicts: () => listConflicts(platform.db),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),

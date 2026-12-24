@@ -26,3 +26,14 @@ test("Ctrl+V d'une capture l'envoie ; un texte collé est laissé au champ", asy
   await vi.waitFor(() => expect(submitImage).toHaveBeenCalledWith("capture.png", file));
   expect((await screen.findByRole("status")).textContent).toBe("Image ajoutée");
 });
+
+test("supprimer demande une confirmation, et affiche le refus", async () => {
+  const remove = vi.fn(async () => { throw new Error("Claude analyse ce contenu."); });
+  const row = { id: "i1", title: "Un article", status: "classified", summary: null, score: null, why: null, importedAt: "2026-12-24T07:00:00Z" };
+  render(<InboxView load={async () => [row]} submit={vi.fn()} remove={remove} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Supprimer : Un article" }));
+  expect(remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
+  await screen.findByText("Claude analyse ce contenu.");
+  expect(remove).toHaveBeenCalledWith("i1");
+});

@@ -29,6 +29,8 @@ export interface InboxViewProps {
   notice?(): string | null;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry?(id: string): Promise<void>;
+  /** Supprime un contenu ou un lien abandonné, après confirmation. */
+  remove?(id: string): Promise<void>;
   /** Contenus analysés hors de l'arbre : leur nombre, puis leur rattrapage. */
   unattached?(): Promise<number>;
   attach?(): Promise<void>;
@@ -40,7 +42,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, retry, unattached, attach }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, retry, remove, unattached, attach }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -94,6 +96,15 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
 
   const [threadFor, setThreadFor] = useState<string | null>(null);
   const [thread, setThread] = useState("");
+
+  const [removing, setRemoving] = useState<string | null>(null);
+  const erase = async (id: string) => {
+    setBusy(true);
+    setMessage(await remove!(id).then(() => "Supprimé.", (err: unknown) => (err instanceof Error ? err.message : String(err))));
+    setRemoving(null);
+    setBusy(false);
+    await refresh();
+  };
 
   const relaunch = async (id: string) => {
     setMessage(await retry!(id).then(() => "Relancé.", (err: unknown) => String(err)));
@@ -195,6 +206,28 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
                     className="self-start rounded-lg px-3 py-1 text-sm glass-2">
                     Relancer
                   </button>
+                )}
+                {remove && removing !== r.id && (
+                  <button type="button" onClick={() => setRemoving(r.id)} aria-label={`Supprimer : ${r.title}`}
+                    className="self-start rounded-lg px-3 py-1 text-sm glass-2">
+                    Supprimer
+                  </button>
+                )}
+                {remove && removing === r.id && (
+                  <div role="alertdialog" aria-label="Confirmation" className="flex flex-col gap-2 text-sm">
+                    <p>
+                      {r.status === "unreachable"
+                        ? "Ce lien sera retiré de la liste."
+                        : r.status === "reading" || r.status === "unreadable"
+                        ? "Cette image sera retirée de la liste."
+                        : "Ce contenu et les affirmations qui en viennent seront supprimés, ainsi que les compétences qu’il laisse vides et sans progression."}
+                      {" "}Cette action ne s’annule pas.
+                    </p>
+                    <div className="flex gap-2">
+                      <button type="button" disabled={busy} onClick={() => void erase(r.id)} className="rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">Confirmer</button>
+                      <button type="button" disabled={busy} onClick={() => setRemoving(null)} className="rounded-lg px-3 py-1 text-sm">Annuler</button>
+                    </div>
+                  </div>
                 )}
               </li>
             ))}
