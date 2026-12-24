@@ -29,7 +29,38 @@ jobs:
         with: { workspaces: apps/desktop/src-tauri }
       - run: pnpm install --frozen-lockfile
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - run: pnpm --filter @bbl/desktop tauri build
+      # Mise à jour : active seulement sur main, une fois les variables du dépôt créées (docs/pr-maj.md).
+      - name: Préparer la version publiée
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BBL_UPDATE_PUBKEY != '' && vars.BBL_RELEASES_REPO != ''
+        shell: bash
+        env:
+          BBL_VERSION: 0.1.${{ github.run_number }}
+          BBL_UPDATE_PUBKEY: ${{ vars.BBL_UPDATE_PUBKEY }}
+          BBL_RELEASES_REPO: ${{ vars.BBL_RELEASES_REPO }}
+        run: |
+          node apps/desktop/scripts/release.mjs overlay apps/desktop/src-tauri/maj.conf.json
+          echo "BBL_VERSION=$BBL_VERSION" >> "$GITHUB_ENV"
+      - name: Construire l'installeur
+        shell: bash
+        run: pnpm --filter @bbl/desktop tauri build ${BBL_VERSION:+--config src-tauri/maj.conf.json}
+      # La clé privée n'est donnée qu'à cette étape : elle n'est pas dans l'environnement du build.
+      - name: Signer l'installeur
+        if: env.BBL_VERSION != ''
+        shell: bash
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm tauri signer sign "src-tauri/target/release/bundle/nsis/BBL_${BBL_VERSION}_x64-setup.exe"
+      - if: env.BBL_VERSION != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: bbl-mise-a-jour
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/BBL_${{ env.BBL_VERSION }}_x64-setup.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/BBL_${{ env.BBL_VERSION }}_x64-setup.exe.sig
+          if-no-files-found: error
+          retention-days: 7
       # Installeur d'essai privé (non signé) : artefact du run, jamais une release publique.
       - uses: actions/upload-artifact@v4
         with:
@@ -37,3 +68,38 @@ jobs:
           path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           retention-days: 30
+
+  publier-mise-a-jour:
+    needs: [web, tauri-windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BBL_UPDATE_PUBKEY != '' && vars.BBL_RELEASES_REPO != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publier-mise-a-jour
+      cancel-in-progress: false
+    env:
+      BBL_VERSION: 0.1.${{ github.run_number }}
+      BBL_RELEASES_REPO: ${{ vars.BBL_RELEASES_REPO }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bbl-mise-a-jour, path: maj }
+      - name: Publier l'installeur et le manifeste
+        env:
+          GH_TOKEN: ${{ secrets.BBL_RELEASES_TOKEN || github.token }}
+        run: |
+          exe="maj/BBL_${BBL_VERSION}_x64-setup.exe"
+          # Un run ancien qui finit tard ne doit pas redevenir « la dernière version ».
+          # Seul un 404 veut dire « aucune release » ; toute autre erreur arrête la publication.
+          if last=$(gh api "repos/$BBL_RELEASES_REPO/releases/latest" --jq .tag_name 2>api.err); then
+            if [ "$(printf '%s\n' "v$BBL_VERSION" "$last" | sort -V | tail -n1)" = "$last" ]; then
+              echo "Version $last déjà publiée : rien à faire."
+              exit 0
+            fi
+          elif ! grep -q "HTTP 404" api.err; then
+            cat api.err
+            exit 1
+          fi
+          node apps/desktop/scripts/release.mjs manifest "$exe.sig" maj/latest.json
+          gh release create "v$BBL_VERSION" "$exe" maj/latest.json --repo "$BBL_RELEASES_REPO" --title "BBL $BBL_VERSION" --notes "Version $BBL_VERSION" --latest

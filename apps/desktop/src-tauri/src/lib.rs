@@ -49,6 +49,16 @@ async fn http_fetch(url: String) -> Result<fetch::FetchResult, String> {
     fetch::fetch(&fetch::client(), &url, fetch::MAX_BODY).await
 }
 
+/// Vrai quand le build embarque la clé publique et l'adresse des mises à jour (ajoutées par la CI de publication).
+#[tauri::command]
+fn updates_configured(app: tauri::AppHandle) -> bool {
+    has_updater(app.config())
+}
+
+fn has_updater(config: &tauri::Config) -> bool {
+    config.plugins.0.contains_key("updater")
+}
+
 /// Base locale de l'app ; les migrations versionnées viennent de packages/contracts.
 pub const DB_URL: &str = "sqlite:bbl.db";
 
@@ -71,10 +81,16 @@ fn migrations() -> Vec<Migration> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch])
-        .run(tauri::generate_context!())
+    let context = tauri::generate_context!();
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build());
+    // Sans sa configuration, le plugin ferait échouer le lancement : il n'est chargé que s'il est configuré.
+    if has_updater(context.config()) {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured])
+        .run(context)
         .expect("échec du lancement de BBL");
 }
 

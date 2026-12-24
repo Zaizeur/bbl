@@ -17,6 +17,7 @@
     "@sigma/node-border": "^3.0.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-sql": "^2.7.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
     "graphology-types": "^0.24.8",

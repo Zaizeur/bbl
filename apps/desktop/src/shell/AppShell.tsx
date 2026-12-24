@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { SCREENS, type ScreenId } from "./screens";
 
 /** Coque de l'app : barre latérale en verre, navigation au clavier, écran actif. */
-export function AppShell({ render }: { render?: (id: ScreenId, go: (id: ScreenId) => void) => ReactNode }) {
+export function AppShell({ render, banner }: { render?: (id: ScreenId, go: (id: ScreenId) => void) => ReactNode; banner?: ReactNode }) {
   const [active, setActive] = useState<ScreenId>("home");
 
   useEffect(() => {
@@ -36,6 +36,7 @@ export function AppShell({ render }: { render?: (id: ScreenId, go: (id: ScreenId
         ))}
       </nav>
       <main className="flex min-w-0 flex-1 flex-col gap-4">
+        {banner}
         <header className="px-2 pt-2">
           <h1 className="text-2xl font-semibold">{screen.label}</h1>
           <p className="mt-1 text-sm text-[var(--color-text-2)]">{screen.hint}</p>
