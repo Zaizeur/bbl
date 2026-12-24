@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { SqlDb } from "../repo";
 import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
 import { initialStatus } from "../relations/trust";
+import { linkSkill } from "./links";
 import { bareQuote, checkQuotes, normalizeForQuote } from "./quotes";
 import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./schema";
 
@@ -115,6 +116,8 @@ export async function saveExtraction(
   // Les anciennes affirmations sans compétence ont pu être retirées de l'arbre par l'utilisateur : on n'y touche pas.
   const missing = (await unattachedClaims(db, item.id)).filter((id) => !previous.settledIds?.includes(id));
   const added = missing.length > 0 && (await attachSkill(db, target, missing, deps.newId));
+  // Les liens proposés valent pour la compétence proposée : pas pour celle que le contenu avait déjà, si elle diffère.
+  if (output.claims.length > 0 && target.skill.slug === output.skill.slug) await linkSkill(db, output.skill.slug, output.links);
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, output.relevance.why, item.id]);
   if (added) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });

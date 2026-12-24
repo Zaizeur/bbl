@@ -1,5 +1,6 @@
 import type { BblEvents, KnowledgeItem, LlmRoute, Provider, Source } from "@bbl/contracts";
 import { attachSkill, runExtractor, saveExtraction, unattachedClaims } from "./extractor";
+import { linkSkill } from "./extractor/links";
 import { relateItemClaims } from "./relations";
 import { effectiveTrust } from "./relations/trust";
 import type { SqlDb } from "./repo";
@@ -86,6 +87,7 @@ export async function attachItemSkill(itemId: string, deps: ClassifyDeps): Promi
   if (await attachSkill(db, res.output, claims, deps.newId)) {
     deps.emit("skill.proposed", { itemId, slug, title });
   }
+  await linkSkill(db, slug, res.output.links);
   return { status: "done" };
 }
 

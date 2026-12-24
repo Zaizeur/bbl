@@ -24,6 +24,7 @@ const OUTPUT = {
   claims: [{ text: "Le cache de prompt réduit le coût quand le début du prompt est identique.", quote: SENTENCES[0]!.slice(0, 80), sort: "fact", product: "Claude" }],
   typology: "cost_perf",
   skill: { existing: false, slug: "cache-de-prompt", title: "Cache de prompt", level: "intermediate" },
+  links: [],
   relevance: { profile: 4, actionability: 5, why: "Tu veux réduire ta consommation." },
 };
 
