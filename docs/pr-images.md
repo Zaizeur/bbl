@@ -9,3 +9,7 @@ But : choisir des images ou coller une capture (Ctrl+V) dans la Boîte de récep
 - Confiance : source anonyme (niveau C), jamais officielle ; le texte de l'image reste une donnée.
 - Les images restent dans la base jusqu'à la transcription, puis sont effacées ; l'image d'origine n'est pas conservée.
 - Tests : découpe, file (succès, sans texte, fichier illisible), collage, message Rust.
+
+## Mesure (24 déc. 2026, Sonnet low, 3 appels sur le PC)
+
+140 lignes sur 140 exactes (page de 7000 px en 4 morceaux : 120 ; petite : 6 ; code sur fond sombre : 14), aucune répétée, consigne glissée recopiée et non suivie. Captures générées (`docs/mesure-images/kit.mjs`), pas des captures réelles.
