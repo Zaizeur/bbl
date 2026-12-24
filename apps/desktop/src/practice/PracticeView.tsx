@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { describeCheck, type CheckResult } from "./checks";
+import { verdict } from "./compare";
 import type { Comparison, Practices, PracticeState, Run } from "./practices";
 import { workPaths, type Project } from "./project";
 import { runMeasure } from "./testbed";
@@ -81,17 +82,22 @@ function ReviewText({ project, run, done }: { project: Project; run: Run; done: 
   );
 }
 
-function Comparisons({ rows, projectId }: { rows: Comparison[]; projectId: string | null }) {
+function Comparisons({ rows, projectId, skillId, toTry, onSelect }: {
+  rows: Comparison[]; projectId: string | null; skillId: string; toTry: PracticeState["toTry"]; onSelect(skillId: string): void;
+}) {
   const cost = (before: number | null, after: number | null) => (before === null || after === null ? "non noté" : `${before} → ${after}`);
+  const mine = rows.find((r) => r.projectId === projectId) ?? rows.find((r) => r.skillId === skillId);
+  // Une seule mesure par voisine, la plus récente.
+  const others = mine ? rows.filter((r, i) => r.near && r.skillId !== skillId && rows.findIndex((x) => x.skillId === r.skillId) === i) : [];
   return (
     <GlassPanel aria-label="Comparer" className="flex flex-col gap-3 overflow-x-auto">
       <h2 className="text-lg font-semibold">Comparer sur les mêmes tickets</h2>
       <table className="text-left text-sm">
         <thead><tr>{["Compétence", "Projet", "Score avant → après", "Tokens", "Secondes"].map((h) => <th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead>
         <tbody>
-          {rows.map(({ projectId: id, skill, title, near, metrics: { before, after } }) => (
+          {rows.map(({ projectId: id, skillId: other, skill, title, near, metrics: { before, after } }) => (
             <tr key={id} className="border-t border-white/10">
-              <td className="p-2">{skill}{id === projectId ? " (ce projet)" : near ? " (voisine)" : ""}</td>
+              <td className="p-2">{skill}{id === projectId ? " (ce projet)" : other === skillId ? " (autre projet)" : near ? " (voisine)" : ""}</td>
               <td className="p-2">{title}</td>
               <td className="p-2">{percent(before.score)} → {percent(after.score)}</td>
               <td className="p-2">{cost(before.tokens, after.tokens)}</td>
@@ -100,7 +106,29 @@ function Comparisons({ rows, projectId }: { rows: Comparison[]; projectId: strin
           ))}
         </tbody>
       </table>
-      <p className={muted}>12 tickets, un seul essai : un écart de quelques points peut venir du hasard.</p>
+      <p className={muted}>12 tickets, un seul essai : un écart de quelques points peut venir du hasard. La comparaison ne vaut qu’avec le même assistant et le même modèle.</p>
+      {others.map((o) => (
+        <section key={o.skillId} className="flex flex-col gap-2 border-t border-white/10 pt-3 text-sm">
+          <h3 className="font-semibold">{mine!.skill} ou {o.skill} ?</h3>
+          <ul className="list-disc pl-5">{verdict(mine!, o).map((line) => <li key={line}>{line}</li>)}</ul>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {[mine!, o].map((r) => r.usage && (
+              <div key={r.skillId} className="flex flex-col gap-1 rounded-lg bg-black/20 p-3">
+                <p className="font-semibold">{r.skill}, d’après ton cours</p>
+                {r.usage.why.length > 0 && <><p className="font-semibold">Pourquoi s’en servir</p>{r.usage.why.map((t) => <p key={t}>{t}</p>)}</>}
+                {r.usage.pitfalls.length > 0 && <><p className="font-semibold">Pièges</p>{r.usage.pitfalls.map((t) => <p key={t}>{t}</p>)}</>}
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {toTry.length > 0 && (
+        <div className="flex flex-col gap-2 border-t border-white/10 pt-3 text-sm">
+          <p>Essaie une voisine sur les mêmes tickets pour les comparer.</p>
+          {toTry.map((n) => <button key={n.skillId} type="button" className={buttonClass} onClick={() => onSelect(n.skillId)}>Essayer « {n.title} »</button>)}
+          <p className={muted}>Le bouton ouvre son atelier : rien n’est envoyé à Claude tant que tu ne demandes pas de projet. Un projet déjà créé est repris ; un nouveau n’utilise les tickets que si la compétence peut changer leur tri.</p>
+        </div>
+      )}
     </GlassPanel>
   );
 }
@@ -219,7 +247,7 @@ export function PracticeView({ practices, skillId, onSelect }: PracticeViewProps
         </GlassPanel>
       )}
       {project && state?.run && <ReviewText project={project} run={state.run} done={state.done} />}
-      {state && state.comparisons.length > 0 && <Comparisons rows={state.comparisons} projectId={state.projectId} />}
+      {state && state.comparisons.length > 0 && <Comparisons rows={state.comparisons} projectId={state.projectId} skillId={skillId!} toTry={state.toTry} onSelect={onSelect} />}
     </div>
   );
 }

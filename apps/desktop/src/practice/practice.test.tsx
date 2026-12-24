@@ -10,6 +10,7 @@ import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { mergeSkill, retireSkill } from "../tree/skill-edit";
 import { mentionsPhrase, parseCsv, runCheck, toNumber, type Files } from "./checks";
+import { courseUsage, verdict } from "./compare";
 import { markQuizPassed } from "../mastery/repo";
 import { PracticeView } from "./PracticeView";
 import type { Workspace } from "./practices";
@@ -352,4 +353,57 @@ test("l'écran guide de la création à la relecture", async () => {
   expect(screen.getByText("Voir un exemple de solution")).toBeTruthy();
   expect(screen.getByText(/Il reste à réussir le quiz/)).toBeTruthy();
   expect(screen.getByText("96 % → 100 %")).toBeTruthy();
+});
+
+const measured = (skill: string, score: number, tokens: number | null = null, before = 0.5) => ({
+  skill, metrics: { before: { score: before, tokens: null, seconds: null }, after: { score, tokens, seconds: null } },
+});
+
+test("le verdict ne tranche pas sur un écart qui peut venir du hasard", () => {
+  expect(verdict(measured("A", 1, 100), measured("B", 22 / 24, 110))).toEqual(["Justesse : pas de différence nette (100 % contre 92 %)."]);
+  expect(verdict(measured("A", 0.75, 100), measured("B", 1, 300))).toEqual([
+    "Justesse : préfère « B » (100 % contre 75 %).", "Coût : préfère « A » (100 tokens contre 300).",
+  ]);
+  expect(verdict(measured("A", 0.5, 100), measured("B", 1))).toContain("« A » n’a pas amélioré le tri sur ces tickets.");
+});
+
+test("du cours, seuls les passages sourcés, sans doute et encore sûrs sont repris", async () => {
+  const p = (text: string, over: object = {}) => ({ text, claimIds: ["c1"], quote: null, ...over });
+  const course = JSON.stringify({
+    objectives: [], concept: [], beforeAfter: [], essentials: [],
+    why: [p("Sûr."), p("Sans source.", { claimIds: [] }), p("Douteux.", { doubt: true }), p("Contesté.", { claimIds: ["faux"] })],
+    pitfalls: [p("Piège.")],
+  });
+  expect(courseUsage(course, await dossier())).toEqual({ why: ["Sûr."], pitfalls: ["Piège."] });
+  expect(courseUsage("{", await dossier())).toBeNull();
+});
+
+test("après la mesure, la voisine est proposée sur les mêmes tickets, puis comparée", async () => {
+  const { sqlite, practices, kick, ready } = setup([OK(DRAFT), OK(review()), OK(DRAFT), OK(review())]);
+  const review_ = async (skillId: string) => {
+    await practices.requestReview(skillId);
+    await kick();
+  };
+  await ready();
+  // Rien n'est proposé avant la mesure.
+  expect((await practices.load("effort"))!.toTry).toEqual([]);
+  await review_("effort");
+  expect((await practices.load("effort"))!.toTry).toEqual([{ skillId: "cache", title: "Cache" }]);
+  // Un prérequis n'est pas une alternative.
+  sqlite.exec("UPDATE skill_edge SET type = 'prerequisite'");
+  expect((await practices.load("effort"))!.toTry).toEqual([]);
+  sqlite.exec("UPDATE skill_edge SET type = 'neighbor'");
+
+  const chosen: string[] = [];
+  render(<PracticeView practices={practices} skillId="effort" onSelect={(id) => chosen.push(id)} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Essayer « Cache »" }));
+  expect(chosen).toEqual(["cache"]);
+  cleanup();
+
+  await ready("cache");
+  await review_("cache");
+  expect((await practices.load("effort"))!.toTry).toEqual([]);
+  render(<PracticeView practices={practices} skillId="effort" onSelect={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "Régler l'effort ou Cache ?" })).toBeTruthy();
+  expect(screen.getByText("Justesse : pas de différence nette (100 % contre 100 %).")).toBeTruthy();
 });
