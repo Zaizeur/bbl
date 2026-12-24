@@ -59,7 +59,7 @@ const Side = ({ claim }: { claim: ConflictSide }) => (
   </div>
 );
 
-function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }) {
+function CourseText({ course, dossier: d, known }: { course: Course; dossier: Dossier; known: string[] }) {
   const refs = references(course, d);
   const toTest = new Set(usableClaims(d).filter((c) => c.status === "to_test").map((c) => c.id));
   const obsolete = d.claims.filter((c) => c.status === "obsolete");
@@ -104,19 +104,31 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
       </Section>
       {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{passages(course.why)}</Section>}
       <Section title="Le concept">
-        {course.concept.map((c) => (
-          <div key={c.heading} className="mb-4 flex flex-col gap-4">
-            <h3 className="font-semibold">{c.heading}</h3>
-            {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
-              <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
-                <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
-                <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
-              </aside>
-            )}
-            {c.figure && !isUnsafe(c.figure, d) && <FigureView figure={c.figure} sources={links(c.figure)} />}
-            {passages(c.passages)}
-          </div>
-        ))}
+        {course.concept.map((c) => {
+          const body = (
+            <>
+              {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
+                <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
+                  <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
+                  <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
+                </aside>
+              )}
+              {c.figure && !isUnsafe(c.figure, d) && <FigureView figure={c.figure} sources={links(c.figure)} />}
+              {passages(c.passages)}
+            </>
+          );
+          return known.includes(c.heading) ? (
+            <details key={c.heading}>
+              <summary className="cursor-pointer text-sm"><span className="font-semibold">Déjà su</span> d’après ton diagnostic : {c.heading}</summary>
+              <div className="mt-4 flex flex-col gap-4">{body}</div>
+            </details>
+          ) : (
+            <div key={c.heading} className="mb-4 flex flex-col gap-4">
+              <h3 className="font-semibold">{c.heading}</h3>
+              {body}
+            </div>
+          );
+        })}
       </Section>
       {course.beforeAfter.length > 0 && <Section title="Avant / après">{passages(course.beforeAfter)}</Section>}
       {course.pitfalls.length > 0 && <Section title="Pièges">{passages(course.pitfalls)}</Section>}
@@ -154,12 +166,14 @@ export interface LessonViewProps {
   lessons: Lessons;
   skillId: string | null;
   onSelect(skillId: string): void;
+  /** Diagnostic de départ, avant le cours. */
+  diagnostic?: ReactNode;
   /** Vidéo de la compétence, entre le choix et le cours. */
   video?: ReactNode;
 }
 
 /** Écran Leçon : choix de la compétence, puis son cours écrit. */
-export function LessonView({ lessons, skillId, onSelect, video }: LessonViewProps) {
+export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: LessonViewProps) {
   const [skills, setSkills] = useState<SkillChoice[] | null>(null);
   const [state, setState] = useState<LessonState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -228,12 +242,13 @@ export function LessonView({ lessons, skillId, onSelect, video }: LessonViewProp
           </>
         )}
       </GlassPanel>
+      {state?.course && diagnostic}
       {state?.course && video}
       {state?.course && (
         <GlassPanel aria-label="Cours">
           {isLost(state.course, state.dossier)
             ? <p className="text-sm">Plus aucune source ne prouve ce cours : elles ont été supprimées, écartées ou contestées. Il est masqué.</p>
-            : <CourseText course={state.course} dossier={state.dossier} />}
+            : <CourseText course={state.course} dossier={state.dossier} known={state.known} />}
         </GlassPanel>
       )}
     </div>
