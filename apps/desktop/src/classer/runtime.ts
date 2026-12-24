@@ -2,6 +2,7 @@ import { arbitrate, canonicalUrl, isPastable, listConflicts, type Choice, type C
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
+import { createLessons, type Lessons } from "../lesson/lessons";
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
@@ -20,6 +21,8 @@ export interface Classer {
   conflicts(): Promise<Conflict[]>;
   arbitrate(conflict: Conflict, choice: Choice): Promise<() => Promise<void>>;
   subscribe(listener: () => void): () => void;
+  /** Cours écrits, servis par la même file. */
+  lessons: Lessons;
 }
 
 type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings">;
@@ -97,17 +100,24 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     return { message, accepted };
   };
 
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    return () => void listeners.delete(l);
+  };
+  const lessons = createLessons({
+    db: platform.db, provider: platform.provider, settings: platform.settings, queue, newId: deps.newId,
+    kick, subscribe, paused: () => paused,
+  });
+
   const api: Classer = {
+    lessons,
     list: () => listImports(platform.db),
     conflicts: () => listConflicts(platform.db),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),
     submit: (value) => run(toInput(value)),
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     notice: () => paused ?? (failure ? `Analyse en échec : ${failure}` : null),
-    subscribe: (l) => {
-      listeners.add(l);
-      return () => void listeners.delete(l);
-    },
+    subscribe,
   };
   return { api, queue, kick };
 }

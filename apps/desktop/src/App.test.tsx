@@ -40,7 +40,9 @@ test("premier lancement : l’onboarding s’affiche", () => {
 
 test("la boîte de réception affiche les imports de la chaîne", async () => {
   const chosen: string[] = [];
+  const lessons = { skills: async () => [], load: async () => null, request: async () => {}, subscribe: () => () => {} };
   const classer = async () => ({
+    lessons,
     list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, why: "Tu veux réduire tes coûts.", importedAt: "2026-12-23T10:00:00Z" }],
     submit: async () => ({ message: "Texte trop court.", accepted: false }), submitPdf: async () => ({ message: "", accepted: true }), notice: () => null, subscribe: () => () => {},
     conflicts: async () => [{

@@ -1,0 +1,197 @@
+import type { ConflictSide } from "@bbl/import";
+import { useEffect, useState, type ReactNode } from "react";
+import { GlassPanel } from "../ui/GlassPanel";
+import { allPassages, type Course, type Passage } from "./course";
+import { usableClaims, type Dossier } from "./dossier";
+import { isUnsafe, type Lessons, type LessonState, type SkillChoice } from "./lessons";
+
+const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "date inconnue");
+const buttonClass = "self-start rounded-lg px-4 py-2 text-sm glass-2 disabled:opacity-50";
+
+interface Reference {
+  quote: string;
+  source: string;
+}
+
+/** Numérote les preuves dans l'ordre du cours : une affirmation ou un extrait = un numéro. */
+function references(course: Course, d: Dossier) {
+  const items = new Map(d.items.map((i) => [i.id, i]));
+  const claims = new Map(d.claims.map((c) => [c.id, c]));
+  const list: Reference[] = [];
+  const numbers = new Map<string, number>();
+  const add = (key: string, itemId: string, quote: string) => {
+    if (numbers.has(key)) return;
+    const item = items.get(itemId);
+    list.push({ quote, source: item ? [item.title, item.domain, date(item.publishedAt)].filter(Boolean).join(" · ") : "Source retirée" });
+    numbers.set(key, list.length);
+  };
+  const keys = (p: Passage) => [...p.claimIds, ...(p.quote ? [`« ${p.quote.text}`] : [])];
+  for (const p of allPassages(course)) {
+    if (isUnsafe(p, d)) continue;
+    for (const id of p.claimIds) {
+      const c = claims.get(id);
+      if (c) add(id, c.itemId, c.quote);
+    }
+    if (p.quote) add(`« ${p.quote.text}`, p.quote.itemId, p.quote.text);
+  }
+  return { list, of: (p: Passage) => keys(p).flatMap((k) => numbers.get(k) ?? []) };
+}
+
+const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="flex flex-col gap-3">
+    <h2 className="text-lg font-semibold">{title}</h2>
+    {children}
+  </section>
+);
+
+const Side = ({ claim }: { claim: ConflictSide }) => (
+  <div className="flex flex-col gap-1 rounded-lg bg-black/20 p-3">
+    <p className="text-sm font-medium">{claim.text}</p>
+    <blockquote className="text-sm opacity-80">« {claim.quote} »</blockquote>
+    <p className="text-xs opacity-80">{[claim.title, claim.domain, date(claim.publishedAt)].filter(Boolean).join(" · ")}</p>
+  </div>
+);
+
+function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }) {
+  const refs = references(course, d);
+  const toTest = new Set(usableClaims(d).filter((c) => c.status === "to_test").map((c) => c.id));
+  const obsolete = d.claims.filter((c) => c.status === "obsolete");
+
+  const passage = (p: Passage, i: number) => {
+    if (isUnsafe(p, d)) {
+      return <p key={i} className="text-sm italic text-[var(--color-text-2)]">Passage masqué : sa source est maintenant contestée, obsolète ou écartée.</p>;
+    }
+    const numbers = refs.of(p);
+    return (
+      <div key={i} className="flex flex-col gap-2">
+        {p.before && <p className="text-[var(--color-text-2)]"><span className="font-semibold">Avant : </span>{p.before}</p>}
+        <p>
+          {p.before && <span className="font-semibold">Après : </span>}
+          {p.text}
+          {numbers.map((n) => (
+            <a key={n} href={`#preuve-${n}`} aria-label={`Source ${n}`} className="ml-1 align-super text-xs text-[var(--color-diode-blue)]">{n}</a>
+          ))}
+          {p.claimIds.some((id) => toTest.has(id)) && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs">À tester</span>}
+          {numbers.length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
+        </p>
+        {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
+      </div>
+    );
+  };
+
+  return (
+    <article className="flex max-w-3xl flex-col gap-8 leading-relaxed">
+      <Section title="Objectifs">
+        <ul className="list-disc pl-5">{course.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
+      </Section>
+      {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{course.why.map(passage)}</Section>}
+      <Section title="Le concept">
+        {course.concept.map((c) => (
+          <div key={c.heading} className="flex flex-col gap-3">
+            <h3 className="font-semibold">{c.heading}</h3>
+            {c.passages.map(passage)}
+          </div>
+        ))}
+      </Section>
+      {course.beforeAfter.length > 0 && <Section title="Avant / après">{course.beforeAfter.map(passage)}</Section>}
+      {course.pitfalls.length > 0 && <Section title="Pièges">{course.pitfalls.map(passage)}</Section>}
+      {d.conflicts.length > 0 && (
+        <Section title="Débat en cours">
+          <p className="text-sm text-[var(--color-text-2)]">Tes sources se contredisent sur ces points : le cours ne tranche pas.</p>
+          {d.conflicts.map((c) => (
+            <div key={`${c.old.id} ${c.fresh.id}`} className="grid gap-2 md:grid-cols-2"><Side claim={c.old} /><Side claim={c.fresh} /></div>
+          ))}
+        </Section>
+      )}
+      {obsolete.length > 0 && (
+        <Section title="Ce qui est obsolète">
+          <ul className="flex flex-col gap-2">
+            {obsolete.map((c) => <li key={c.id}><s className="opacity-70">{c.text}</s>{c.replacedBy && <> Remplacé par : {c.replacedBy}</>}</li>)}
+          </ul>
+        </Section>
+      )}
+      {course.essentials.length > 0 && <Section title="L’essentiel">{course.essentials.map(passage)}</Section>}
+      <Section title="Sources">
+        <ol className="flex flex-col gap-3 text-sm">
+          {refs.list.map((r, i) => (
+            <li key={i} id={`preuve-${i + 1}`} className="flex gap-2">
+              <span className="text-[var(--color-text-2)]">{i + 1}.</span>
+              <span>« {r.quote} »<br /><span className="text-xs text-[var(--color-text-2)]">{r.source}</span></span>
+            </li>
+          ))}
+        </ol>
+      </Section>
+    </article>
+  );
+}
+
+export interface LessonViewProps {
+  lessons: Lessons;
+  skillId: string | null;
+  onSelect(skillId: string): void;
+}
+
+/** Écran Leçon : choix de la compétence, puis son cours écrit. */
+export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
+  const [skills, setSkills] = useState<SkillChoice[] | null>(null);
+  const [state, setState] = useState<LessonState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      Promise.all([lessons.skills(), skillId ? lessons.load(skillId) : null]).then(([list, next]) => {
+        if (!live) return;
+        setSkills(list);
+        setState(next);
+        setError(null);
+      }, (e: unknown) => live && setError(`Impossible de lire le cours : ${String(e)}`));
+    setState(null);
+    void refresh();
+    const stop = lessons.subscribe(() => void refresh());
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [lessons, skillId]);
+
+  const request = async (id: string) => {
+    setState((s) => s && { ...s, pending: true, notice: null });
+    await lessons.request(id).catch((e: unknown) => setError(String(e)));
+    setState(await lessons.load(id));
+  };
+
+  if (error) return <p role="alert" className="px-2 text-sm">{error}</p>;
+  if (!skills) return <p className="px-2 text-sm">Chargement…</p>;
+  if (skills.length === 0) return <GlassPanel><p className="text-sm">Aucune compétence pour l’instant : importe d’abord un contenu dans la boîte de réception (Alt+5).</p></GlassPanel>;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <GlassPanel className="flex flex-col gap-3 !p-4">
+        <label className="flex flex-col gap-1 text-sm font-medium">
+          Compétence
+          <select value={skillId ?? ""} onChange={(e) => onSelect(e.target.value)} className="rounded-lg bg-[var(--color-bg-1)] p-2 text-sm">
+            <option value="" disabled>Choisir…</option>
+            {skills.map((s) => <option key={s.id} value={s.id}>{s.title}{s.hasCourse ? " (cours prêt)" : ""}</option>)}
+          </select>
+        </label>
+        {skillId && state && (
+          <>
+            {state.pending && <p role="status" className="text-sm">Cours en préparation : tu peux continuer à utiliser l’app.</p>}
+            {state.notice && <p role="alert" className="text-sm">{state.notice}</p>}
+            {state.outdated && <p role="status" className="text-sm">Tes sources ont changé depuis l’écriture de ce cours.</p>}
+            {state.course && <p className="text-xs text-[var(--color-text-2)]">Cours écrit par une IA à partir de tes sources. Les numéros renvoient aux extraits d’origine.</p>}
+            {usableClaims(state.dossier).length === 0
+              ? <p className="text-sm">Aucune affirmation sûre à enseigner ici : arbitre les points contestés ou importe une autre source.</p>
+              : (
+                <button type="button" disabled={state.pending} onClick={() => void request(skillId)} className={buttonClass}>
+                  {!state.course ? "Générer le cours" : state.outdated ? "Mettre à jour le cours" : "Réécrire le cours"}
+                </button>
+              )}
+          </>
+        )}
+      </GlassPanel>
+      {state?.course && <GlassPanel aria-label="Cours"><CourseText course={state.course} dossier={state.dossier} /></GlassPanel>}
+    </div>
+  );
+}
