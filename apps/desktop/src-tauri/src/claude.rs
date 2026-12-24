@@ -147,7 +147,8 @@ pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Resul
 const MAX_DOMAINS: usize = 40;
 
 /// Donne les deux seuls outils web à un appel, la lecture étant limitée aux hôtes listés.
-/// `dontAsk` refuse tout le reste au lieu d'attendre une confirmation que personne ne verrait.
+/// `dontAsk` refuse tout le reste au lieu d'attendre une confirmation que personne ne verrait, et aucun fichier
+/// de réglages n'est chargé, sinon une règle `WebFetch` large de l'utilisateur élargirait la liste.
 pub fn use_web(args: &mut Vec<String>, domains: &[String]) -> Result<(), String> {
     let is_host = |d: &str| {
         d.contains('.') && !d.starts_with('.') && !d.ends_with('.')
@@ -159,7 +160,7 @@ pub fn use_web(args: &mut Vec<String>, domains: &[String]) -> Result<(), String>
     if let Some(i) = args.iter().position(|a| a == "--tools") {
         args[i + 1] = "WebSearch,WebFetch".into();
     }
-    args.extend(["--permission-mode".into(), "dontAsk".into(), "--allowedTools".into(), "WebSearch".into()]);
+    args.extend(["--setting-sources".into(), "".into(), "--permission-mode".into(), "dontAsk".into(), "--allowedTools".into(), "WebSearch".into()]);
     args.extend(domains.iter().map(|d| format!("WebFetch(domain:{d})")));
     Ok(())
 }
@@ -502,6 +503,7 @@ mod tests {
         assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "WebSearch,WebFetch"));
         assert!(a.windows(2).any(|w| w[0] == "--permission-mode" && w[1] == "dontAsk"));
         assert_eq!(a[a.len() - 2..], ["WebSearch".to_string(), "WebFetch(domain:docs.mistral.ai)".to_string()]);
+        assert!(a.windows(2).any(|w| w[0] == "--setting-sources" && w[1].is_empty()));
         for bad in ["*", "*.com", "a.com) Bash(*", "localhost", "A.com", ".com"] {
             assert!(use_web(&mut a.clone(), &[bad.into()]).is_err(), "{bad}");
         }
