@@ -9,6 +9,7 @@ import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { PracticeView } from "./practice/PracticeView";
 import { QuizPanel } from "./quiz/QuizPanel";
+import { createReviews } from "./review/review";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { AppShell } from "./shell/AppShell";
 import { openAppDb } from "./db/app-db";
@@ -27,6 +28,7 @@ const treeEdit = {
   merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
 };
 const defaultHome = async () => loadHome(await openAppDb());
+const reviews = createReviews(openAppDb);
 
 interface AppProps {
   tree?: typeof defaultTree;
@@ -62,7 +64,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
       banner={<UpdateNotice updates={updates} />}
       render={(id, go) => {
         if (id === "settings") return <><UpdateSettings updates={updates} /><AgentSettingsView /></>;
-        if (id === "home") return <HomeView load={home} />;
+        if (id === "home") return <HomeView load={home} reviews={reviews} />;
         if (id === "tree") {
           return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);

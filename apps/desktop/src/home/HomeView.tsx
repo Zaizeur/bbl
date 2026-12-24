@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { Reviews } from "../review/review";
+import { ReviewPanel } from "../review/ReviewPanel";
 import { listImports, type InboxRow } from "../classer/classer";
 import type { Db } from "../queue/task-queue";
 import { loadTree, type TreeSkill } from "../tree/tree-data";
@@ -6,8 +8,6 @@ import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 
 export interface Home {
-  /** Compétences à réviser (diode jaune). */
-  due: TreeSkill[];
   /** Compétences obsolètes ou contestées (rouge puis orange). */
   alerts: TreeSkill[];
   imports: InboxRow[];
@@ -18,7 +18,6 @@ export async function loadHome(db: Db, now = new Date()): Promise<Home> {
   // L'arbre de démonstration ne doit jamais produire de fausses alertes.
   const skills = tree.demo ? [] : tree.skills;
   return {
-    due: skills.filter((s) => s.diode === "yellow"),
     alerts: [...skills.filter((s) => s.diode === "red"), ...skills.filter((s) => s.diode === "orange")],
     imports,
   };
@@ -40,7 +39,7 @@ const Skills = ({ title, empty, skills }: { title: string; empty: string; skills
 );
 
 /** Accueil : ce qui demande ton attention, puis les derniers imports. */
-export function HomeView({ load }: { load(): Promise<Home> }) {
+export function HomeView({ load, reviews }: { load(): Promise<Home>; reviews: Reviews }) {
   const [home, setHome] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -52,7 +51,7 @@ export function HomeView({ load }: { load(): Promise<Home> }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Skills title="Alertes" empty="Aucune compétence obsolète ou contestée." skills={home.alerts} />
-      <Skills title="Révisions dues" empty="Rien à réviser pour l’instant." skills={home.due} />
+      <ReviewPanel reviews={reviews} />
       <GlassPanel aria-label="Derniers imports" className="lg:col-span-2">
         <h2 className="mb-3 text-base font-semibold">Derniers imports</h2>
         {home.imports.length === 0 ? <p className="text-sm opacity-70">Aucun import : commence par la boîte de réception (Alt+5).</p> : (
