@@ -1,4 +1,4 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, type Choice, type Conflict, type ImportInput, type ImportResult } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, verifyConflict, type Verification, type Choice, type Conflict, type ImportInput, type ImportResult } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -7,7 +7,7 @@ import { createPractices, type Practices, type Workspace } from "../practice/pra
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { createQuizzes, type Quizzes } from "../quiz/quizzes";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
-import { loadSettings } from "../settings/agent-settings";
+import { loadSettings, resolveRoute } from "../settings/agent-settings";
 import { createVideos, type Videos } from "../video/videos";
 import { readImage } from "../images/tiles";
 import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
@@ -34,6 +34,11 @@ export interface Classer {
   /** File « À arbitrer ». */
   conflicts(): Promise<Conflict[]>;
   arbitrate(conflict: Conflict, choice: Choice): Promise<() => Promise<void>>;
+  /** Cherche une source officielle qui tranche (un appel Claude avec accès au web, à la demande). */
+  verify(conflict: Conflict): Promise<Verification>;
+  /** Réponses déjà obtenues, par paire, tant que l'app reste ouverte. */
+  verification(conflict: Conflict): Verification | Promise<Verification> | undefined;
+  applyVerification(conflict: Conflict, result: Verification): Promise<() => Promise<void>>;
   subscribe(listener: () => void): () => void;
   /** Cours écrits, servis par la même file. */
   lessons: Lessons;
@@ -142,6 +147,16 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   const quizzes = createQuizzes(teaching);
   const videos = createVideos(teaching);
 
+  // Gardées hors de l'écran : changer d'écran ne doit ni perdre une réponse ni repayer l'appel.
+  const verifications = new Map<string, Verification | Promise<Verification>>();
+  const pairKey = (c: Conflict) => `${c.old.id} ${c.fresh.id}`;
+  const verify = async (c: Conflict): Promise<Verification> => {
+    const route = resolveRoute(platform.settings(), "web_verifier");
+    if (!route.enabled) return { status: "disabled" };
+    return verifyConflict(c, { provider: platform.provider, route, fetch: platform.fetch, parseHtml: platform.parseHtml })
+      .catch((e: unknown): Verification => ({ status: "error", message: String(e) }));
+  };
+
   const retrying = new Set<string>();
   let attaching: Promise<unknown> | null = null;
   const api: Classer = {
@@ -171,6 +186,24 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     },
     conflicts: () => listConflicts(platform.db),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),
+    verification: (c) => verifications.get(pairKey(c)),
+    verify: (c) => {
+      const key = pairKey(c);
+      const open = verifications.get(key);
+      // Un double clic partage le même appel.
+      if (open instanceof Promise) return open;
+      const call = verify(c).then((result) => {
+        verifications.set(key, result);
+        return result;
+      });
+      verifications.set(key, call);
+      return call;
+    },
+    applyVerification: (c, r) => {
+      if (r.status !== "verified") return Promise.reject(new Error("Rien de vérifié à appliquer."));
+      const choice = r.verdict === "old" ? "keep_old" : r.verdict === "new" ? "adopt_new" : "both";
+      return arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps, { url: r.url, quote: r.quote });
+    },
     submit: (value) => run(toInput(value)),
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     submitImage: async (name, file) => {
