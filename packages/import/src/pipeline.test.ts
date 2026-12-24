@@ -82,6 +82,19 @@ test("rattrapage : la compétence proposée reçoit les affirmations déjà là,
   expect(provider.calls).toHaveLength(1);
 });
 
+test("rattrapage : la compétence retrouvée est aussi reliée à l'arbre", async () => {
+  const links = [{ slug: "contexte", relation: "neighbor" }];
+  const { sqlite, deps, provider } = setup({ output: { ...fixture.output, links } });
+  sqlite.exec(`INSERT INTO skill (id, slug, title, typology, level) VALUES ('sk','contexte','Contexte','prompting','beginner');
+    UPDATE knowledge_item SET status = 'classified' WHERE id = 'i1';
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('vieux','i1','a','a','fact');`);
+  // La liste des compétences n'est plus vide : réponse enregistrée pour cette entrée-là.
+  const replay = new FakeProvider([{ agent: "extractor", promptVersion: EXTRACTOR_PROMPT_VERSION, input: replayInput(sqlite), output: { ...fixture.output, links } }]);
+  expect(await attachItemSkill("i1", { ...deps, provider: replay })).toEqual({ status: "done" });
+  expect(provider.calls).toHaveLength(0);
+  expect(sqlite.prepare("SELECT to_id, type FROM skill_edge").all()).toEqual([{ to_id: "sk", type: "neighbor" }]);
+});
+
 test("rattrapage : la limite d'abonnement ne change rien", async () => {
   const { sqlite, deps } = setup({ rateLimitAfter: 0 });
   sqlite.exec(`UPDATE knowledge_item SET status = 'classified' WHERE id = 'i1';

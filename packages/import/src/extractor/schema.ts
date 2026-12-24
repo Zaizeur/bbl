@@ -21,6 +21,8 @@ export function extractorSchema(typologies: readonly [string, ...string[]]) {
       title: z.string().min(1).max(120),
       level: z.enum(["beginner", "intermediate", "advanced"]),
     }),
+    /** Liens vers d'autres compétences existantes ; contrôlés en code (links.ts). */
+    links: z.array(z.object({ slug: z.string(), relation: z.enum(["needed_first", "builds_on_this", "neighbor"]) })).max(6),
     relevance: z.object({
       profile: z.number().int().min(0).max(5),
       actionability: z.number().int().min(0).max(5),
