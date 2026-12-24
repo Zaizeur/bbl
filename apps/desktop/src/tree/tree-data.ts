@@ -1,6 +1,7 @@
 import { computeDiode, type ClaimStatus, type Diode, type SkillEdge } from "@bbl/contracts";
 import { DEMO_EDGES, DEMO_SKILLS, TYPOLOGIES } from "@bbl/demo";
 import type { Db } from "../queue/task-queue";
+import { liveDueCards } from "../review/review";
 
 export interface TreeSkill {
   id: string;
@@ -36,33 +37,33 @@ export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
     "SELECT id, title, typology, summary FROM skill ORDER BY title", []);
   if (skills.length === 0) return demoTree();
 
-  const [edges, mastery, claims, cards] = await Promise.all([
+  const [edges, mastery, claims, cards, dueNow] = await Promise.all([
     db.all<SkillEdge>("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", []),
     db.all<{ skillId: string; startedAt: string | null; quizPassedAt: string | null; projectValidatedAt: string | null }>(
       "SELECT skill_id AS skillId, started_at AS startedAt, quiz_passed_at AS quizPassedAt, project_validated_at AS projectValidatedAt FROM mastery", []),
     db.all<{ skillId: string; status: ClaimStatus; weight: number }>(
       "SELECT sc.skill_id AS skillId, c.status, sc.weight FROM skill_claim sc JOIN claim c ON c.id = sc.claim_id WHERE c.status <> 'rejected'", []),
-    db.all<{ skillId: string; dueAt: string }>("SELECT skill_id AS skillId, MIN(due_at) AS dueAt FROM review_card GROUP BY skill_id", []),
+    db.all<{ skillId: string }>("SELECT DISTINCT skill_id AS skillId FROM review_card", []),
+    liveDueCards(db, now),
   ]);
   const masteryOf = new Map(mastery.map((m) => [m.skillId, m]));
-  const dueOf = new Map(cards.map((c) => [c.skillId, c.dueAt]));
+  const withCards = new Set(cards.map((c) => c.skillId));
+  // Une question dont la preuve n'est plus sûre ne sera pas posée : elle ne rend pas la compétence « à réviser ».
+  const due = new Set(dueNow.live.map((d) => d.card.skillId));
   const claimsOf = new Map<string, { status: ClaimStatus; weight: number }[]>();
   for (const c of claims) claimsOf.set(c.skillId, [...(claimsOf.get(c.skillId) ?? []), c]);
 
   return {
     demo: false,
     edges,
-    skills: skills.map((s) => {
-      const due = dueOf.get(s.id);
-      return {
-        ...s,
-        diode: computeDiode({
-          mastery: masteryOf.get(s.id) ?? null,
-          claims: claimsOf.get(s.id) ?? [],
-          // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
-          retrievability: due === undefined ? null : Date.parse(due) <= now.getTime() ? 0 : 1,
-        }),
-      };
-    }),
+    skills: skills.map((s) => ({
+      ...s,
+      diode: computeDiode({
+        mastery: masteryOf.get(s.id) ?? null,
+        claims: claimsOf.get(s.id) ?? [],
+        // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
+        retrievability: !withCards.has(s.id) ? null : due.has(s.id) ? 0 : 1,
+      }),
+    })),
   };
 }

@@ -33,7 +33,7 @@ function Ordering({ q, answer, onAnswer }: { q: Extract<Question, { kind: "order
   );
 }
 
-function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | undefined; onAnswer(a: Answer): void }) {
+export function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | undefined; onAnswer(a: Answer): void }) {
   const order = displayOrder(q);
   return (
     <fieldset className="flex flex-col gap-3">
@@ -50,7 +50,7 @@ function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | undefine
   );
 }
 
-function Corrected({ q, answer, sources }: { q: Question; answer: Answer | undefined; sources: Record<string, string> }) {
+export function Corrected({ q, answer, sources }: { q: Question; answer: Answer | undefined; sources: Record<string, string> }) {
   const ok = isCorrect(q, answer);
   return (
     <div className="flex flex-col gap-3">
