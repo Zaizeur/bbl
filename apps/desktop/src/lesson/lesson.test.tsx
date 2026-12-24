@@ -11,6 +11,8 @@ import { checkCourse, numbersIn, withoutKnownVersions } from "./author";
 import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
 import { buildAuthorInput, loadDossier, overlaps, shareChars } from "./dossier";
 import { FigureView } from "./FigureView";
+import { applyFindings, buildVerifierInput } from "./verify";
+import { quizPassages } from "../quiz/quiz";
 import { LessonView } from "./LessonView";
 
 afterEach(cleanup);
@@ -64,21 +66,25 @@ const draft = (over: Partial<CourseDraft> = {}): CourseDraft => ({
 const OK = (value: unknown): LlmResult<never> => ({ ok: true, value: value as never, attempts: 1,
   usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, durationMs: 1, model: "claude-sonnet-5-6" } });
 
-function setup(answers: LlmResult<never>[] = [OK(draft())]) {
+function setup(answers: LlmResult<never>[] = [OK(draft())], verdicts: LlmResult<never>[] = [OK({ findings: [] })]) {
   const { sqlite, db } = database();
+  /** Appels à l'Auteur, puis appels au Vérificateur. */
   const calls: LlmRequest<unknown>[] = [];
+  const checks: LlmRequest<unknown>[] = [];
+  const settings = { current: DEFAULT_SETTINGS };
   const provider: Provider = {
     id: "fake", status: async () => ({ ready: true, detail: "" }),
     call: async (req) => {
-      calls.push(req as LlmRequest<unknown>);
-      return answers[Math.min(calls.length, answers.length) - 1]!;
+      const [seen, list] = req.agent === "pedagogy_verifier" ? [checks, verdicts] : [calls, answers];
+      seen.push(req as LlmRequest<unknown>);
+      return list[Math.min(seen.length, list.length) - 1]!;
     },
   };
   const classer = createClasser({
-    db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
+    db, provider, settings: () => settings.current, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     fetch: async () => { throw new Error("hors ligne"); }, parseHtml: () => document,
   });
-  return { sqlite, db, calls, kick: classer.kick, lessons: classer.api.lessons };
+  return { sqlite, db, calls, checks, settings, kick: classer.kick, lessons: classer.api.lessons };
 }
 
 test("le dossier numérote les affirmations sûres et sépare les points à ne pas affirmer", async () => {
@@ -269,4 +275,96 @@ test("l'écran génère le cours, montre le débat et masque un passage devenu c
   expect(await screen.findByRole("button", { name: "Mettre à jour le cours" })).toBeTruthy();
   expect(screen.queryByText(/Attendre trop longtemps/)).toBeNull();
   expect(screen.getAllByText(/Passage masqué/)).toHaveLength(2);
+});
+
+const FOUND = (...findings: [string, "forbidden" | "unsupported"][]) => OK({ findings: findings.map(([id, verdict]) => ({ id, verdict, reason: "r" })) });
+const stored = (sqlite: DatabaseSync) => JSON.parse((sqlite.prepare("SELECT course FROM lesson").get() as { course: string }).course);
+
+test("le Vérificateur reçoit chaque élément numéroté, avec ses preuves et les points interdits", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const input = buildVerifierInput(checkCourse(draft(), d).course, d);
+  expect(input).toContain("A1 Le cache réutilise un préfixe. — Citation : « " + Q.prefix);
+  expect(input).toContain("E1 « Cached reads cost ten percent");
+  expect(input).toContain("F1 Le cache dure une heure.");
+  expect(input).toContain("[P1] Tu paies moins cher. (preuves : E1)");
+  expect(input).toContain("[P2] Le début du prompt est réutilisé. Exemple : Consignes d'abord (preuves : A1)");
+  expect(input).toContain("[P3] Avant : Tout change à chaque appel. Après : Le début reste fixe.");
+  expect(input).toContain("[P7] Pense à un marque-page. (preuves : aucune)");
+  expect(input).toContain("[N1] Analogie :");
+  expect(input).toContain("[T1] Titre de partie : Le préfixe");
+  expect(input).toContain("[S1] Schéma « Un préfixe réutilisé »");
+});
+
+test("retire un point interdit, marque un passage non confirmé et l'écarte du quiz", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const base = checkCourse(draft(), d).course;
+  const { course, refusal } = applyFindings(base, [
+    { id: "[p4]", verdict: "forbidden", reason: "r" }, { id: "P2", verdict: "unsupported", reason: "r" },
+    { id: "S1", verdict: "unsupported", reason: "r" }, { id: "N1", verdict: "forbidden", reason: "r" },
+    { id: "O1", verdict: "forbidden", reason: "r" }, { id: "T1", verdict: "forbidden", reason: "r" }, { id: "Z9", verdict: "forbidden", reason: "r" },
+  ]);
+  expect(refusal).toBeNull();
+  expect(course.pitfalls).toEqual([]);
+  expect(course.concept[0]).toMatchObject({ heading: "Partie 1", figure: null, analogy: null, passages: [{ doubt: true }] });
+  expect(course.objectives).toEqual(["Choisir un préfixe"]);
+  expect(course.reviewed).toBe("verify_course@1");
+  expect(quizPassages(course, d).map((x) => x.text)).not.toContain("Le début du prompt est réutilisé.");
+});
+
+test("refuse à la relecture un cours trop amputé ou sans rien de confirmé", async () => {
+  const base = checkCourse(draft(), (await loadDossier(database().db, "cache"))!).course;
+  const all = (verdict: "forbidden" | "unsupported") => Array.from({ length: 7 }, (_, i) => ({ id: `P${i + 1}`, verdict, reason: "r" }));
+  expect(applyFindings(base, all("forbidden").slice(0, 3)).refusal).toContain("contestés ou périmés");
+  expect(applyFindings(base, all("unsupported")).refusal).toContain("aucune de ses explications");
+});
+
+test("le cours relu est enregistré et le passage non confirmé est signalé à l'écran", async () => {
+  const { sqlite, lessons, kick, checks } = setup(undefined, [FOUND(["P2", "unsupported"], ["N1", "forbidden"])]);
+  await lessons.request("cache");
+  await kick();
+  expect(checks).toHaveLength(1);
+  expect(checks[0]).toMatchObject({ promptVersion: "verify_course@1", route: { model: "sonnet", effort: "low" } });
+  expect(stored(sqlite).reviewed).toBe("verify_course@1");
+  render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByText("Non confirmé par tes sources")).toBeTruthy();
+  expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
+  expect(screen.queryByText(/pas été relu/)).toBeNull();
+});
+
+test("panne du Vérificateur : le cours payé est gardé et annoncé non relu", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup(undefined, [{ ok: false, error: "invalid_schema", message: "m" }]);
+  await lessons.request("cache");
+  await kick();
+  expect([calls.length, checks.length]).toEqual([1, 1]);
+  expect(stored(sqlite).reviewed).toBeNull();
+  render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByText(/pas été relu/)).toBeTruthy();
+});
+
+test("limite pendant la relecture : l'Auteur n'est pas repayé à la reprise", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup(undefined,
+    [{ ok: false, error: "rate_limited", message: "", resumeAt: "2000-01-01T00:00:00Z" }, FOUND()]);
+  await lessons.request("cache");
+  await kick();
+  await kick();
+  expect([calls.length, checks.length]).toEqual([1, 2]);
+  expect(stored(sqlite).reviewed).toBe("verify_course@1");
+});
+
+test("relecture annulée : rien n'est enregistré avant qu'une relecture aboutisse", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup(undefined, [{ ok: false, error: "cancelled", message: "m" }, FOUND()]);
+  await lessons.request("cache");
+  await kick();
+  await kick();
+  expect([calls.length, checks.length]).toEqual([1, 2]);
+  expect(stored(sqlite).reviewed).toBe("verify_course@1");
+});
+
+test("Vérificateur désactivé : aucun appel de relecture", async () => {
+  const { sqlite, lessons, kick, checks, settings } = setup();
+  settings.current = { preset: "balanced", overrides: { pedagogy_verifier: { enabled: false } } };
+  await lessons.request("cache");
+  await kick();
+  expect(checks).toHaveLength(0);
+  expect(stored(sqlite).reviewed).toBeNull();
 });

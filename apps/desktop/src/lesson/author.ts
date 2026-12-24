@@ -88,6 +88,7 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
     beforeAfter: check(draft.beforeAfter),
     pitfalls: check(draft.pitfalls),
     essentials: check(draft.essentials),
+    reviewed: null,
   };
   const kept = allPassages(course).length;
   const sourced = course.concept.some((c) => c.passages.some((p) => p.claimIds.length > 0 || p.quote));

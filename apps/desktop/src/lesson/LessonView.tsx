@@ -73,7 +73,8 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
           {p.text}
           {links(p)}
           {p.claimIds.some((id) => toTest.has(id)) && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs">À tester</span>}
-          {refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
+          {p.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs">Non confirmé par tes sources</span>}
+          {!p.doubt && refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
         </p>
         {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
       </div>
@@ -90,10 +91,12 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
         {course.concept.map((c) => (
           <div key={c.heading} className="mb-4 flex flex-col gap-4">
             <h3 className="font-semibold">{c.heading}</h3>
-            <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
-              <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
-              <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
-            </aside>
+            {c.analogy && (
+              <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
+                <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
+                <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
+              </aside>
+            )}
             {c.figure && !isUnsafe(c.figure, d) && <FigureView figure={c.figure} sources={links(c.figure)} />}
             {c.passages.map(passage)}
           </div>
@@ -196,6 +199,7 @@ export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
             {state.notice && <p role="alert" className="text-sm">{state.notice}</p>}
             {state.outdated && <p role="status" className="text-sm">Tes sources ont changé depuis l’écriture de ce cours.</p>}
             {state.course && <p className="text-xs text-[var(--color-text-2)]">Cours écrit par une IA à partir de tes sources. Les numéros renvoient aux extraits d’origine.</p>}
+            {state.course && !state.course.reviewed && <p className="text-xs text-[var(--color-text-2)]">Ce cours n’a pas été relu par le Vérificateur pédagogique.</p>}
             {usableClaims(state.dossier).length === 0
               ? <p className="text-sm">Aucune affirmation sûre à enseigner ici : arbitre les points contestés ou importe une autre source.</p>
               : (

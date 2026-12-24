@@ -54,7 +54,7 @@ export type Quiz = z.infer<typeof Quiz>;
 
 /** Passages que le quiz peut interroger : prouvés, et dont aucune preuve n'a été contestée depuis. */
 export const quizPassages = (course: Course, d: Dossier) =>
-  allPassages(course).filter((p) => (p.claimIds.length > 0 || p.quote) && !isUnsafe(p, d));
+  allPassages(course).filter((p) => (p.claimIds.length > 0 || p.quote) && !p.doubt && !isUnsafe(p, d));
 
 /** Une preuve de la question n'est plus sûre. */
 export const isExpired = (q: Question, d: Dossier) => q.support.some((s) => isUnsafe(s, d));

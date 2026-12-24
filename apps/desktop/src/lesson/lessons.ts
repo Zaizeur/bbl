@@ -1,10 +1,11 @@
 import type { Provider } from "@bbl/contracts";
 import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
 import { resolveRoute, type AgentSettings } from "../settings/agent-settings";
-import { runAuthor } from "./author";
+import { runAuthor, type AuthorResult } from "./author";
 import { Course, type Proof } from "./course";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
+import { runVerifier } from "./verify";
 
 export interface SkillChoice {
   id: string;
@@ -68,6 +69,8 @@ export function createLessons(deps: LessonsDeps): Lessons {
   const { db } = deps;
   const failures = new Map<string, string>();
   const requesting = new Set<string>();
+  /** Cours écrits dont la relecture attend la fin d'une pause : on ne les repaie pas. */
+  const unverified = new Map<string, Extract<AuthorResult, { ok: true }> & { dossier: Dossier }>();
 
   /** Échec définitif : relancer donnerait le même résultat et coûterait un appel. */
   const giveUp = (skillId: string, message: string): HandlerResult => {
@@ -78,23 +81,47 @@ export function createLessons(deps: LessonsDeps): Lessons {
   const write = async ({ skillId, lessonId }: Payload): Promise<HandlerResult> => {
     // Tâche rejouée après une coupure : le cours est déjà là.
     if ((await db.all("SELECT 1 FROM lesson WHERE id = ?", [lessonId])).length > 0) return { status: "done" };
-    const dossier = await loadDossier(db, skillId);
-    if (!dossier) return { status: "done" };
-    if (usableClaims(dossier).length === 0) return giveUp(skillId, "Aucune affirmation sûre à enseigner pour cette compétence.");
-    const route = resolveRoute(deps.settings(), "author");
-    if (!route.enabled) return giveUp(skillId, "L'Auteur est désactivé dans les réglages.");
+    let draft = unverified.get(lessonId);
+    if (!draft) {
+      const dossier = await loadDossier(db, skillId);
+      if (!dossier) return { status: "done" };
+      if (usableClaims(dossier).length === 0) return giveUp(skillId, "Aucune affirmation sûre à enseigner pour cette compétence.");
+      const route = resolveRoute(deps.settings(), "author");
+      if (!route.enabled) return giveUp(skillId, "L'Auteur est désactivé dans les réglages.");
 
-    const res = await runAuthor(dossier, { provider: deps.provider, route });
-    if (!res.ok) {
-      if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
-      if (res.error !== "cli_error") return giveUp(skillId, res.message);
-      return { status: "failed", message: res.message };
+      const res = await runAuthor(dossier, { provider: deps.provider, route });
+      if (!res.ok) {
+        if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
+        if (res.error !== "cli_error") return giveUp(skillId, res.message);
+        return { status: "failed", message: res.message };
+      }
+      draft = { ...res, dossier };
+    }
+
+    let { course } = draft;
+    const route = resolveRoute(deps.settings(), "pedagogy_verifier");
+    if (route.enabled) {
+      // Relu avec les statuts du moment : une affirmation a pu être contestée pendant une pause.
+      const dossier = (await loadDossier(db, skillId)) ?? draft.dossier;
+      const checked = await runVerifier(course, dossier, { provider: deps.provider, route });
+      if (checked.ok) {
+        if (checked.refusal) {
+          unverified.delete(lessonId);
+          return giveUp(skillId, checked.refusal);
+        }
+        course = checked.course;
+      } else if (checked.error === "rate_limited" || checked.error === "cancelled") {
+        unverified.set(lessonId, draft);
+        return checked.error === "rate_limited" ? { status: "rate_limited", resumeAt: checked.resumeAt } : { status: "failed", message: checked.message };
+      }
+      // Toute autre panne : le cours déjà payé est gardé, et annoncé comme non relu.
     }
     await db.run(
       `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model)
        VALUES (?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM lesson WHERE skill_id = ?), ?, ?, ?, ?)`,
-      [lessonId, skillId, skillId, JSON.stringify(res.course), JSON.stringify(usableClaims(dossier).map((c) => c.id)),
-        AUTHOR_COURSE_PROMPT_VERSION, res.model]);
+      [lessonId, skillId, skillId, JSON.stringify(course), JSON.stringify(usableClaims(draft.dossier).map((c) => c.id)),
+        AUTHOR_COURSE_PROMPT_VERSION, draft.model]);
+    unverified.delete(lessonId);
     failures.delete(skillId);
     return { status: "done" };
   };

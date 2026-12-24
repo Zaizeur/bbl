@@ -68,6 +68,8 @@ const Passage = Proof.extend({
   text: z.string(),
   example: z.string().nullable().default(null),
   before: z.string().nullable().default(null),
+  /** Le Vérificateur n'a pas trouvé dans les preuves ce que le passage affirme. */
+  doubt: z.boolean().optional(),
 });
 export type Passage = z.infer<typeof Passage>;
 
@@ -75,10 +77,12 @@ export type Passage = z.infer<typeof Passage>;
 export const Course = z.object({
   objectives: z.array(z.string()),
   why: z.array(Passage),
-  concept: z.array(z.object({ heading: z.string(), passages: z.array(Passage), analogy: Analogy, figure: Figure.nullable() })),
+  concept: z.array(z.object({ heading: z.string(), passages: z.array(Passage), analogy: Analogy.nullable(), figure: Figure.nullable() })),
   beforeAfter: z.array(Passage),
   pitfalls: z.array(Passage),
   essentials: z.array(Passage),
+  /** Version du prompt qui a relu le cours, ou null s'il n'a pas été relu. */
+  reviewed: z.string().nullable().optional(),
 });
 export type Course = z.infer<typeof Course>;
 
