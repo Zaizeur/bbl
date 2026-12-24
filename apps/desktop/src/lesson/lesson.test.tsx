@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import { createClasser } from "../classer/runtime";
 import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
-import { checkCourse, numbersIn } from "./author";
+import { checkCourse, numbersIn, withoutKnownVersions } from "./author";
 import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
 import { buildAuthorInput, loadDossier, overlaps, shareChars } from "./dossier";
 import { FigureView } from "./FigureView";
@@ -135,6 +135,20 @@ test("retire un schéma sans preuve, avec un chiffre inconnu ou à une seule col
   expect(numbersIn("200 000 ou 200,000 tokens, Opus 5.6, 1,5 $")).toEqual([["200000"], ["200.000", "200000"], ["5.6"], ["1.5"]]);
   expect(numbersIn("0,125")).toEqual(numbersIn("0.125"));
   expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b")] })).toBe(false);
+});
+
+test("un nom de version lu dans un titre du dossier n'est pas un chiffre à prouver", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  d.items[0]!.title = "Using GPT-5.5 | OpenAI API";
+  const kept = (title: string) => checkCourse(draft({ concept: [part({ figure: { ...part().figure, title } })] }), d).course.concept[0]!.figure !== null;
+  expect(kept("Migrer un prompt vers GPT-5.5")).toBe(true);
+  expect(kept("Migrer un prompt vers gpt 5.5.")).toBe(true);
+  expect(kept("Migrer un prompt vers GPT-5.6")).toBe(false);
+  expect(kept("GPT-5.5 accepte 90 pages")).toBe(false);
+  expect(kept("Un gain de 5.5")).toBe(false);
+  expect(withoutKnownVersions("GPT-5.55, GPT-5.5.1 et GPT-5 000", ["GPT-5.5", "GPT-5"])).toBe("GPT-5.55, GPT-5.5.1 et GPT-5 000");
+  for (const [text, title] of [["Top 10", "Top 10 tips"], ["save 90 %", "Save 90% on tokens"], ["Save 1.5 %", "Save 1.5% on tokens"], ["GPT-5.5 %", "Using GPT-5.5"]] as const)
+    expect(withoutKnownVersions(text, [title])).toBe(text);
 });
 
 test("pose les espaces insécables sans toucher aux exemples ni aux extraits", () => {

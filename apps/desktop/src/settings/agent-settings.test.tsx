@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 test("Équilibré par défaut, avec les routes de la spec", () => {
-  expect(resolveRoute(DEFAULT_SETTINGS, "author")).toEqual({ model: "sonnet", effort: "high", enabled: true });
+  expect(resolveRoute(DEFAULT_SETTINGS, "author")).toEqual({ model: "sonnet", effort: "medium", enabled: true });
   expect(resolveRoute(applyPreset("economy"), "web_verifier").enabled).toBe(false);
 });
 
