@@ -52,7 +52,7 @@ export const CourseDraft = z.object({
 });
 export type CourseDraft = z.infer<typeof CourseDraft>;
 
-const Proof = z.object({
+export const Proof = z.object({
   claimIds: z.array(z.string()),
   quote: z.object({ itemId: z.string(), text: z.string() }).nullable(),
 });
@@ -60,7 +60,7 @@ const Proof = z.object({
 export type Proof = z.infer<typeof Proof>;
 
 /** Un schéma contrôlé : il a toujours au moins une preuve. */
-const Figure = FigureShape.merge(Proof);
+export const Figure = FigureShape.merge(Proof);
 export type Figure = z.infer<typeof Figure>;
 
 /** Un passage contrôlé. Sans affirmation ni extrait, il s'affiche « Sans source ». */

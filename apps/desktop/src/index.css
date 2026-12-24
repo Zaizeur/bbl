@@ -77,3 +77,17 @@ body {
     --motion: 0ms;
   }
 }
+
+/* Vidéo explicative : apparition et mise en avant des éléments au rythme de la voix. */
+.video-item {
+  transition-property: opacity, translate, filter;
+  transition-duration: 500ms;
+}
+.video-active {
+  filter: drop-shadow(0 0 14px rgba(165, 180, 252, 0.65));
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-item {
+    transition-duration: 0ms;
+  }
+}
