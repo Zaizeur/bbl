@@ -1,8 +1,8 @@
-import { AgentId, Effort, Model, Preset } from "@bbl/contracts";
+import { Effort, Model, Preset } from "@bbl/contracts";
 import { useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import {
-  AGENT_LABELS, EFFORT_LABELS, MODEL_LABELS, PRESET_LABELS, applyPreset, isCustomized, loadSettings, resolveRoute, saveSettings, setAgent,
+  ACTIVE_AGENTS, AGENT_LABELS, EFFORT_LABELS, MODEL_LABELS, PRESET_LABELS, applyPreset, isCustomized, loadSettings, resolveRoute, saveSettings, setAgent,
   type AgentSettings,
 } from "./agent-settings";
 
@@ -46,7 +46,7 @@ export function AgentSettingsView() {
           </tr>
         </thead>
         <tbody>
-          {AgentId.options.map((agent) => {
+          {ACTIVE_AGENTS.map((agent) => {
             const route = resolveRoute(settings, agent);
             const { label, stage, role } = AGENT_LABELS[agent];
             return (

@@ -138,6 +138,14 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
   };
 
   if (!state) return error && <p role="alert" className="px-2 text-sm">{error}</p>;
+  if (state.stale) {
+    return (
+      <GlassPanel aria-label="Quiz" className="flex max-w-4xl flex-col gap-4 leading-relaxed">
+        <h2 className="text-lg font-semibold">Quiz</h2>
+        <p className="text-sm">Ce cours vient d’une compétence fusionnée dans celle-ci. Mets-le à jour, puis passe un quiz qui couvre tout.</p>
+      </GlassPanel>
+    );
+  }
   const { quizId, questions, result } = state;
   const answer = (q: Question, a: Answer) => {
     quizzes.draft(quizId!)[q.id] = a;
@@ -164,7 +172,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
       {result && (
         <p role="status">
           {percent(result.score)} de bonnes réponses. {result.passed
-            ? "Quiz réussi. Il reste le projet pratique pour acquérir la compétence."
+            ? `Quiz réussi. ${state.projectDone ? "Ton projet est déjà validé : la compétence est acquise." : "Il reste le projet pratique pour acquérir la compétence."}`
             : `Il faut ${percent(PASS_SCORE)}. Lis les explications, puis passe un autre quiz : il insistera sur ce que tu as raté.`}
         </p>
       )}

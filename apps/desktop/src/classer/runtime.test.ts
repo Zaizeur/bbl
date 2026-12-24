@@ -6,7 +6,7 @@ import { expect, test, vi } from "vitest";
 import { FakeProvider } from "@bbl/demo";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
-import { createClasser, toInput } from "./runtime";
+import { createClasser, toInput, resumeLabel } from "./runtime";
 
 const migration = ["001_init", "002_relevance_reason"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
@@ -113,4 +113,10 @@ test("rattrapage : une analyse complète en échec garde sa relance, et chacune 
   await api.attach();
   expect(sqlite.prepare("SELECT count(*) AS n FROM task_queue WHERE id = 'full'").get()).toEqual({ n: 1 });
   expect(sqlite.prepare("SELECT count(*) AS n FROM task_queue WHERE id = 'att'").get()).toEqual({ n: 0 });
+});
+
+test("l'heure de reprise donne le jour quand ce n'est pas aujourd'hui", () => {
+  const now = new Date(2026, 11, 24, 18, 0);
+  expect(resumeLabel(new Date(2026, 11, 24, 21, 5), now)).toBe("à 21:05");
+  expect(resumeLabel(new Date(2026, 11, 25, 17, 28), now)).toBe("vendredi 25 décembre à 17:28");
 });

@@ -49,7 +49,7 @@ function Steps({ project, results }: { project: Project; results: CheckResult[][
   );
 }
 
-function ReviewText({ project, run }: { project: Project; run: Run }) {
+function ReviewText({ project, run, done }: { project: Project; run: Run; done: PracticeState["done"] }) {
   return (
     <GlassPanel aria-label="Relecture" className="flex flex-col gap-4">
       <h2 className="text-lg font-semibold">{run.passed ? "Projet validé" : "Projet à reprendre"} : {run.score.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} sur 5</h2>
@@ -66,7 +66,8 @@ function ReviewText({ project, run }: { project: Project; run: Run }) {
       </ul>
       <p><span className="font-semibold">Pour aller plus loin : </span>{run.review.next}</p>
       <p className={muted}>{run.passed
-        ? "Avec un quiz réussi, la compétence passe au vert."
+        ? !done.project ? "Ce projet vient d’une compétence fusionnée : il en faut un autre pour valider celle-ci."
+          : done.quiz ? "Ton quiz est déjà réussi : la compétence est acquise." : "Il reste à réussir le quiz, sous le cours, pour acquérir la compétence."
         : "Il faut 4 sur 5 en moyenne et aucun critère sous 3. Corrige tes fichiers, puis demande une autre relecture."}</p>
       {run.passed && (
         <details className="text-sm">
@@ -217,7 +218,7 @@ export function PracticeView({ practices, skillId, onSelect }: PracticeViewProps
           </div>
         </GlassPanel>
       )}
-      {project && state?.run && <ReviewText project={project} run={state.run} />}
+      {project && state?.run && <ReviewText project={project} run={state.run} done={state.done} />}
       {state && state.comparisons.length > 0 && <Comparisons rows={state.comparisons} projectId={state.projectId} />}
     </div>
   );

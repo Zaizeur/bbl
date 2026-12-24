@@ -44,6 +44,13 @@ async function mark(db: Db, skillId: string, column: "started_at" | "quiz_passed
     [skillId, ...columns.map(() => at)]);
 }
 
+/** Étapes déjà franchies, pour dire à la personne ce qu'il lui reste. */
+export async function passedSteps(db: Db, skillId: string): Promise<{ quiz: boolean; project: boolean }> {
+  const [m] = await db.all<{ quiz: number; project: number }>(
+    "SELECT quiz_passed_at IS NOT NULL AS quiz, project_validated_at IS NOT NULL AS project FROM mastery WHERE skill_id = ?", [skillId]);
+  return { quiz: m?.quiz === 1, project: m?.project === 1 };
+}
+
 export const markStarted = (db: Db, skillId: string, now: Date = new Date()) => mark(db, skillId, "started_at", now);
 export const markQuizPassed = (db: Db, skillId: string, now: Date = new Date()) => mark(db, skillId, "quiz_passed_at", now);
 export const markProjectValidated = (db: Db, skillId: string, now: Date = new Date()) => mark(db, skillId, "project_validated_at", now);

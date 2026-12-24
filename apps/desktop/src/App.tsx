@@ -1,6 +1,8 @@
+import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { InboxView } from "./classer/InboxView";
+import { syncProfile } from "./classer/classer";
 import { startClasser, type Classer } from "./classer/runtime";
 import { HomeView, loadHome } from "./home/HomeView";
 import { LessonView } from "./lesson/LessonView";
@@ -11,6 +13,7 @@ import { PracticeView } from "./practice/PracticeView";
 import { QuizPanel } from "./quiz/QuizPanel";
 import { createReviews } from "./review/review";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
+import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { openAppDb } from "./db/app-db";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
@@ -29,6 +32,7 @@ const treeEdit = {
 };
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
+const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);
 
 interface AppProps {
   tree?: typeof defaultTree;
@@ -36,9 +40,10 @@ interface AppProps {
   updates?: UpdateBackend;
   checkClaude?: ClaudeCheck;
   classer?: typeof startClasser;
+  saveProfile?: typeof defaultSaveProfile;
 }
 
-export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome, updates: updateBackend = tauriUpdates }: AppProps) {
+export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome, updates: updateBackend = tauriUpdates, saveProfile = defaultSaveProfile }: AppProps) {
   const updates = useUpdates(updateBackend);
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
@@ -63,7 +68,20 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
     <AppShell
       banner={<UpdateNotice updates={updates} />}
       render={(id, go) => {
-        if (id === "settings") return <><UpdateSettings updates={updates} /><AgentSettingsView /></>;
+        if (id === "settings") {
+          return (
+            <>
+              <UpdateSettings updates={updates} />
+              <ProfileSettings profile={onboarding.profile} save={async (profile) => {
+                await saveProfile(profile);
+                const next = { ...onboarding, profile };
+                saveOnboarding(next);
+                setOnboarding(next);
+              }} />
+              <AgentSettingsView />
+            </>
+          );
+        }
         if (id === "home") return <HomeView load={home} reviews={reviews} />;
         if (id === "tree") {
           return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
@@ -74,7 +92,6 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
             go("workshop");
           }} />;
         }
-        if (id !== "inbox" && id !== "lesson" && id !== "workshop") return undefined;
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">

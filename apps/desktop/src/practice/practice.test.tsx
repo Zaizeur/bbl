@@ -10,6 +10,7 @@ import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { mergeSkill, retireSkill } from "../tree/skill-edit";
 import { mentionsPhrase, parseCsv, runCheck, toNumber, type Files } from "./checks";
+import { markQuizPassed } from "../mastery/repo";
 import { PracticeView } from "./PracticeView";
 import type { Workspace } from "./practices";
 import { buildDesignerInput, checkProject, isReadablePath, isStarterPath, ProjectDraft, startFiles, toFiles } from "./project";
@@ -321,6 +322,11 @@ test("fusion et retrait : les mesures suivent, la validation non", async () => {
   await mergeSkill(db, "effort", "cache");
   expect(await practices.load("cache")).toMatchObject({ expired: true, comparisons: [{ skill: "Cache" }] });
   expect(sqlite.prepare("SELECT project_validated_at AS done FROM mastery WHERE skill_id = 'cache'").get()).toEqual({ done: null });
+  // Une relecture réussie avant la fusion n'annonce pas la compétence comme acquise.
+  await markQuizPassed(db, "cache");
+  render(<PracticeView practices={practices} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByText(/il en faut un autre pour valider celle-ci/)).toBeTruthy();
+  expect(screen.queryByText(/la compétence est acquise/)).toBeNull();
   await retireSkill(db, "cache");
   expect(sqlite.prepare("SELECT (SELECT COUNT(*) FROM practice_project) + (SELECT COUNT(*) FROM practice_run) AS n").get()).toEqual({ n: 0 });
 });
@@ -344,5 +350,6 @@ test("l'écran guide de la création à la relecture", async () => {
   fireEvent.click(await button("Demander la relecture"));
   expect(await screen.findByRole("heading", { name: "Projet validé : 4,3 sur 5" })).toBeTruthy();
   expect(screen.getByText("Voir un exemple de solution")).toBeTruthy();
+  expect(screen.getByText(/Il reste à réussir le quiz/)).toBeTruthy();
   expect(screen.getByText("96 % → 100 %")).toBeTruthy();
 });

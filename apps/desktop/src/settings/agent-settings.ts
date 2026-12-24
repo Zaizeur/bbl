@@ -6,12 +6,15 @@ export const AGENT_LABELS: Record<AgentIdT, { label: string; stage: string; role
   extractor: { label: "Extracteur", stage: "Classer", role: "Résumé, affirmations citées, typologie et place dans l’arbre." },
   relation_judge: { label: "Juge de relations", stage: "Classer", role: "Confirme, contredit ou remplace les affirmations proches." },
   web_verifier: { label: "Vérificateur web", stage: "Classer", role: "Vérifie à la demande une affirmation contestée." },
-  author: { label: "Auteur", stage: "Enseigner", role: "Cours, quiz et scènes vidéo." },
+  author: { label: "Auteur", stage: "Enseigner", role: "Cours et quiz." },
   pedagogy_verifier: { label: "Vérificateur pédagogique", stage: "Enseigner", role: "Chaque phrase s’appuie sur le dossier, chaque clé de quiz est juste." },
   grader: { label: "Correcteur", stage: "Enseigner", role: "Corrige les réponses ouvertes et explique l’erreur." },
-  designer: { label: "Concepteur", stage: "Pratiquer", role: "Mini-projet, checks et solution de référence." },
-  reviewer: { label: "Relecteur", stage: "Pratiquer", role: "Relit ton code après les checks." },
+  designer: { label: "Concepteur", stage: "Pratiquer", role: "Mini-projet, vérifications et solution de référence." },
+  reviewer: { label: "Relecteur", stage: "Pratiquer", role: "Relit ton projet après les vérifications." },
 };
+
+/** Agents réellement appelés par l'app : les autres n'auraient aucun effet. */
+export const ACTIVE_AGENTS: AgentIdT[] = ["extractor", "relation_judge", "author", "designer", "reviewer"];
 
 export const PRESET_LABELS: Record<z.infer<typeof Preset>, string> = {
   economy: "Économe",

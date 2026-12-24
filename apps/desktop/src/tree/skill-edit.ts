@@ -47,6 +47,10 @@ export async function mergeSkill(db: Db, from: string, into: string): Promise<vo
   if ((await db.all(`SELECT 1 ${SKILL_TASK} AND kind IN ('lesson','project','review') AND status = 'running'`, [from])).length > 0) {
     throw new Error("Claude travaille encore pour cette compétence (cours, projet ou relecture) : réessaie quand c'est fini.");
   }
+  if ((await db.all(`SELECT 1 FROM task_queue WHERE kind = 'quiz' AND status = 'running'
+    AND json_extract(payload, '$.lessonId') IN (SELECT id FROM lesson WHERE skill_id = ?)`, [from])).length > 0) {
+    throw new Error("Claude écrit un quiz pour cette compétence : réessaie quand c'est fini.");
+  }
   // Un cours ou un projet en attente suit la compétence, sauf si la destination attend déjà le sien.
   // Une relecture en attente ne suit pas : un projet reçu ne valide pas la compétence élargie.
   for (const kind of ["lesson", "project"]) {

@@ -1,7 +1,7 @@
 import { Course } from "../lesson/course";
 import { loadDossier, type Dossier } from "../lesson/dossier";
 import type { LessonsDeps } from "../lesson/lessons";
-import { addReviewCard, markQuizPassed, markStarted } from "../mastery/repo";
+import { addReviewCard, markQuizPassed, markStarted, passedSteps } from "../mastery/repo";
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import { QUIZ_PROMPT_VERSION, QUIZ_SYSTEM_PROMPT } from "./prompt";
@@ -24,6 +24,10 @@ export interface QuizState {
   expired: boolean;
   /** Résultat, une fois le quiz passé. */
   result: QuizResult | null;
+  /** Cours reçu d'une compétence fusionnée : aucun quiz avant sa mise à jour, il ne couvre pas la compétence élargie. */
+  stale: boolean;
+  /** Le projet pratique est déjà validé. */
+  projectDone: boolean;
   /** Titre et site de chaque source, pour la correction. */
   sources: Record<string, string>;
   pending: boolean;
@@ -124,8 +128,8 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
   const write = async ({ lessonId, quizId }: Payload): Promise<HandlerResult> => {
     const [row] = await db.all<{ skillId: string }>("SELECT skill_id AS skillId FROM lesson WHERE id = ?", [lessonId]);
     const lesson = row ? await latestLesson(row.skillId) : null;
-    // Cours retiré ou réécrit entre-temps, ou tâche rejouée après une coupure : rien à payer.
-    if (!lesson || lesson.id !== lessonId || lesson.quiz?.id === quizId) return { status: "done" };
+    // Cours retiré, réécrit ou reçu d'une fusion entre-temps, ou tâche rejouée après une coupure : rien à payer.
+    if (!lesson || lesson.stale || lesson.id !== lessonId || lesson.quiz?.id === quizId) return { status: "done" };
     /** Échec définitif : relancer donnerait le même résultat et coûterait un appel. */
     const giveUp = (message: string): HandlerResult => {
       failures.set(lessonId, message);
@@ -176,7 +180,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const questions = !lesson.quiz ? [] : attempt ? lesson.quiz.questions.filter((q) => asked.has(q.id)) : live(lesson.quiz, dossier);
       const pending = await isPending(lesson.id);
       return {
-        quizId: lesson.quiz?.id ?? null, questions, pending,
+        quizId: lesson.quiz?.id ?? null, questions, pending, stale: lesson.stale, projectDone: (await passedSteps(db, skillId)).project,
         expired: lesson.quiz !== null && !attempt && questions.length < MIN_QUESTIONS,
         result: attempt
           ? {
@@ -190,7 +194,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
     },
     request: (skillId) => once(`demande ${skillId}`, async () => {
       const lesson = await latestLesson(skillId);
-      if (!lesson || (await isPending(lesson.id))) return;
+      if (!lesson || lesson.stale || (await isPending(lesson.id))) return;
       failures.delete(lesson.id);
       await deps.queue.enqueue("quiz", { lessonId: lesson.id, quizId: deps.newId() } satisfies Payload);
       void deps.kick();
@@ -200,6 +204,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const lesson = await latestLesson(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson?.quiz || lesson.quiz.id !== quizId || !dossier) throw new Error("ce quiz a été remplacé.");
+      if (lesson.stale) throw new Error("la compétence a été fusionnée : mets d'abord son cours à jour.");
       const done = await attemptOf(quizId);
       if (done) return settle(lesson, JSON.parse(done.answers) as AttemptAnswer[], done.score);
       const questions = live(lesson.quiz, dossier);
