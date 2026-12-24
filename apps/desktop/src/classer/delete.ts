@@ -27,9 +27,13 @@ export async function deleteImport(db: Db, id: string, deps: StatusDeps): Promis
 
   const skills = await db.all<{ id: string }>(`SELECT DISTINCT skill_id AS id FROM skill_claim WHERE claim_id IN (${CLAIMS})`, [id]);
 
-  // Ce que ce contenu remplaçait retrouve le statut qu'il avait avant.
+  // Ce que ce contenu remplaçait, ou qui avait perdu un arbitrage contre lui seul, retrouve le statut qu'il avait avant.
+  const RIVAL = `FROM claim_relation r JOIN claim o ON o.id = CASE WHEN r.from_id = claim.id THEN r.to_id ELSE r.from_id END
+    WHERE claim.id IN (r.from_id, r.to_id) AND r.type IN ('contradicts','replaces')`;
   const replaced = await db.all<{ id: string; status: ClaimStatus }>(
-    `SELECT id, status FROM claim WHERE item_id <> ? AND superseded_by IN (${CLAIMS})`, [id, id]);
+    `SELECT id, status FROM claim WHERE item_id <> ? AND (superseded_by IN (${CLAIMS})
+       OR (status = 'rejected' AND superseded_by IS NULL AND EXISTS (SELECT 1 ${RIVAL} AND o.item_id = ?)
+         AND NOT EXISTS (SELECT 1 ${RIVAL} AND o.item_id <> ? AND o.status NOT IN ('rejected','obsolete'))))`, [id, id, id, id]);
   for (const c of replaced) {
     const [event] = await db.all<{ old: ClaimStatus | null }>(
       "SELECT old_status AS old FROM claim_event WHERE claim_id = ? AND new_status = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id, c.status]);

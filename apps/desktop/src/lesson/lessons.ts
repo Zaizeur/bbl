@@ -50,10 +50,12 @@ interface Payload {
   lessonId: string;
 }
 
-/** Une preuve du passage ou du schéma n'est plus sûre (contestée, obsolète, écartée ou retirée de la compétence). */
+/** Une preuve du passage ou du schéma n'est plus sûre (contestée, obsolète, écartée, ou de source supprimée ou retirée de la compétence). */
 export function isUnsafe(p: Proof, d: Dossier): boolean {
   const usable = new Set(d.claims.filter(isUsable).map((c) => c.id));
-  return p.claimIds.some((id) => !usable.has(id)) || (p.quote !== null && isBlockedQuote(p.quote.text, d));
+  const { quote } = p;
+  return p.claimIds.some((id) => !usable.has(id))
+    || (quote !== null && (!d.items.some((i) => i.id === quote.itemId) || isBlockedQuote(quote.text, d)));
 }
 
 function parseCourse(json: string | null): Course | null {

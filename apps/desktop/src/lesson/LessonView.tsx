@@ -63,7 +63,7 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
   ));
   const passage = (p: Passage, i: number) => {
     if (isUnsafe(p, d)) {
-      return <p key={i} className="text-sm italic text-[var(--color-text-2)]">Passage masqué : sa source est maintenant contestée, obsolète ou écartée.</p>;
+      return <p key={i} className="text-sm italic text-[var(--color-text-2)]">Passage masqué : sa source est maintenant contestée, obsolète, écartée ou supprimée.</p>;
     }
     return (
       <div key={i} className="flex flex-col gap-2">
