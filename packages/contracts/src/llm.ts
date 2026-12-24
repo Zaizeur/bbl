@@ -76,6 +76,11 @@ export interface LlmRequest<T> {
   input: string;
   /** Envoyées après `input`, dans l'ordre. */
   images?: LlmImage[];
+  /**
+   * Seul le Vérificateur web s'en sert : donne WebSearch et WebFetch, la lecture de pages étant
+   * limitée à ces hôtes. Sans ce champ, l'appel n'a aucun outil.
+   */
+  web?: { domains: string[] };
   schema: z.ZodType<T>;
   signal?: AbortSignal;
 }
