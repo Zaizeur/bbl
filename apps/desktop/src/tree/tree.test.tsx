@@ -80,6 +80,20 @@ test("un graphe qui plante (pas de WebGL) laisse la liste utilisable", async () 
   quiet.mockRestore();
 });
 
+test("« Ouvrir le cours » n'apparaît que pour une vraie compétence", async () => {
+  const opened: string[] = [];
+  const Graph = () => null;
+  const skill = { ...demoTree().skills[0]!, id: "s1", title: "Ma compétence" };
+  const { unmount } = render(<TreeView load={async () => ({ skills: [skill], edges: [], demo: false })} Graph={Graph} onOpenCourse={(id) => opened.push(id)} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Ma compétence/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Ouvrir le cours" }));
+  expect(opened).toEqual(["s1"]);
+  unmount();
+  render(<TreeView load={async () => ({ ...demoTree(), skills: [skill] })} Graph={Graph} onOpenCourse={(id) => opened.push(id)} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Ma compétence/ }));
+  expect(screen.queryByRole("button", { name: "Ouvrir le cours" })).toBeNull();
+});
+
 function twoSkills() {
   const { sqlite, db } = database();
   sqlite.exec(`PRAGMA foreign_keys = ON;

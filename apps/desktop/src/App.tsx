@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { InboxView } from "./classer/InboxView";
 import { startClasser, type Classer } from "./classer/runtime";
 import { HomeView, loadHome } from "./home/HomeView";
+import { LessonView } from "./lesson/LessonView";
 import { ClaudeCodeProvider } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
@@ -37,6 +38,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
   const updates = useUpdates(updateBackend);
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
+  const [lessonSkill, setLessonSkill] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // La file reprend dès l'ouverture de l'app, même sans passer par la boîte de réception.
   useEffect(() => {
@@ -56,11 +58,17 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
   return (
     <AppShell
       banner={<UpdateNotice updates={updates} />}
-      render={(id) => {
+      render={(id, go) => {
         if (id === "settings") return <><UpdateSettings updates={updates} /><AgentSettingsView /></>;
         if (id === "home") return <HomeView load={home} />;
-        if (id === "tree") return <TreeView load={tree} edit={treeEdit} />;
-        if (id !== "inbox") return undefined;
+        if (id === "tree") {
+          return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
+            setLessonSkill(skillId);
+            go("lesson");
+          }} />;
+        }
+        if (id !== "inbox" && id !== "lesson") return undefined;
+        if (classer && id === "lesson") return <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill} />;
         if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} retry={classer.retry} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
