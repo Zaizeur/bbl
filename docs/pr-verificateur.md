@@ -8,3 +8,4 @@
 - **Pannes** : limite d'abonnement → la relecture attend, sans repayer l'Auteur (tant que l'app reste ouverte). Appel annulé → repris, rien n’est enregistré. Autre panne ou agent désactivé → cours gardé, annoncé « non relu ».
 - **Hors périmètre** : clés des quiz, relecture des anciens cours, réécriture des passages.
 - **Tests** : entrée, verdicts, refus, file (limite, panne, désactivé), écran, quiz.
+- **Mesure** (24 déc., Sonnet 5.6 low) : 27 erreurs plantées sur 27 signalées (les 11 points interdits retirés), 14 signalements sur 383 éléments intacts. Haiku medium détecte autant. Limites : erreurs assez franches, écrites par l’auteur du prompt, un essai par cours.
