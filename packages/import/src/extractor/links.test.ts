@@ -25,15 +25,16 @@ const near = (slug: string) => ({ slug, relation: "neighbor" as const });
 
 describe("linkSkill", () => {
   test("oriente les prérequis dans les deux sens et garde le voisinage", async () => {
-    await linkSkill(db, "b", [needs("a"), unlocks("c"), near("d")]);
+    await linkSkill(db, "b", [needs("a"), unlocks("c")]);
+    await linkSkill(db, "b", [near("d")]);
     expect(edges()).toEqual(["AprerequisiteB", "BneighborD", "BprerequisiteC"]);
   });
 
-  test("ignore slug inconnu et soi-même, s'arrête à trois liens, se rejoue", async () => {
+  test("ignore slug inconnu et soi-même, s'arrête à deux liens, se rejoue", async () => {
     const links = [needs("inconnu"), near("a"), near("b"), near("c"), near("d"), near("e")];
     await linkSkill(db, "a", links);
     await linkSkill(db, "a", links);
-    expect(edges()).toEqual(["AneighborB", "AneighborC", "AneighborD"]);
+    expect(edges()).toEqual(["AneighborB", "AneighborC"]);
   });
 
   test("un seul lien par paire, même proposé à l'envers", async () => {

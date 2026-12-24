@@ -1,7 +1,7 @@
 import type { SqlDb } from "../repo";
 import type { ExtractorOutput } from "./schema";
 
-const MAX_LINKS = 3;
+const MAX_LINKS = 2;
 
 /**
  * Relie la compétence `slug` à d'autres déjà dans l'arbre. Le modèle propose, le code tranche :
