@@ -59,7 +59,7 @@ export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
         diode: computeDiode({
           mastery: masteryOf.get(s.id) ?? null,
           claims: claimsOf.get(s.id) ?? [],
-          // Sans calcul FSRS pour l'instant : une carte échue vaut « souvenir sous 90 % ».
+          // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
           retrievability: due === undefined ? null : Date.parse(due) <= now.getTime() ? 0 : 1,
         }),
       };
