@@ -27,10 +27,18 @@ const DraftBase = z.object({
 const Choices = z.array(z.object({ text: z.string().min(1).max(600), correct: z.boolean(), why: z.string().min(1).max(900) })).length(4);
 const Steps = z.array(z.object({ text: z.string().min(1).max(300), why: z.string().min(1).max(600) })).min(3).max(6);
 
+const Short = {
+  /** Réponse modèle, montrée à la correction. */
+  expected: z.string().min(1).max(600),
+  /** Points sans lesquels la réponse est fausse. */
+  criteria: z.array(z.string().min(1).max(250)).min(1).max(3),
+};
+
 /** Le quiz tel que le modèle le rend : rien n'est encore contrôlé. */
 export const QuizDraft = z.object({
   choices: z.array(DraftBase.extend({ options: Choices })).min(3).max(12),
   orders: z.array(DraftBase.extend({ steps: Steps })).max(2),
+  shorts: z.array(DraftBase.extend(Short)).max(3),
 });
 export type QuizDraft = z.infer<typeof QuizDraft>;
 
@@ -45,6 +53,7 @@ const Base = DraftBase.omit({ refs: true }).extend({
 export const Question = z.discriminatedUnion("kind", [
   Base.extend({ kind: z.literal("choice"), options: Choices }),
   Base.extend({ kind: z.literal("order"), steps: Steps }),
+  Base.extend({ kind: z.literal("short"), ...Short }),
 ]);
 export type Question = z.infer<typeof Question>;
 
@@ -123,23 +132,26 @@ export function checkQuiz(draft: QuizDraft, course: Course, d: Dossier, newId: (
 
   const fault = (q: Question): string | null => {
     const stem = `${q.question} ${q.material ?? ""}`;
-    const answers = q.kind === "choice" ? q.options : q.steps;
+    const answers = q.kind === "choice" ? q.options : q.kind === "order" ? q.steps : [];
     if (new Set(answers.map((a) => normalizeForQuote(a.text).toLowerCase())).size < answers.length) return "deux réponses identiques";
-    let truths: { text: string; why: string }[] = answers;
+    let truths: string[] = q.kind === "short" ? [q.expected, ...q.criteria] : answers.flatMap((a) => [a.text, a.why]);
     if (q.kind === "choice") {
       const right = q.options.filter((o) => o.correct);
       if (right.length !== 1) return "pas exactement une bonne réponse";
       if (right[0]!.text.length > MAX_LENGTH_RATIO * Math.max(...q.options.filter((o) => !o.correct).map((o) => o.text.length))) {
         return "bonne réponse trahie par sa longueur";
       }
-      truths = right;
+      truths = [right[0]!.text, right[0]!.why];
     }
     const known = new Set([stem, ...q.support.flatMap((s) => [
       s.text, s.quote?.text ?? "", ...s.claimIds.flatMap((id) => { const c = claims.get(id); return c ? [c.text, c.quote] : []; }),
     ])].flatMap(numbersIn).flat());
-    const asserted = [q.explanation, ...truths.flatMap((t) => [t.text, t.why])];
+    const asserted = [q.explanation, ...truths];
     if (!asserted.flatMap(numbersIn).every((readings) => readings.some((n) => known.has(n)))) return "chiffre absent des preuves";
-    if ([stem, q.explanation, ...answers.flatMap((a) => [`${stem} ${a.text}`, a.why])].some((t) => echoesExcluded(t, d))) return "point interdit";
+    const said = q.kind === "short"
+      ? [q.expected, `${stem} ${q.expected}`, ...q.criteria]
+      : answers.flatMap((a) => [`${stem} ${a.text}`, a.why]);
+    if ([stem, q.explanation, ...said].some((t) => echoesExcluded(t, d))) return "point interdit";
     return null;
   };
   const keep = <T extends { refs: string[]; question: string }>(draftQuestion: T, build: (q: Omit<T, "refs"> & Pick<Question, "id" | "support">) => Question): Question[] => {
@@ -157,6 +169,7 @@ export function checkQuiz(draft: QuizDraft, course: Course, d: Dossier, newId: (
   const questions = [
     ...draft.choices.flatMap((c) => keep(c, (q) => ({ ...q, kind: "choice" }))),
     ...draft.orders.flatMap((o) => keep(o, (q) => ({ ...q, kind: "order" }))),
+    ...draft.shorts.flatMap((s) => keep(s, (q) => ({ ...q, kind: "short" }))),
   ];
   const total = questions.length + rejected.length;
   const refusal = rejected.length > total * MAX_REJECTED
@@ -171,7 +184,7 @@ export function checkQuiz(draft: QuizDraft, course: Course, d: Dossier, newId: (
 
 /** Ordre d'affichage des réponses : mélangé, mais stable pour une même question. Jamais l'ordre d'origine. */
 export function displayOrder(q: Question): number[] {
-  const n = q.kind === "choice" ? q.options.length : q.steps.length;
+  const n = q.kind === "choice" ? q.options.length : q.kind === "order" ? q.steps.length : 0;
   let seed = [...q.id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
   const order = Array.from({ length: n }, (_, i) => i);
   for (let i = n - 1; i > 0; i--) {
@@ -184,11 +197,13 @@ export function displayOrder(q: Question): number[] {
   return order;
 }
 
-/** Réponse donnée : rang d'origine de l'option choisie, ou rangs d'origine des étapes dans l'ordre proposé. */
-export type Answer = number | number[];
+/** Réponse donnée : rang d'origine de l'option choisie, rangs d'origine des étapes dans l'ordre proposé, ou texte écrit. */
+export type Answer = number | number[] | string;
 export type Answers = Record<string, Answer>;
 
+/** Correction en code. Une réponse écrite ne se juge pas ici : voir `grade.ts`. */
 export function isCorrect(q: Question, answer: Answer | undefined): boolean {
+  if (q.kind === "short") return false;
   if (q.kind === "choice") return typeof answer === "number" && q.options[answer]?.correct === true;
   return Array.isArray(answer) && answer.length === q.steps.length && answer.every((v, i) => v === i);
 }

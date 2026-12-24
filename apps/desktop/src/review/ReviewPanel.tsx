@@ -38,6 +38,23 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
   // Une remise en ordre a toujours une réponse : l’ordre affiché.
   const given = current && (session.answer ?? (current.question.kind === "order" ? displayOrder(current.question) : undefined));
 
+  const short = current?.question.kind === "short";
+  // Une réponse écrite s'affiche à côté de la réponse attendue avant d'être notée par la personne.
+  const reveal = () => setSession((s) => s && { ...s, corrected: true });
+  const selfGrade = async (ok: boolean) => {
+    if (!current || given === undefined) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await reviews.answer(current.cardId, current.question, given, ok);
+      setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, right: s.right + Number(ok) } : s);
+      if (session.at + 1 === session.questions.length) void refresh();
+    } catch (e) {
+      setError(`Réponse non enregistrée : ${String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
   const submit = async () => {
     if (!current || given === undefined) return;
     setError(null);
@@ -91,7 +108,14 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
             ? <Corrected key={current.cardId} q={current.question} answer={session.answer} sources={current.sources} />
             : <fieldset disabled={saving}><Asked key={current.cardId} q={current.question} answer={session.answer} onAnswer={(answer) => setSession({ ...session, answer })} /></fieldset>}
           <div className="flex gap-2">
-            {session.corrected
+            {short && session.corrected ? (
+              <>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade(true)}>J’avais juste</button>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade(false)}>J’avais faux</button>
+              </>
+            ) : short ? (
+              <button type="button" className={buttonClass} disabled={typeof given !== "string" || !given.trim()} onClick={reveal}>Voir la réponse attendue</button>
+            ) : session.corrected
               ? <button type="button" className={buttonClass} onClick={next}>{session.at + 1 < session.questions.length ? "Question suivante" : "Voir le bilan"}</button>
               : <button type="button" className={buttonClass} disabled={saving || given === undefined} onClick={() => void submit()}>Valider</button>}
             <button type="button" className={buttonClass} onClick={close}>Arrêter</button>

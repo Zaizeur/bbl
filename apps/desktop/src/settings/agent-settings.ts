@@ -14,7 +14,7 @@ export const AGENT_LABELS: Record<AgentIdT, { label: string; stage: string; role
 };
 
 /** Agents réellement appelés par l'app : les autres n'auraient aucun effet. */
-export const ACTIVE_AGENTS: AgentIdT[] = ["extractor", "relation_judge", "author", "pedagogy_verifier", "designer", "reviewer"];
+export const ACTIVE_AGENTS: AgentIdT[] = ["extractor", "relation_judge", "author", "pedagogy_verifier", "grader", "designer", "reviewer"];
 
 export const PRESET_LABELS: Record<z.infer<typeof Preset>, string> = {
   economy: "Économe",
