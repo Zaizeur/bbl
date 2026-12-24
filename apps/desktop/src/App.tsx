@@ -1,7 +1,8 @@
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
-import { Capture } from "./capture/Capture";
+import { Capture, CaptureBookmark } from "./capture/Capture";
+import { tauriLinks } from "./capture/link";
 import { InboxView } from "./classer/InboxView";
 import { syncProfile } from "./classer/classer";
 import { startClasser, type Classer } from "./classer/runtime";
@@ -84,6 +85,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
                 setOnboarding(next);
               }} />
               <AgentSettingsView />
+              <CaptureBookmark />
             </>
           );
         }
@@ -113,7 +115,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
     />
-    <Capture submit={classer?.submit} submitImage={classer?.submitImage} submitPdf={classer?.submitPdf} />
+    <Capture submit={classer?.submit} submitImage={classer?.submitImage} submitPdf={classer?.submitPdf} links={tauriLinks} />
     </>
   );
 }

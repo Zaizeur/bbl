@@ -1,7 +1,8 @@
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { InboxView } from "../classer/InboxView";
 import { Capture } from "./Capture";
+import { parseCaptureLink } from "./link";
 
 afterEach(cleanup);
 
@@ -108,4 +109,35 @@ test("un dépôt pendant l'envoi n'est pas effacé en silence", async () => {
   expect(field().value).toBe("premier");
   finish();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("un lien bbl:// ne retient qu'une adresse web", () => {
+  expect(parseCaptureLink("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx%3Fq%3D1")).toBe("https://a.dev/x?q=1");
+  expect(parseCaptureLink("bbl://ajouter/?url=https%3A%2F%2Fa.dev%2F%0Atexte")).toBe("https://a.dev/texte");
+  for (const bad of ["bbl://ajouter?url=file%3A%2F%2F%2Fc%3A%2Fx", "bbl://ajouter?url=javascript%3Aalert(1)", "bbl://supprimer?url=https%3A%2F%2Fa.dev", "bbl://ajouter", "https://a.dev", "n'importe quoi"]) {
+    expect(parseCaptureLink(bad)).toBeNull();
+  }
+});
+
+test("les liens bbl:// attendent « Importer », un import chacun, y compris celui arrivé pendant l'envoi", async () => {
+  let finish!: () => void;
+  const submit = vi.fn((_: string) => new Promise<{ message: string; accepted: boolean }>((r) => (finish = () => r({ message: "ok", accepted: true }))));
+  let send!: (link: string) => void;
+  render(<Capture submit={submit} links={async (onLink) => ((send = onLink), () => {})} />);
+  const link = (path: string) => act(() => send(`bbl://ajouter?url=https%3A%2F%2Fa.dev%2F${path}`));
+  link("x");
+  link("x");
+  expect(screen.getByRole("list", { name: "Liens reçus" }).children).toHaveLength(1);
+  expect(screen.getByRole("alert").textContent).toContain("vérifie");
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(importButton());
+  link("y");
+  await act(async () => finish());
+  expect(submit.mock.calls).toEqual([["https://a.dev/x"]]);
+  expect(screen.getByRole("list", { name: "Liens reçus" }).textContent).toContain("https://a.dev/y");
+  expect(screen.getByRole("alert").textContent).toContain("pendant l'envoi");
+  fireEvent.click(importButton());
+  await act(async () => finish());
+  expect(submit).toHaveBeenLastCalledWith("https://a.dev/y");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

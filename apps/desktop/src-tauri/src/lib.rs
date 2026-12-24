@@ -2,6 +2,7 @@ mod claude;
 mod fetch;
 mod practice;
 
+use tauri::Manager;
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 /// Version de l'app exposée à la webview (sert de test de fumée de l'IPC).
@@ -93,6 +94,14 @@ fn migrations() -> Vec<Migration> {
 pub fn run() {
     let context = tauri::generate_context!();
     let mut builder = tauri::Builder::default()
+        // En premier : un second lancement (lien bbl://) passe la main à la fenêtre déjà ouverte.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
         // Utilisé par Rust seulement : aucune permission de dialogue n'est donnée à la webview.
         .plugin(tauri_plugin_dialog::init());

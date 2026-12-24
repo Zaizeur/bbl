@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Submission } from "../classer/InboxView";
+import { BOOKMARKLET, parseCaptureLink, type LinkSource } from "./link";
 
 export interface CaptureProps {
   submit?(value: string): Promise<Submission>;
   submitImage?(fileName: string, file: Blob): Promise<Submission>;
   submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Liens `bbl://` venus du navigateur. */
+  links?: LinkSource;
 }
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -24,10 +27,13 @@ function droppedText(data: DataTransfer): string {
  * Capture en un geste : Ctrl+K, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
  * Rien n'est enregistré ni analysé avant « Importer » ; le presse-papiers n'est lu qu'au collage.
  */
-export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
+export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  // Les liens reçus du navigateur restent à part : chacun est un import, jamais mêlé au texte saisi.
+  const [received, setReceived] = useState<string[]>([]);
+  const arrived = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -95,6 +101,27 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
   }, []);
 
   useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    links?.((link) => {
+      const url = parseCaptureLink(link);
+      if (!url || gone) return;
+      setOpen(true);
+      if (sending.current) arrived.current = true;
+      // Le même lien reçu deux fois ne compte qu'une fois.
+      setReceived((r) => (r.includes(url) ? r : [...r, url]));
+      setMessage("Lien reçu du navigateur : vérifie-le, puis « Importer ».");
+    }).then(
+      (off) => (gone ? off() : void (stop = off)),
+      () => {},
+    );
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, []);
+
+  useEffect(() => {
     if (open) field.current?.focus();
   }, [open]);
 
@@ -102,12 +129,16 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
     setOpen(false);
     setText("");
     setFiles([]);
+    setReceived([]);
     setMessage(null);
   };
 
+  const empty = !text.trim() && files.length === 0 && received.length === 0;
+
   const send = async () => {
-    if (!ready || sending.current || (!text.trim() && files.length === 0)) return;
+    if (!ready || sending.current || empty) return;
     sending.current = true;
+    arrived.current = false;
     setBusy(true);
     // Ce qui est accepté quitte la fenêtre ; le reste y reste pour réessayer.
     let done = "";
@@ -120,6 +151,9 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
     };
     const value = text.trim();
     if (value && (await attempt(() => submit!(value)))) setText("");
+    for (const url of received) {
+      if (await attempt(() => submit!(url))) setReceived((r) => r.filter((other) => other !== url));
+    }
     for (const file of files) {
       const ok = await attempt(async () => {
         const name = file.name || "Image collée";
@@ -130,8 +164,8 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
     }
     sending.current = false;
     setBusy(false);
-    setMessage(failed ?? done);
-    if (failed === null) setOpen(false);
+    setMessage(failed ?? (arrived.current ? "Un lien est arrivé pendant l'envoi : importe-le aussi." : done));
+    if (failed === null && !arrived.current) setOpen(false);
   };
 
   if (!open) {
@@ -169,6 +203,17 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
             add("", images);
           }}
           className="rounded-lg bg-black/20 p-3 text-sm" />
+        {received.length > 0 && (
+          <ul aria-label="Liens reçus" className="flex flex-col gap-1">
+            {received.map((url) => (
+              <li key={url} className="flex items-center justify-between gap-3 text-sm">
+                <span className="break-all">{url}</span>
+                <button type="button" disabled={busy} onClick={() => setReceived((r) => r.filter((other) => other !== url))}
+                  aria-label={`Retirer : ${url}`} className="rounded-lg px-2 py-1">Retirer</button>
+              </li>
+            ))}
+          </ul>
+        )}
         {files.length > 0 && (
           <ul aria-label="Fichiers à importer" className="flex flex-col gap-1">
             {files.map((file, i) => (
@@ -186,12 +231,25 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
         {message && <p role="alert" className="text-sm">{message}</p>}
         {!ready && <p role="status" className="text-sm">La base locale n'est pas encore ouverte.</p>}
         <div className="flex gap-2">
-          <button type="submit" disabled={busy || !ready || (!text.trim() && files.length === 0)} className="glass-2 rounded-lg px-4 py-2 text-sm disabled:opacity-50">
+          <button type="submit" disabled={busy || !ready || empty} className="glass-2 rounded-lg px-4 py-2 text-sm disabled:opacity-50">
             Importer
           </button>
           <button type="button" disabled={busy} onClick={cancel} className="rounded-lg px-4 py-2 text-sm">Annuler</button>
         </div>
       </form>
     </div>
+  );
+}
+
+/** Réglages : le favori à créer dans le navigateur. */
+export function CaptureBookmark() {
+  return (
+    <section aria-labelledby="bookmark-title" className="glass-1 flex flex-col gap-2 rounded-2xl p-6">
+      <h2 id="bookmark-title" className="text-base font-semibold">Envoyer une page depuis ton navigateur</h2>
+      <label htmlFor="bookmarklet" className="text-sm">
+        Crée un favori et colle cette ligne à la place de son adresse. Un clic dessus ouvre BBL avec la page en cours ; rien n'est importé sans ton accord.
+      </label>
+      <input id="bookmarklet" readOnly value={BOOKMARKLET} onFocus={(e) => e.target.select()} className="rounded-lg bg-black/20 p-3 font-mono text-xs" />
+    </section>
   );
 }
