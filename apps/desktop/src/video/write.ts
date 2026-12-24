@@ -68,6 +68,10 @@ export function buildVideoInput(course: Course, d: Dossier, project: Project | n
   ].join("\n");
 }
 
+/** « 11,3K » dans une preuve se dit « 11 300 » à voix haute. */
+const spelledOut = (s: string) =>
+  s.replace(/(\d+(?:[.,]\d+)?)\s?k(?![\p{L}\d])/giu, (_, n: string) => String(Math.round(Number(n.replace(",", ".")) * 1000)));
+
 export interface CheckedVideo {
   scenes: Scene[];
   rejected: { heading: string; reason: string }[];
@@ -111,7 +115,7 @@ export function checkVideo(draft: VideoDraft, course: Course, d: Dossier, projec
       ...(s.act === "practice" && project ? projectLines(project) : []),
     ];
     // « 3 étapes » compte ce que la scène montre : ce n'est pas un chiffre à prouver.
-    const known = new Set([String(count), ...evidence.flatMap(numbersIn).flat()]);
+    const known = new Set([String(count), ...evidence.flatMap((t) => [t, spelledOut(t)]).flatMap(numbersIn).flat()]);
     if (!texts.map((t) => withoutKnownVersions(t, titles)).flatMap(numbersIn).every((readings) => readings.some((n) => known.has(n)))) return "chiffre absent des preuves";
     if ([...texts, s.beats.map((b) => b.say).join(" ")].some((t) => echoesExcluded(t, d))) return "point interdit";
 

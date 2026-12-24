@@ -135,6 +135,14 @@ test("un chiffre du mini-projet est permis dans la pratique seulement", async ()
   expect((await check(draft(scene(say)), PROJECT)).rejected).toHaveLength(1);
 });
 
+test("« 11,3K » dans le cours peut se dire « 11 300 », pas un autre chiffre", async () => {
+  const course = { ...COURSE, concept: COURSE.concept.map((c) => ({ ...c, passages: c.passages.map((p) => ({ ...p, text: `${p.text} Soit 11,3K tokens.` })) })) };
+  const say = (text: string) => draft(scene({ beats: [{ say: text, item: 1 }] }));
+  const d = (await loadDossier(database().db, "cache"))!;
+  expect(checkVideo(say("Il démarre à 11 300 tokens."), course, d, null).rejected).toEqual([]);
+  expect(checkVideo(say("Il démarre à 11 000 tokens."), course, d, null).rejected).toHaveLength(1);
+});
+
 test("refuse une vidéo trop trouée, sans appui ou sans pratique", async () => {
   const bad = scene({ refs: ["P9"] });
   expect((await check(draft(bad, bad, bad))).refusal).toContain("3 scènes sur 8");
