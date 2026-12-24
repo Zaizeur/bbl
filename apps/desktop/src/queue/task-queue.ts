@@ -7,7 +7,7 @@ export interface Db {
 }
 
 /** Priorités de la spec : plus petit = plus urgent. */
-export const PRIORITY = { grade: 0, review: 0, lesson: 1, quiz: 2, project: 2, video: 3, import: 4, classify: 4 } as const;
+export const PRIORITY = { grade: 0, review: 0, lesson: 1, quiz: 2, project: 2, video: 3, import: 4, classify: 4, transcribe: 4 } as const;
 export type TaskKind = keyof typeof PRIORITY;
 
 /**
