@@ -160,7 +160,7 @@ describe("Juge de relations et journal des statuts", () => {
   test("coupure entre la relation et les statuts : la reprise les applique, sans nouvel appel", async () => {
     const { sql, sqlite, deps, claim } = setup("B", "A", null);
     sqlite.exec("INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('c-new','c-old','replaces','Nouvelle limite.')");
-    expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ judged: 0, changes: 1 });
+    expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ judged: 1, changes: 1 });
     expect(claim("c-old")).toEqual({ status: "obsolete", superseded_by: "c-new" });
     expect(deps.provider.calls).toHaveLength(0);
   });

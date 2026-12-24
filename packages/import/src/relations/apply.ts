@@ -85,7 +85,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     }
   }
   changes += await corroborate(db, fresh.map((c) => c.id), deps);
-  return { pairs: pairs.length, judged: judged.length, failed, changes, usage, rateLimited };
+  return { pairs: pairs.length, judged: again.length + judged.length, failed, changes, usage, rateLimited };
 }
 
 /** Annule un changement de statut : restaure l'état précédent, journalise l'annulation. */
