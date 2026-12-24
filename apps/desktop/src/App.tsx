@@ -19,6 +19,7 @@ import { openAppDb } from "./db/app-db";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
 import { TreeView } from "./tree/TreeView";
+import { VideoPanel } from "./video/VideoPanel";
 import { tauriUpdates, useUpdates, type UpdateBackend } from "./updates/updates";
 import { UpdateNotice, UpdateSettings } from "./updates/UpdateViews";
 
@@ -95,7 +96,8 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">
-              <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill} />
+              <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill}
+                video={lessonSkill && <VideoPanel key={lessonSkill} videos={classer.videos} skillId={lessonSkill} />} />
               {lessonSkill && <QuizPanel key={lessonSkill} quizzes={classer.quizzes} skillId={lessonSkill} />}
             </div>
           );

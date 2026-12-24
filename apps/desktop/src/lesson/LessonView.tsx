@@ -138,10 +138,12 @@ export interface LessonViewProps {
   lessons: Lessons;
   skillId: string | null;
   onSelect(skillId: string): void;
+  /** Vidéo de la compétence, entre le choix et le cours. */
+  video?: ReactNode;
 }
 
 /** Écran Leçon : choix de la compétence, puis son cours écrit. */
-export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
+export function LessonView({ lessons, skillId, onSelect, video }: LessonViewProps) {
   const [skills, setSkills] = useState<SkillChoice[] | null>(null);
   const [state, setState] = useState<LessonState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -210,6 +212,7 @@ export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
           </>
         )}
       </GlassPanel>
+      {state?.course && video}
       {state?.course && <GlassPanel aria-label="Cours"><CourseText course={state.course} dossier={state.dossier} /></GlassPanel>}
     </div>
   );

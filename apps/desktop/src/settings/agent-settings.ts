@@ -6,7 +6,7 @@ export const AGENT_LABELS: Record<AgentIdT, { label: string; stage: string; role
   extractor: { label: "Extracteur", stage: "Classer", role: "Résumé, affirmations citées, typologie et place dans l’arbre." },
   relation_judge: { label: "Juge de relations", stage: "Classer", role: "Confirme, contredit ou remplace les affirmations proches." },
   web_verifier: { label: "Vérificateur web", stage: "Classer", role: "Vérifie à la demande une affirmation contestée." },
-  author: { label: "Auteur", stage: "Enseigner", role: "Cours et quiz." },
+  author: { label: "Auteur", stage: "Enseigner", role: "Cours, vidéo et quiz." },
   pedagogy_verifier: { label: "Vérificateur pédagogique", stage: "Enseigner", role: "Relit chaque cours : ce qu’il affirme doit être dans tes sources." },
   grader: { label: "Correcteur", stage: "Enseigner", role: "Corrige les réponses ouvertes et explique l’erreur." },
   designer: { label: "Concepteur", stage: "Pratiquer", role: "Mini-projet, vérifications et solution de référence." },

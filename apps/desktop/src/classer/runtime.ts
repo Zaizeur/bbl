@@ -8,6 +8,7 @@ import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { createQuizzes, type Quizzes } from "../quiz/quizzes";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
+import { createVideos, type Videos } from "../video/videos";
 import { attachUnattached, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { submitMessage, type Submission } from "./InboxView";
 
@@ -34,6 +35,8 @@ export interface Classer {
   practices: Practices;
   /** Quiz des cours, servis par la même file. */
   quizzes: Quizzes;
+  /** Vidéos des cours, servies par la même file. */
+  videos: Videos;
 }
 
 type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings"> & { workspace: Workspace };
@@ -131,11 +134,12 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   const lessons = createLessons(teaching);
   const practices = createPractices({ ...teaching, workspace: platform.workspace, now: deps.now });
   const quizzes = createQuizzes(teaching);
+  const videos = createVideos(teaching);
 
   const retrying = new Set<string>();
   let attaching: Promise<unknown> | null = null;
   const api: Classer = {
-    lessons, practices, quizzes,
+    lessons, practices, quizzes, videos,
     unattached: async () => (await listUnattached(platform.db)).length,
     attach: async () => {
       // Un double clic partage le même passage, pour ne rien mettre deux fois en file.
