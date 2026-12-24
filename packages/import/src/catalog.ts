@@ -12,6 +12,8 @@ export interface Publisher {
   /** Organisations officielles sur les hébergeurs partagés (en minuscules). */
   github?: readonly string[];
   huggingface?: readonly string[];
+  /** Pages proposées à l'import depuis l'écran Sources (adresses vérifiées le 24 décembre 2026). */
+  pages: readonly { label: string; url: string }[];
 }
 
 export const PUBLISHERS: readonly Publisher[] = [
@@ -21,18 +23,31 @@ export const PUBLISHERS: readonly Publisher[] = [
     hosts: ["anthropic.com", "claude.com", "platform.claude.com", "code.claude.com", "support.claude.com",
       "docs.claude.com", "docs.anthropic.com", "support.anthropic.com"],
     github: ["anthropics"],
+    pages: [
+      { label: "Claude Code : vue d'ensemble", url: "https://code.claude.com/docs/en/overview" },
+      { label: "Bonnes pratiques de prompt", url: "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices" },
+      { label: "Claude Code sur GitHub", url: "https://github.com/anthropics/claude-code" },
+    ],
   },
   {
     name: "OpenAI",
     products: ["OpenAI", "GPT", "ChatGPT", "Codex", "Sora", "Whisper", "DALL-E", "o1", "o3", "o4"],
     hosts: ["openai.com", "developers.openai.com", "platform.openai.com", "help.openai.com", "cookbook.openai.com"],
     github: ["openai"],
+    pages: [
+      { label: "Guide de prompt", url: "https://developers.openai.com/api/docs/guides/prompt-guidance" },
+    ],
   },
   {
     name: "Google",
     products: ["Google", "Gemini", "Gemma", "Veo", "Imagen"],
     hosts: ["ai.google.dev", "deepmind.google", "blog.google", "developers.googleblog.com"],
     github: ["google-gemini"],
+    pages: [
+      { label: "Gemini API : notes de version", url: "https://ai.google.dev/gemini-api/docs/changelog" },
+      { label: "Stratégies de prompt", url: "https://ai.google.dev/gemini-api/docs/prompting-strategies" },
+      { label: "Gemini CLI sur GitHub", url: "https://github.com/google-gemini/gemini-cli" },
+    ],
   },
   {
     name: "Mistral",
@@ -40,13 +55,19 @@ export const PUBLISHERS: readonly Publisher[] = [
     hosts: ["mistral.ai", "docs.mistral.ai"],
     github: ["mistralai"],
     huggingface: ["mistralai"],
+    pages: [
+      { label: "Guide de prompt", url: "https://docs.mistral.ai/inference/prompting" },
+    ],
   },
   {
     name: "Meta",
     products: ["Meta AI", "Llama", "Muse"],
-    hosts: ["ai.meta.com", "llama.com", "llama.meta.com", "dev.meta.ai"],
+    hosts: ["ai.meta.com", "llama.com", "llama.meta.com", "dev.meta.ai", "developer.meta.com"],
     github: ["meta-llama", "meta-models"],
     huggingface: ["meta-llama", "meta-models"],
+    pages: [
+      { label: "Documentation des modèles", url: "https://developer.meta.com/ai/docs/overview" },
+    ],
   },
   {
     name: "DeepSeek",
@@ -54,12 +75,18 @@ export const PUBLISHERS: readonly Publisher[] = [
     hosts: ["deepseek.com", "api-docs.deepseek.com"],
     github: ["deepseek-ai"],
     huggingface: ["deepseek-ai"],
+    pages: [
+      { label: "API : journal des changements", url: "https://api-docs.deepseek.com/updates" },
+    ],
   },
   {
     name: "MCP",
     products: ["MCP", "Model Context Protocol"],
     hosts: ["modelcontextprotocol.io", "blog.modelcontextprotocol.io"],
     github: ["modelcontextprotocol"],
+    pages: [
+      { label: "Introduction à MCP", url: "https://modelcontextprotocol.io/docs/getting-started/intro" },
+    ],
   },
 ];
 
