@@ -98,7 +98,8 @@ export async function saveExtraction(
   const before = known.length > 0 && previousText ? normalizeForQuote(previousText) : "";
   const claims = output.claims.filter((c) => {
     const quote = normalizeForQuote(c.quote);
-    return !before.includes(quote) && !known.some((k) => k.includes(quote) || quote.includes(k));
+    // Une citation plus longue qu'une ancienne apporte la suite du fil : on la garde.
+    return !before.includes(quote) && !known.some((k) => k.includes(quote));
   });
   for (const c of claims) {
     const id = deps.newId();
