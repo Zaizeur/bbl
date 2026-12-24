@@ -17,6 +17,12 @@ export interface ClassifyDeps {
   emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
 }
 
+/** Post remplacé par son fil : ancien texte, et affirmations déjà jugées (à ne pas rejuger : un arbitrage serait défait). */
+export interface Replaced {
+  text?: string;
+  claimIds: string[];
+}
+
 const json = (v: unknown): string[] => {
   try {
     const a = JSON.parse(String(v ?? "[]"));
@@ -30,7 +36,7 @@ const json = (v: unknown): string[] => {
  * Tâche « classify » : Extracteur puis Juge de relations sur un contenu importé.
  * Rejouable : un contenu déjà classé ne repasse que par le Juge (relations et statuts sont idempotents).
  */
-export async function classifyItem(itemId: string, deps: ClassifyDeps): Promise<ClassifyResult> {
+export async function classifyItem(itemId: string, deps: ClassifyDeps, replaced?: Replaced): Promise<ClassifyResult> {
   const { db } = deps;
   const row = (await db.all(
     `SELECT k.*, s.trust_level, s.product AS source_product, s.user_trusted
@@ -60,16 +66,18 @@ export async function classifyItem(itemId: string, deps: ClassifyDeps): Promise<
     if (!res.ok) {
       if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
       if (res.error === "no_valid_claim") {
-        await db.run("UPDATE knowledge_item SET status = 'error' WHERE id = ?", [itemId]);
+        // Un fil qui remplace un post garde les affirmations de celui-ci : le contenu reste exploitable.
+        await db.run(`UPDATE knowledge_item SET status = CASE WHEN EXISTS (SELECT 1 FROM claim WHERE item_id = knowledge_item.id)
+          THEN 'classified' ELSE 'error' END WHERE id = ?`, [itemId]);
         return { status: "done" };
       }
       return { status: "failed", message: res.message };
     }
-    await saveExtraction(db, item, res, deps);
+    await saveExtraction(db, item, res, deps, replaced?.text);
   }
 
   if (!deps.routes.relation_judge.enabled) return { status: "done" };
-  const rel = await relateItemClaims(db, itemId, { ...deps, route: deps.routes.relation_judge });
+  const rel = await relateItemClaims(db, itemId, { ...deps, route: deps.routes.relation_judge }, replaced?.claimIds);
   if (rel.rateLimited) return { status: "rate_limited", resumeAt: rel.rateLimited.resumeAt };
   if (rel.failed.length > 0 && rel.judged === 0) {
     return { status: "failed", message: `Juge de relations en panne : ${rel.failed[0]!.message}` };

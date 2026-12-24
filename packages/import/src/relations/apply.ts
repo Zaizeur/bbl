@@ -46,8 +46,8 @@ function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
  * donc pas rendre obsolète une information plus récente.
  */
 export async function relateItemClaims(db: SqlDb, itemId: string,
-  deps: StatusDeps & { provider: Provider; route: LlmRoute }) {
-  const fresh = await loadClaims(db, "c.item_id = ?", [itemId]);
+  deps: StatusDeps & { provider: Provider; route: LlmRoute }, alreadyJudged: string[] = []) {
+  const fresh = (await loadClaims(db, "c.item_id = ?", [itemId])).filter((c) => !alreadyJudged.includes(c.id));
   const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
   const byId = new Map([...fresh, ...known].map((c) => [c.id, c]));
   const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {

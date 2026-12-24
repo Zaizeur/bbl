@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { SqlDb } from "../repo";
 import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
 import { initialStatus } from "../relations/trust";
-import { checkQuotes } from "./quotes";
+import { checkQuotes, normalizeForQuote } from "./quotes";
 import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./schema";
 
 type TrustLevel = Source["trustLevel"];
@@ -84,20 +84,33 @@ export async function runExtractor(
  * Enregistre une extraction : affirmations (« à tester » pour une pratique de source C, sinon « current »),
  * puis rattachement à la compétence de l'arbre. Une compétence inconnue est ajoutée à l'arbre et signalée par
  * skill.proposed. Sans affirmation, aucune compétence n'est créée.
+ * Si le contenu a déjà des affirmations (fil collé sur un post), elles restent : seules les nouvelles sont
+ * ajoutées, sur la même compétence. `previousText` : texte déjà analysé, dont rien n'est repris.
  */
 export async function saveExtraction(
   db: SqlDb, item: KnowledgeItem, result: Extract<ExtractionResult, { ok: true }>,
   deps: { newId(): string; emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void },
+  previousText?: string,
 ): Promise<string[]> {
   const { output, score } = result;
   const ids: string[] = [];
-  for (const c of output.claims) {
+  const known = (await db.all("SELECT quote FROM claim WHERE item_id = ?", [item.id])).map((r) => normalizeForQuote(r.quote as string));
+  const before = known.length > 0 && previousText ? normalizeForQuote(previousText) : "";
+  const claims = output.claims.filter((c) => {
+    const quote = normalizeForQuote(c.quote);
+    return !before.includes(quote) && !known.some((k) => k.includes(quote) || quote.includes(k));
+  });
+  for (const c of claims) {
     const id = deps.newId();
     ids.push(id);
     await db.run("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,?,?,?,?)",
       [id, item.id, c.text, c.quote, c.sort, c.product, initialStatus(c.sort, result.trust)]);
   }
-  const added = ids.length > 0 && (await attachSkill(db, output, ids, deps.newId));
+  const [skill] = await db.all(
+    `SELECT s.slug, s.title, s.level FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id
+     WHERE c.item_id = ? LIMIT 1`, [item.id]);
+  const target = skill ? { ...output, skill: { ...output.skill, slug: skill.slug as string, title: skill.title as string } } : output;
+  const added = ids.length > 0 && (await attachSkill(db, target, ids, deps.newId));
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, output.relevance.why, item.id]);
   if (added) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });

@@ -8,6 +8,8 @@ export interface ImportRepo {
   findManualSource(domain: string | null, product: string | null): Promise<Source | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
+  /** Remplace texte, empreinte et statut d'un contenu ; ses affirmations restent. */
+  replaceItemText(previous: KnowledgeItem, next: KnowledgeItem): Promise<void>;
 }
 
 type Param = string | number | null;
@@ -50,6 +52,13 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
     async insertSource(s) {
       await db.run("INSERT INTO source (id, kind, url, domain, product, trust_level, user_trusted) VALUES (?,?,?,?,?,?,?)",
         [s.id, s.kind, s.url, s.domain, s.product, s.trustLevel, s.userTrusted ? 1 : 0]);
+    },
+    async replaceItemText(previous, next) {
+      // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
+      await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
+        [previous.text, previous.id]);
+      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ? WHERE id = ?", [next.text, next.simhash, next.status, next.id]);
+      await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [next.id]);
     },
     async insertItem(i) {
       await db.run(`INSERT INTO knowledge_item (${ITEM_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
