@@ -1,4 +1,4 @@
-import { attachItemSkill, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult } from "@bbl/import";
+import { attachItemSkill, canonicalUrl, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
 import type { BblEvents, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
@@ -29,16 +29,46 @@ const isTransient = (r: ImportResult) => r.status === "error" && r.message.start
  * Sert aux PDF et au texte collé, et au gestionnaire « import » pour les liens.
  */
 export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Promise<ImportResult> {
+  // Remplacer le texte pendant son analyse enregistrerait l'ancienne sur le nouveau.
+  if (input.kind === "text" && input.url && (await isAnalyzing(deps.db, input.url))) {
+    return { status: "error", message: "Ce contenu est en cours d'analyse : réessaie dans un instant." };
+  }
   const r = await importSource(input, {
     repo: sqlImportRepo(deps.db), fetch: deps.fetch, parseHtml: deps.parseHtml, extractPdf: deps.extractPdf,
     now: deps.now, newId: deps.newId,
   });
   if (r.status === "imported") await deps.queue.enqueue("classify", { itemId: r.item.id });
+  if (r.status === "replaced") await queueReplaced(r.item.id, r.previousText, deps);
   // Le lien a fini par passer : ses anciens abandons ne sont plus à montrer.
   if (input.kind === "url" && !isTransient(r)) {
     await deps.db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [input.url]);
   }
   return r;
+}
+
+const isAnalyzing = async (db: Db, url: string): Promise<boolean> => {
+  if (!URL.canParse(url)) return false;
+  const rows = await db.all(
+    `SELECT 1 FROM task_queue t JOIN knowledge_item k ON k.id = json_extract(t.payload, '$.itemId')
+     WHERE t.kind = 'classify' AND t.status = 'running' AND k.canonical_url = ?`, [canonicalUrl(url)]);
+  return rows.length > 0;
+};
+
+/**
+ * Relance l'analyse d'un post remplacé par son fil, avec une seule tâche. Une analyse pas encore finie
+ * n'a rien jugé de plus : on garde ce qu'elle savait déjà.
+ */
+async function queueReplaced(itemId: string, previousText: string, deps: ClasserDeps): Promise<void> {
+  const ofItem = "FROM task_queue WHERE kind = 'classify' AND json_extract(payload, '$.itemId') = ?";
+  const [open] = await deps.db.all<{ payload: string }>(`SELECT payload ${ofItem} AND status <> 'done' AND json_extract(payload, '$.attachOnly') IS NULL`, [itemId]);
+  const claimIds = (await deps.db.all<{ id: string }>("SELECT id FROM claim WHERE item_id = ?", [itemId])).map((c) => c.id);
+  const earlier = open ? (JSON.parse(open.payload) as { replaced?: Replaced }).replaced : undefined;
+  const replaced: Replaced = {
+    text: earlier?.text ?? (claimIds.length > 0 ? previousText : undefined),
+    claimIds: open ? earlier?.claimIds ?? [] : claimIds,
+  };
+  await deps.db.run(`DELETE ${ofItem}`, [itemId]);
+  await deps.queue.enqueue("classify", { itemId, replaced });
 }
 
 /** Enregistre les gestionnaires « import » (lien ou texte) et « classify » (Extracteur puis Juge). */
@@ -49,11 +79,12 @@ export function registerClasser(deps: ClasserDeps): void {
   });
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
     const s = deps.settings();
-    const { itemId, attachOnly } = payload as { itemId: string; attachOnly?: boolean };
-    return (attachOnly ? attachItemSkill : classifyItem)(itemId, {
+    const { itemId, attachOnly, replaced } = payload as { itemId: string; attachOnly?: boolean; replaced?: Replaced };
+    const classify = {
       db: deps.db, provider: deps.provider, typologies: TYPOLOGY_IDS, newId: deps.newId, now: deps.now, emit: deps.emit,
       routes: { extractor: resolveRoute(s, "extractor"), relation_judge: resolveRoute(s, "relation_judge") },
-    });
+    };
+    return attachOnly ? attachItemSkill(itemId, classify) : classifyItem(itemId, classify, replaced);
   });
 }
 
@@ -96,6 +127,8 @@ export interface InboxRow {
   score: number | null;
   /** « Pourquoi ça te concerne », texte simple venu de l'Extracteur. */
   why: string | null;
+  /** Adresse d'un post X, sous laquelle coller le fil complet. */
+  threadUrl?: string;
   /** Compétence de l'arbre nourrie par ce contenu. */
   skill?: string | null;
   importedAt: string;
@@ -105,10 +138,12 @@ export interface InboxRow {
 
 const TASK_OF_ITEM = "FROM task_queue t WHERE t.kind = 'classify' AND json_extract(t.payload, '$.itemId') = knowledge_item.id";
 
+const isXPost = (url: string | null) => Boolean(url && /^https:\/\/x\.com\/\w+\/status\/\d+$/.test(url));
+
 /** Derniers imports pour la boîte de réception. */
 export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   const rows = await db.all<Record<string, unknown>>(
-    `SELECT id, title, status, summary, score, relevance_reason, imported_at,
+    `SELECT id, canonical_url, title, status, summary, score, relevance_reason, imported_at,
        status IN ('pending','classified')
          AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
          AND (status = 'pending' OR EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status = 'failed')) AS retry,
@@ -116,7 +151,8 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
      FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
-    why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry) }));
+    why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry),
+    ...(isXPost(r.canonical_url as string | null) ? { threadUrl: r.canonical_url as string } : {}) }));
 }
 
 /** Liens abandonnés après trois essais : aucun contenu n'a été créé, seule la tâche en garde la trace. */

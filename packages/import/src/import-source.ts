@@ -16,6 +16,8 @@ export type ImportResult =
   | { status: "imported"; item: KnowledgeItem }
   | { status: "duplicate"; item: KnowledgeItem; duplicateOf: string }
   | { status: "already_imported"; item: KnowledgeItem }
+  /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText`). */
+  | { status: "replaced"; item: KnowledgeItem; previousText: string }
   | { status: "unsupported"; format: UrlFormat; message: string }
   | { status: "error"; message: string };
 
@@ -83,7 +85,9 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
       // Et seulement une vidéo ou un post : une chaîne ou un profil regrouperait des textes différents.
       if (!isPastable(url)) return { status: "error", message: "Colle le lien d'une vidéo ou d'un post précis, ou le texte seul." };
       const existing = await deps.repo.findItemByUrl(url);
-      if (existing) return { status: "already_imported", item: existing };
+      if (existing) {
+        return format === "x" ? replaceWithThread(existing, cleanText(input.text), deps) : { status: "already_imported", item: existing };
+      }
     }
     const text = cleanText(input.text);
     const min = format === "x" ? MIN_POST_CHARS : MIN_TEXT_CHARS;
@@ -105,6 +109,34 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   });
   await deps.repo.insertItem(item);
   return near ? { status: "duplicate", item, duplicateOf: near.id } : { status: "imported", item };
+}
+
+/**
+ * Le fil complet d'un post déjà importé : même entrée, même adresse, même source (jamais officielle pour autant).
+ * Le post doit y figurer, pour que ses affirmations gardent leur citation et qu'un autre fil ne l'écrase pas.
+ */
+async function replaceWithThread(existing: KnowledgeItem, text: string, deps: ImportDeps): Promise<ImportResult> {
+  const before = words(existing.text);
+  const after = words(text);
+  if (!containsPost(after, before)) {
+    return { status: "error", message: "Le texte collé ne contient pas le post déjà importé : colle le fil complet, ce post compris." };
+  }
+  if (after.length <= before.length) return { status: "already_imported", item: existing };
+  const item: KnowledgeItem = { ...existing, text, simhash: simhash(text), status: "pending" };
+  await deps.repo.replaceItemText(existing, item);
+  return { status: "replaced", item, previousText: existing.text };
+}
+
+/** Mots d'un texte, sans les liens : X les raccourcit ou les affiche autrement d'une copie à l'autre. */
+const words = (s: string): string[] =>
+  s.normalize("NFKC").toLowerCase().replace(/\S*(?::\/\/|\.[a-z]{2,}\/)\S*/g, " ").match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Vrai si l'essentiel des suites de trois mots du post se retrouve dans le texte. */
+function containsPost(text: string[], post: string[]): boolean {
+  const haystack = ` ${text.join(" ")} `;
+  const size = Math.min(3, post.length);
+  const grams = post.slice(0, post.length - size + 1).map((_, i) => ` ${post.slice(i, i + size).join(" ")} `);
+  return grams.length > 0 && grams.filter((g) => haystack.includes(g)).length >= grams.length * 0.7;
 }
 
 /** `extracted` nul : page sans article ; la redirection reste à vérifier avant de le dire. */
