@@ -143,6 +143,18 @@ describe("enregistrement", () => {
     expect(events).toEqual([]);
   });
 
+  test("liens proposés : la nouvelle compétence est reliée à celle de l'arbre", async () => {
+    const { sqlite, sql } = db();
+    sqlite.exec("UPDATE skill SET slug = 'fenetre-de-contexte'");
+    const c2 = { ...ctx, skills: [{ slug: "fenetre-de-contexte", title: "Fenêtre de contexte" }] };
+    const out = { ...fixture.output, links: [{ slug: "fenetre-de-contexte", relation: "needed_first" }] };
+    const r = await runExtractor(item, "A", c2, { provider: provider(out, c2), route });
+    if (!r.ok) throw new Error(r.message);
+    let n = 0;
+    await saveExtraction(sql, item, r, { newId: () => `c${++n}`, emit: () => {} });
+    expect(sqlite.prepare("SELECT from_id, to_id, type FROM skill_edge").all()).toEqual([{ from_id: "sk-1", to_id: "c5", type: "prerequisite" }]);
+  });
+
   test("compétence existante : affirmations rattachées, pas de proposition", async () => {
     const { sqlite, sql } = db();
     const c2 = { ...ctx, skills: [{ slug: "sous-agents-claude-code", title: "Sous-agents" }] };

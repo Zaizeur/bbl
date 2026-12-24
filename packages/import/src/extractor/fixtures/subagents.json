@@ -41,6 +41,7 @@
     ],
     "typology": "agents_tools",
     "skill": { "existing": false, "slug": "sous-agents-claude-code", "title": "Sous-agents de Claude Code", "level": "intermediate" },
+    "links": [],
     "relevance": { "profile": 5, "actionability": 4, "why": "Tu utilises Claude Code : les sous-agents gardent ton contexte propre sur les longues tâches." }
   }
 }

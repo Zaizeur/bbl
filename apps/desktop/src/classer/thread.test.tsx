@@ -21,7 +21,7 @@ const OEMBED = { author_name: "Ada", html: `<blockquote><p>${POST} https://t.co/
 const claim = (quote: string) => ({ text: quote, quote, sort: "fact", product: null });
 const output = (slug: string, quotes: string[]) => ({
   summary: "Résumé", typology: "prompting", claims: quotes.map(claim),
-  skill: { slug, title: slug, level: "beginner", existing: false }, relevance: { profile: 3, actionability: 3, why: "Utile." },
+  skill: { slug, title: slug, level: "beginner", existing: false }, links: [], relevance: { profile: 3, actionability: 3, why: "Utile." },
 });
 
 /** Extracteur scripté : une réponse par appel. */
