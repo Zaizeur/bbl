@@ -101,16 +101,18 @@ export function createLessons(deps: LessonsDeps): Lessons {
     let { course } = draft;
     const route = resolveRoute(deps.settings(), "pedagogy_verifier");
     if (route.enabled) {
-      const checked = await runVerifier(course, draft.dossier, { provider: deps.provider, route });
+      // Relu avec les statuts du moment : une affirmation a pu être contestée pendant une pause.
+      const dossier = (await loadDossier(db, skillId)) ?? draft.dossier;
+      const checked = await runVerifier(course, dossier, { provider: deps.provider, route });
       if (checked.ok) {
         if (checked.refusal) {
           unverified.delete(lessonId);
           return giveUp(skillId, checked.refusal);
         }
         course = checked.course;
-      } else if (checked.error === "rate_limited") {
+      } else if (checked.error === "rate_limited" || checked.error === "cancelled") {
         unverified.set(lessonId, draft);
-        return { status: "rate_limited", resumeAt: checked.resumeAt };
+        return checked.error === "rate_limited" ? { status: "rate_limited", resumeAt: checked.resumeAt } : { status: "failed", message: checked.message };
       }
       // Toute autre panne : le cours déjà payé est gardé, et annoncé comme non relu.
     }

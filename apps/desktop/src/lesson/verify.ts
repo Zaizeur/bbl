@@ -15,6 +15,7 @@ export type Finding = z.infer<typeof Findings>["findings"][number];
 type Part = Course["concept"][number];
 interface Visitors {
   objective(id: string, text: string): string | null;
+  heading(id: string, text: string): string;
   passage(id: string, p: Passage): Passage | null;
   analogy(id: string, a: NonNullable<Part["analogy"]>): Part["analogy"];
   figure(id: string, f: NonNullable<Part["figure"]>): Part["figure"];
@@ -31,6 +32,7 @@ function walk(c: Course, v: Visitors): Course {
     why: list(c.why),
     concept: c.concept.map((part) => ({
       ...part,
+      heading: v.heading(id("T"), part.heading),
       analogy: part.analogy && v.analogy(id("N"), part.analogy),
       figure: part.figure && v.figure(id("S"), part.figure),
       passages: list(part.passages),
@@ -59,6 +61,7 @@ export function buildVerifierInput(course: Course, d: Dossier): string {
   const add = (id: string, text: string) => void items.push(`[${id}] ${line(text)}`);
   walk(course, {
     objective: (id, o) => (add(id, `Objectif : ${o}`), o),
+    heading: (id, h) => (add(id, `Titre de partie : ${h} (aucune preuve attendue)`), h),
     passage: (id, p) => (add(id, `${p.before ? `Avant : ${p.before} Après : ` : ""}${p.text}${p.example ? ` Exemple : ${p.example}` : ""} ${proofs(p)}`), p),
     analogy: (id, a) => (add(id, `Analogie : ${a.text} Limite : ${a.limit} (aucune preuve attendue)`), a),
     figure: (id, f) => (add(id, `Schéma « ${f.title} » : ${f.nodes.map((n) => [n.group, n.label, n.detail].filter(Boolean).join(" — ")).join(" ; ")}. Légende : ${f.caption} ${proofs(f)}`), f),
@@ -87,6 +90,7 @@ export function applyFindings(course: Course, findings: Finding[]): { course: Co
   }
   const checked = walk(course, {
     objective: (id, o) => (verdicts.get(id) === "forbidden" ? null : o),
+    heading: (id, h) => (verdicts.get(id) === "forbidden" ? `Partie ${id.slice(1)}` : h),
     passage: (id, p) => (verdicts.get(id) === "forbidden" ? null : { ...p, doubt: verdicts.has(id) }),
     analogy: (id, a) => (verdicts.has(id) ? null : a),
     figure: (id, f) => (verdicts.has(id) ? null : f),

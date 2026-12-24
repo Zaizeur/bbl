@@ -291,6 +291,7 @@ test("le Vérificateur reçoit chaque élément numéroté, avec ses preuves et 
   expect(input).toContain("[P3] Avant : Tout change à chaque appel. Après : Le début reste fixe.");
   expect(input).toContain("[P7] Pense à un marque-page. (preuves : aucune)");
   expect(input).toContain("[N1] Analogie :");
+  expect(input).toContain("[T1] Titre de partie : Le préfixe");
   expect(input).toContain("[S1] Schéma « Un préfixe réutilisé »");
 });
 
@@ -300,11 +301,11 @@ test("retire un point interdit, marque un passage non confirmé et l'écarte du 
   const { course, refusal } = applyFindings(base, [
     { id: "[p4]", verdict: "forbidden", reason: "r" }, { id: "P2", verdict: "unsupported", reason: "r" },
     { id: "S1", verdict: "unsupported", reason: "r" }, { id: "N1", verdict: "forbidden", reason: "r" },
-    { id: "O1", verdict: "forbidden", reason: "r" }, { id: "Z9", verdict: "forbidden", reason: "r" },
+    { id: "O1", verdict: "forbidden", reason: "r" }, { id: "T1", verdict: "forbidden", reason: "r" }, { id: "Z9", verdict: "forbidden", reason: "r" },
   ]);
   expect(refusal).toBeNull();
   expect(course.pitfalls).toEqual([]);
-  expect(course.concept[0]).toMatchObject({ figure: null, analogy: null, passages: [{ doubt: true }] });
+  expect(course.concept[0]).toMatchObject({ heading: "Partie 1", figure: null, analogy: null, passages: [{ doubt: true }] });
   expect(course.objectives).toEqual(["Choisir un préfixe"]);
   expect(course.reviewed).toBe("verify_course@1");
   expect(quizPassages(course, d).map((x) => x.text)).not.toContain("Le début du prompt est réutilisé.");
@@ -343,6 +344,15 @@ test("panne du Vérificateur : le cours payé est gardé et annoncé non relu", 
 test("limite pendant la relecture : l'Auteur n'est pas repayé à la reprise", async () => {
   const { sqlite, lessons, kick, calls, checks } = setup(undefined,
     [{ ok: false, error: "rate_limited", message: "", resumeAt: "2000-01-01T00:00:00Z" }, FOUND()]);
+  await lessons.request("cache");
+  await kick();
+  await kick();
+  expect([calls.length, checks.length]).toEqual([1, 2]);
+  expect(stored(sqlite).reviewed).toBe("verify_course@1");
+});
+
+test("relecture annulée : rien n'est enregistré avant qu'une relecture aboutisse", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup(undefined, [{ ok: false, error: "cancelled", message: "m" }, FOUND()]);
   await lessons.request("cache");
   await kick();
   await kick();
