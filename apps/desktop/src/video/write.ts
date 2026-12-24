@@ -33,6 +33,9 @@ type SceneDraft = VideoDraft["scenes"][number];
 const videoFigures = (course: Course, d: Dossier): { heading: string; figure: Figure }[] =>
   course.concept.flatMap((c) => (c.figure && !isUnsafe(c.figure, d) ? [{ heading: c.heading, figure: c.figure }] : []));
 
+/** Il reste au moins de quoi appuyer une vidéo : inutile de payer un appel sinon refusé. */
+export const canExplain = (course: Course, d: Dossier) => quizPassages(course, d).length > 0 || videoFigures(course, d).length > 0;
+
 // Un texte sur plusieurs lignes ne doit pas pouvoir imiter un titre de section.
 const line = (s: string) => s.replace(/\s+/g, " ");
 const projectLines = (p: Project) =>

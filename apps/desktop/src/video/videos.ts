@@ -1,12 +1,12 @@
 import { Course } from "../lesson/course";
-import { loadDossier, usableClaims } from "../lesson/dossier";
+import { loadDossier } from "../lesson/dossier";
 import { isUnsafe, type LessonsDeps } from "../lesson/lessons";
 import { Project } from "../practice/project";
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import { VIDEO_PROMPT_VERSION, VIDEO_SYSTEM_PROMPT } from "./prompt";
 import { Video, type Scene } from "./script";
-import { buildVideoInput, checkVideo, VideoDraft } from "./write";
+import { buildVideoInput, canExplain, checkVideo, VideoDraft } from "./write";
 
 /** En dessous de cette part de scènes encore sûres, la vidéo ne s'explique plus toute seule. */
 const MIN_SAFE = 2 / 3;
@@ -85,7 +85,7 @@ export function createVideos(deps: LessonsDeps): Videos {
       return { status: "done" };
     };
     const dossier = (await loadDossier(db, row.skillId))!;
-    if (usableClaims(dossier).length === 0) return giveUp("Aucune affirmation sûre à expliquer : mets d'abord le cours à jour.");
+    if (!canExplain(lesson.course, dossier)) return giveUp("Il ne reste pas assez de passages sûrs à expliquer dans ce cours : mets-le à jour.");
     const route = resolveRoute(deps.settings(), "author");
     if (!route.enabled) return giveUp("L'Auteur est désactivé dans les réglages.");
 

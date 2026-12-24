@@ -208,3 +208,30 @@ test("l'écran crée la vidéo, cite ses sources et garde sa place quand la file
   expect(said).toEqual(["Après cinq minutes, il est vide."]);
   expect(screen.getByRole("button", { name: "Refaire la vidéo" })).toBeTruthy();
 });
+
+test("cours dont plus aucun passage n'est sûr : aucun appel, même si une autre affirmation l'est", async () => {
+  const { sqlite, videos, kick, calls } = setup();
+  sqlite.exec("UPDATE claim SET status = CASE id WHEN 'c3' THEN 'current' ELSE 'contested' END");
+  await videos.request("cache");
+  await kick();
+  expect(calls).toHaveLength(0);
+  expect((await videos.load("cache"))!.notice).toContain("mets-le à jour");
+});
+
+test("une scène remplacée par une autre se voit à nombre égal, et une panne de lecture s'efface", async () => {
+  const { videos, kick } = setup();
+  await videos.request("cache");
+  await kick();
+  const state = (await videos.load("cache"))!;
+  let next: () => Promise<typeof state> = async () => ({ ...state, scenes: state.scenes.slice(0, 1) });
+  let notify = () => {};
+  render(<VideoPanel videos={{ ...videos, load: () => next(), subscribe: (l) => { notify = l; return () => {}; } }} skillId="cache" loadSpeaker={async () => null} />);
+  await screen.findByRole("button", { name: "1. Le cache" });
+  next = async () => { throw new Error("base occupée"); };
+  notify();
+  expect((await screen.findByRole("alert")).textContent).toContain("base occupée");
+  next = async () => ({ ...state, scenes: state.scenes.slice(1, 2) });
+  notify();
+  expect(await screen.findByRole("button", { name: "1. Le mécanisme" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
