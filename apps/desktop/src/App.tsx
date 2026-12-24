@@ -105,7 +105,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           );
         }
         if (classer && id === "workshop") return <PracticeView practices={classer.practices} skillId={lessonSkill} onSelect={setLessonSkill} />;
-        if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} retry={classer.retry} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
+        if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} submitImage={classer.submitImage} retry={classer.retry} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
     />

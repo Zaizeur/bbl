@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { expect, test, vi } from "vitest";
+import type { LlmImage } from "@bbl/contracts";
 import { FakeProvider } from "@bbl/demo";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
@@ -13,12 +14,12 @@ const migration = ["001_init", "002_relevance_reason"]
 const TEXT = "Le cache de prompt réduit le coût des appels répétés quand le début du prompt reste identique d'un appel à l'autre. "
   + "Il faut placer les instructions et les documents stables au début, puis la question variable à la fin du message envoyé.";
 
-function setup(provider = new FakeProvider()) {
+function setup(provider = new FakeProvider(), readImage?: (file: Blob) => Promise<LlmImage[]>) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(migration);
   const db: Db = { all: async (q, p) => sqlite.prepare(q).all(...p) as never, run: async (q, p) => void sqlite.prepare(q).run(...p) };
   const classer = createClasser({
-    db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
+    db, provider, readImage, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     fetch: async () => { throw new Error("hors ligne"); },
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
   });
@@ -119,4 +120,37 @@ test("l'heure de reprise donne le jour quand ce n'est pas aujourd'hui", () => {
   const now = new Date(2026, 11, 24, 18, 0);
   expect(resumeLabel(new Date(2026, 11, 24, 21, 5), now)).toBe("à 21:05");
   expect(resumeLabel(new Date(2026, 11, 25, 17, 28), now)).toBe("vendredi 25 décembre à 17:28");
+});
+
+const IMAGE: LlmImage = { mediaType: "image/png", data: "aGk=" };
+const lecture = (texte: string) => new FakeProvider([{ agent: "extractor", promptVersion: "transcribe@1", input: "Transcris cette capture.", output: { titre: "Cache de prompt", texte } }]);
+
+test("une capture est transcrite puis importée comme un texte anonyme, et ses images sont effacées", async () => {
+  const provider = lecture(TEXT);
+  const call = vi.spyOn(provider, "call");
+  const { api, kick, sqlite } = setup(provider, async () => [IMAGE]);
+  expect((await api.submitImage("page.png", new Blob())).accepted).toBe(true);
+  await kick();
+  expect(call.mock.calls[0]![0].images).toEqual([IMAGE]);
+  expect(sqlite.prepare("SELECT title, text, canonical_url FROM knowledge_item").all()).toEqual([{ title: "Cache de prompt", text: TEXT, canonical_url: null }]);
+  expect(sqlite.prepare("SELECT trust_level, domain, product FROM source").all()).toEqual([{ trust_level: "C", domain: null, product: null }]);
+  expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "classify" }]);
+});
+
+test("une image sans texte reste listée en échec, et se relance", async () => {
+  const { api, kick, sqlite } = setup(lecture(""), async () => [IMAGE]);
+  await api.submitImage("photo.png", new Blob());
+  await kick();
+  const [row] = await api.list();
+  expect(row).toMatchObject({ title: "photo.png", status: "unreadable", retry: true });
+  expect(api.notice()).toContain("Aucun texte lisible");
+  await api.retry(row!.id);
+  await kick();
+  expect(sqlite.prepare("SELECT kind, status, attempts FROM task_queue").all()).toEqual([{ kind: "transcribe", status: "failed", attempts: 3 }]);
+});
+
+test("un fichier qui n'est pas une image est refusé sans rien mettre en file", async () => {
+  const { api, sqlite } = setup(new FakeProvider(), async () => { throw new Error("Ce fichier n'est pas une image lisible."); });
+  expect(await api.submitImage("a.txt", new Blob())).toMatchObject({ accepted: false });
+  expect(sqlite.prepare("SELECT COUNT(*) AS n FROM task_queue").get()).toEqual({ n: 0 });
 });

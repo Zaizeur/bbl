@@ -14,3 +14,15 @@ test("un post X propose de coller le fil, envoyé sous son lien", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Remplacer le post" }));
   await vi.waitFor(() => expect(submit).toHaveBeenCalledWith("https://x.com/ada/status/123\ntout le fil"));
 });
+
+test("Ctrl+V d'une capture l'envoie ; un texte collé est laissé au champ", async () => {
+  const submitImage = vi.fn(async () => ({ message: "Image ajoutée", accepted: true }));
+  render(<InboxView load={async () => []} submit={vi.fn()} submitImage={submitImage} />);
+  const file = new File(["x"], "capture.png", { type: "image/png" });
+  const paste = (text: string) => fireEvent.paste(screen.getByLabelText("Importer un lien ou un texte"), { clipboardData: { files: [file], getData: () => text } });
+  paste("du texte");
+  expect(submitImage).not.toHaveBeenCalled();
+  paste("");
+  await vi.waitFor(() => expect(submitImage).toHaveBeenCalledWith("capture.png", file));
+  expect((await screen.findByRole("status")).textContent).toBe("Image ajoutée");
+});
