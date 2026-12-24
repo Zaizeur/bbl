@@ -26,6 +26,9 @@ export interface InboxViewProps {
   notice?(): string | null;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry?(id: string): Promise<void>;
+  /** Contenus analysés hors de l'arbre : leur nombre, puis leur rattrapage. */
+  unattached?(): Promise<number>;
+  attach?(): Promise<void>;
   /** File « À arbitrer ». */
   conflicts?(): Promise<Conflict[]>;
   arbitrate?: ArbitrationPanelProps["arbitrate"];
@@ -34,14 +37,15 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate, retry }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate, retry, unattached, attach }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Conflict[]>([]);
+  const [orphans, setOrphans] = useState(0);
   const refresh = () =>
-    Promise.all([load().then(setRows), conflicts?.().then(setOpen)]).catch(() => setMessage("Impossible de lire la base locale."));
+    Promise.all([load().then(setRows), conflicts?.().then(setOpen), unattached?.().then(setOrphans)]).catch(() => setMessage("Impossible de lire la base locale."));
   const [alert, setAlert] = useState<string | null>(notice?.() ?? null);
   useEffect(() => {
     void refresh();
@@ -100,6 +104,17 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
         </form>
       </GlassPanel>
       {arbitrate && <ArbitrationPanel conflicts={open} arbitrate={arbitrate} onChange={refresh} />}
+      {orphans > 0 && attach && (
+        <GlassPanel aria-label="Contenus hors de l'arbre">
+          <p className="mb-2 text-sm">
+            {orphans > 1 ? `${orphans} contenus analysés ne sont rattachés` : "1 contenu analysé n'est rattaché"} à aucune compétence.
+          </p>
+          <button type="button" className="rounded-lg px-4 py-2 text-sm glass-2"
+            onClick={() => void attach().then(refresh, (err: unknown) => setMessage(String(err)))}>
+            Rattacher ({orphans} {orphans > 1 ? "analyses" : "analyse"} Claude)
+          </button>
+        </GlassPanel>
+      )}
       <GlassPanel>
         <h2 className="mb-3 text-base font-semibold">Derniers imports</h2>
         {rows.length === 0 ? <p className="text-sm opacity-70">Aucun import pour l'instant.</p> : (

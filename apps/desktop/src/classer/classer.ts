@@ -1,4 +1,4 @@
-import { canonicalUrl, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
+import { attachItemSkill, canonicalUrl, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
 import type { BblEvents, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
@@ -60,7 +60,7 @@ const isAnalyzing = async (db: Db, url: string): Promise<boolean> => {
  */
 async function queueReplaced(itemId: string, previousText: string, deps: ClasserDeps): Promise<void> {
   const ofItem = "FROM task_queue WHERE kind = 'classify' AND json_extract(payload, '$.itemId') = ?";
-  const [open] = await deps.db.all<{ payload: string }>(`SELECT payload ${ofItem} AND status <> 'done'`, [itemId]);
+  const [open] = await deps.db.all<{ payload: string }>(`SELECT payload ${ofItem} AND status <> 'done' AND json_extract(payload, '$.attachOnly') IS NULL`, [itemId]);
   const claimIds = (await deps.db.all<{ id: string }>("SELECT id FROM claim WHERE item_id = ?", [itemId])).map((c) => c.id);
   const earlier = open ? (JSON.parse(open.payload) as { replaced?: Replaced }).replaced : undefined;
   const replaced: Replaced = {
@@ -79,12 +79,36 @@ export function registerClasser(deps: ClasserDeps): void {
   });
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
     const s = deps.settings();
-    const { itemId, replaced } = payload as { itemId: string; replaced?: Replaced };
-    return classifyItem(itemId, {
+    const { itemId, attachOnly, replaced } = payload as { itemId: string; attachOnly?: boolean; replaced?: Replaced };
+    const classify = {
       db: deps.db, provider: deps.provider, typologies: TYPOLOGY_IDS, newId: deps.newId, now: deps.now, emit: deps.emit,
       routes: { extractor: resolveRoute(s, "extractor"), relation_judge: resolveRoute(s, "relation_judge") },
-    }, replaced);
+    };
+    return attachOnly ? attachItemSkill(itemId, classify) : classifyItem(itemId, classify, replaced);
   });
+}
+
+/** Contenus analysés dont aucune affirmation n'est dans l'arbre, et qu'aucune analyse en file ne va traiter. */
+export async function listUnattached(db: Db): Promise<string[]> {
+  const rows = await db.all<{ id: string }>(
+    `SELECT id FROM knowledge_item WHERE status = 'classified'
+       AND EXISTS (SELECT 1 FROM claim c WHERE c.item_id = knowledge_item.id AND c.status <> 'rejected')
+       AND NOT EXISTS (SELECT 1 FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id WHERE c.item_id = knowledge_item.id)
+       AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
+     ORDER BY imported_at`, []);
+  return rows.map((r) => r.id);
+}
+
+/** Met en file le rattrapage de ces contenus : un appel à l'Extracteur chacun. */
+export async function attachUnattached(db: Db, queue: Pick<TaskQueue, "enqueue">): Promise<number> {
+  const ids = await listUnattached(db);
+  for (const itemId of ids) {
+    // Seuls les anciens rattrapages sont remplacés : une analyse complète en échec garde sa relance (le Juge reste dû).
+    await db.run(
+      "DELETE FROM task_queue WHERE kind = 'classify' AND status = 'failed' AND json_extract(payload, '$.itemId') = ? AND json_extract(payload, '$.attachOnly')", [itemId]);
+    await queue.enqueue("classify", { itemId, attachOnly: true });
+  }
+  return ids.length;
 }
 
 /** Recopie le profil déclaré à l'onboarding dans user_profile, que lit l'Extracteur. */
@@ -142,18 +166,23 @@ export async function listFailedLinks(db: Db): Promise<InboxRow[]> {
 
 /** Remet en file le téléchargement d'un lien ou l'analyse d'un contenu, avec trois nouveaux essais. */
 export async function retryImport(db: Db, queue: Pick<TaskQueue, "enqueue">, id: string): Promise<void> {
-  const tasks = await db.all<{ id: string; status: string }>(
-    `SELECT id, status FROM task_queue WHERE (kind = 'import' AND id = ?)
+  const tasks = await db.all<{ id: string; status: string; payload: string }>(
+    `SELECT id, status, payload FROM task_queue WHERE (kind = 'import' AND id = ?)
        OR (kind = 'classify' AND json_extract(payload, '$.itemId') = ?)`, [id, id]);
   // Déjà en file (double clic) : ne rien ajouter.
   if (tasks.some((t) => t.status !== "failed" && t.status !== "done")) return;
-  const [failed, ...older] = tasks.filter((t) => t.status === "failed");
-  if (!failed) {
+  const failed = tasks.filter((t) => t.status === "failed");
+  if (failed.length === 0) {
     // Contenu enregistré sans tâche (app coupée entre les deux écritures).
     const [item] = await db.all("SELECT id FROM knowledge_item WHERE id = ? AND status = 'pending'", [id]);
     if (item) await queue.enqueue("classify", { itemId: id });
     return;
   }
-  for (const t of older) await db.run("DELETE FROM task_queue WHERE id = ?", [t.id]);
-  await db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [failed.id]);
+  // Une analyse complète et un rattrapage peuvent avoir échoué tous les deux : chacun repart une fois.
+  const seen = new Set<string>();
+  for (const t of failed) {
+    if (seen.has(t.payload)) await db.run("DELETE FROM task_queue WHERE id = ?", [t.id]);
+    else await db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [t.id]);
+    seen.add(t.payload);
+  }
 }
