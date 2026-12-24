@@ -23,7 +23,7 @@ export interface Review {
 export interface Reviews {
   load(): Promise<Review>;
   /** Corrige et replanifie ; sans effet si la carte n'est plus due. */
-  answer(cardId: string, question: Question, answer: Answer): Promise<void>;
+  answer(cardId: string, question: Question, answer: Answer, selfGrade?: boolean): Promise<void>;
 }
 
 function parseQuestion(card: ReviewCard): Question | null {
@@ -68,7 +68,9 @@ export function createReviews(open: () => Promise<Db>, now: () => Date = () => n
   const busy = new Set<string>();
   return {
     load: async () => loadReview(await open(), now()),
-    answer: async (cardId, question, answer) => {
+    answer: async (cardId, question, answer, selfGrade) => {
+      // Aucun appel à Claude ici : une réponse écrite se note par la personne.
+      if (question.kind === "short" && selfGrade === undefined) throw new Error("réponse non notée.");
       // Un double clic ne doit pas compter deux révisions.
       if (busy.has(cardId)) return;
       busy.add(cardId);
@@ -76,7 +78,7 @@ export function createReviews(open: () => Promise<Db>, now: () => Date = () => n
         const db = await open();
         const at = now();
         if (!(await dueCards(db, at)).some((c) => c.id === cardId)) return;
-        await reviewCard(db, cardId, isCorrect(question, answer) ? "good" : "again", at);
+        await reviewCard(db, cardId, (selfGrade ?? isCorrect(question, answer)) ? "good" : "again", at);
       } finally {
         busy.delete(cardId);
       }

@@ -121,3 +121,25 @@ test("pendant l'enregistrement, la réponse est figée, même après avoir relan
   // L'ancienne réponse ne corrige pas la nouvelle révision.
   expect(screen.queryByText("✗ Faux")).toBeNull();
 });
+
+const short: Question = {
+  ...base("s", "c1"), kind: "short", question: "Pourquoi ?", expected: "Parce que le début est relu.", criteria: ["Le début est relu"],
+};
+
+test("réponse écrite en révision : sans appel, la personne voit la réponse attendue et se note", async () => {
+  const { sqlite, db } = await setup([short]);
+  const reviews = createReviews(async () => db, () => LATER);
+  await expect(reviews.answer((await reviews.load()).due[0]!.cardId, short, "x")).rejects.toThrow("non notée");
+  render(<ReviewPanel reviews={reviews} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Réviser (1)" }));
+  const reveal = screen.getByRole("button", { name: "Voir la réponse attendue" }) as HTMLButtonElement;
+  expect(reveal.disabled).toBe(true);
+  expect(screen.queryByText("Parce que le début est relu.")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Le début repasse." } });
+  fireEvent.click(reveal);
+  expect(screen.getByText("Parce que le début est relu.")).toBeTruthy();
+  expect(screen.queryByText("✗ Faux")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "J’avais faux" }));
+  expect(await screen.findByText(/0 sur 1 juste/)).toBeTruthy();
+  expect(cards(sqlite)[0]).toMatchObject({ lapses: 1 });
+});

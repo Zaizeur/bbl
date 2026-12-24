@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
+import type { Grade } from "./grade";
 import { displayOrder, isCorrect, PASS_SCORE, type Answer, type Answers, type Question } from "./quiz";
 import type { Quizzes, QuizState } from "./quizzes";
 
@@ -40,7 +41,12 @@ export function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | u
       <legend className="sr-only">{q.question}</legend>
       <Statement q={q} />
       {q.kind === "order" && <p className={muted}>Les étapes sont mélangées : déplace-les avec les flèches.</p>}
-      {q.kind === "order" ? <Ordering q={q} answer={Array.isArray(answer) ? answer : order} onAnswer={onAnswer} /> : order.map((i) => (
+      {q.kind === "short" ? (
+        <label className="flex flex-col gap-1 text-sm">
+          <span className={muted}>Ta réponse, en une à trois phrases</span>
+          <textarea rows={3} maxLength={1500} className="rounded-lg bg-black/20 p-3" value={typeof answer === "string" ? answer : ""} onChange={(e) => onAnswer(e.target.value)} />
+        </label>
+      ) : q.kind === "order" ? <Ordering q={q} answer={Array.isArray(answer) ? answer : order} onAnswer={onAnswer} /> : order.map((i) => (
         <label key={i} className="flex cursor-pointer gap-3 rounded-lg bg-black/20 p-3 text-sm">
           <input type="radio" name={q.id} checked={answer === i} onChange={() => onAnswer(i)} />
           {q.options[i]!.text}
@@ -50,13 +56,25 @@ export function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | u
   );
 }
 
-export function Corrected({ q, answer, sources }: { q: Question; answer: Answer | undefined; sources: Record<string, string> }) {
-  const ok = isCorrect(q, answer);
+/** Sans note, une réponse écrite est seulement comparée : en révision, la personne se note elle-même. */
+export function Corrected({ q, answer, grade, sources }: { q: Question; answer: Answer | undefined; grade?: Grade; sources: Record<string, string> }) {
+  const ok = q.kind === "short" ? grade?.correct : isCorrect(q, answer);
+  const selfCheck = q.kind === "short" && !grade && typeof answer === "string" && answer.trim() !== "";
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm font-semibold">{ok ? "✓ Juste" : "✗ Faux"}</p>
+      {!selfCheck && <p className="text-sm font-semibold">{ok ? "✓ Juste" : "✗ Faux"}</p>}
       <Statement q={q} />
-      {q.kind === "choice" ? (
+      {q.kind === "short" ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <p className="whitespace-pre-wrap"><span className="font-semibold">Ta réponse : </span>{typeof answer === "string" && answer.trim() ? answer : "aucune"}</p>
+          {grade && <p>{grade.feedback}</p>}
+          <p><span className="font-semibold">Réponse attendue : </span>{q.expected}</p>
+          <p className="font-semibold">Points exigés</p>
+          <ul className="flex flex-col gap-1">
+            {q.criteria.map((c, i) => <li key={c}>{grade ? (grade.met[i] ? "✓ " : "✗ ") : "• "}{c}</li>)}
+          </ul>
+        </div>
+      ) : q.kind === "choice" ? (
         <ul className="flex flex-col gap-2 text-sm">
           {displayOrder(q).map((i) => {
             const o = q.options[i]!;
@@ -154,7 +172,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
   // Une remise en ordre a toujours une réponse : l’ordre affiché.
   const given: Answers = Object.fromEntries(questions.flatMap((q) => {
     const a = answers[q.id] ?? (q.kind === "order" ? displayOrder(q) : undefined);
-    return a === undefined ? [] : [[q.id, a]];
+    return a === undefined || (typeof a === "string" && !a.trim()) ? [] : [[q.id, a]];
   }));
   const left = questions.filter((q) => given[q.id] === undefined).length;
   const write = () => act("Impossible de lancer le quiz", async () => {
@@ -167,6 +185,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
     <GlassPanel aria-label="Quiz" className="flex max-w-4xl flex-col gap-4 leading-relaxed">
       <h2 className="text-lg font-semibold">Quiz</h2>
       {state.pending && <p role="status" className="text-sm">Quiz en préparation : tu peux relire le cours en attendant.</p>}
+      {state.grading && <p role="status" className="text-sm">Correction en cours : Claude lit tes réponses. Tu peux changer d’écran.</p>}
       {(error ?? state.notice) && <p role="alert" className="text-sm">{error ?? state.notice}</p>}
       {state.expired && !state.pending && <p className="text-sm">Les sources de ce quiz ont changé : il en faut un autre.</p>}
       {result && (
@@ -183,7 +202,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
       )}
       {ready && !open && (
         <>
-          <p className={muted}>{questions.length} questions difficiles, {percent(PASS_SCORE)} pour réussir. La correction arrive à la fin.</p>
+          <p className={muted}>{questions.length} questions difficiles, {percent(PASS_SCORE)} pour réussir. La correction arrive à la fin.{questions.some((q) => q.kind === "short") ? " Claude corrige les réponses que tu écris." : ""}</p>
           <button type="button" className={buttonClass} onClick={() => void act("Impossible de commencer", async () => {
             await quizzes.start(skillId);
             setOpen(true);
@@ -195,7 +214,9 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
           {questions.map((q, i) => (
             <li key={q.id} className="flex flex-col gap-2">
               <p className={muted}>Question {i + 1} sur {questions.length}</p>
-              {result ? <Corrected q={q} answer={result.answers[q.id]} sources={state.sources} /> : <Asked q={q} answer={answers[q.id]} onAnswer={(a) => answer(q, a)} />}
+              {result
+                ? <Corrected q={q} answer={result.answers[q.id]} grade={result.grades[q.id]} sources={state.sources} />
+                : <fieldset disabled={state.grading}><Asked q={q} answer={answers[q.id]} onAnswer={(a) => answer(q, a)} /></fieldset>}
             </li>
           ))}
         </ol>
@@ -203,7 +224,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
       {ready && open && (
         <>
           {left > 0 && <p className={muted}>{left} question{left > 1 ? "s" : ""} sans réponse.</p>}
-          <button type="button" disabled={left > 0} className={buttonClass} onClick={() => void act("Impossible de corriger", () => quizzes.submit(skillId, quizId, given))}>
+          <button type="button" disabled={left > 0 || state.grading} className={buttonClass} onClick={() => void act("Impossible de corriger", () => quizzes.submit(skillId, quizId, given))}>
             Voir ma correction
           </button>
         </>
