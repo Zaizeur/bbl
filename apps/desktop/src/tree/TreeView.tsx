@@ -48,11 +48,13 @@ export interface TreeViewProps {
   Graph?: React.ComponentType<SkillGraphProps>;
   /** Ouvre le cours d'une compétence, absent de l'arbre de démonstration. */
   onOpenCourse?(skillId: string): void;
+  /** Ouvre l'atelier d'une compétence, absent de l'arbre de démonstration. */
+  onOpenProject?(skillId: string): void;
   /** Retrait et fusion, absents de l'arbre de démonstration. */
   edit?: Pick<SkillActionsProps, "retire" | "merge">;
 }
 
-export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenProject }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
@@ -128,6 +130,9 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse }: TreeVi
               {skill.summary && <p className="text-sm text-[var(--color-text-2)]">{skill.summary}</p>}
               {onOpenCourse && !tree.demo && (
                 <button type="button" onClick={() => onOpenCourse(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le cours</button>
+              )}
+              {onOpenProject && !tree.demo && (
+                <button type="button" onClick={() => onOpenProject(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le projet</button>
               )}
               {relations(tree, skill.id).map((r) => (
                 <div key={r.title} className="flex flex-col">
