@@ -67,7 +67,7 @@ function setup(answers: LlmResult<never>[] = [OK(draft())]) {
     },
   };
   const classer = createClasser({
-    db, provider, settings: () => DEFAULT_SETTINGS, extractPdf: async () => null,
+    db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     fetch: async () => { throw new Error("hors ligne"); }, parseHtml: () => document,
   });
   return { sqlite, db, calls, kick: classer.kick, quizzes: classer.api.quizzes };

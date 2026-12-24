@@ -6,10 +6,12 @@ import type { Db } from "../queue/task-queue";
  * Sources, contenus et affirmations ne sont jamais touchés.
  */
 
-/** Retire une compétence de l'arbre, avec sa progression, ses cours et ses révisions. */
+/** Retire une compétence de l'arbre, avec sa progression, ses cours, ses projets et ses révisions. Les dossiers des projets restent sur le disque. */
 export async function retireSkill(db: Db, id: string): Promise<void> {
   await db.run("DELETE FROM quiz_attempt WHERE lesson_id IN (SELECT id FROM lesson WHERE skill_id = ?)", [id]);
   await db.run("DELETE FROM lesson WHERE skill_id = ?", [id]);
+  await db.run("DELETE FROM practice_run WHERE project_id IN (SELECT id FROM practice_project WHERE skill_id = ?)", [id]);
+  await db.run("DELETE FROM practice_project WHERE skill_id = ?", [id]);
   await db.run("DELETE FROM review_card WHERE skill_id = ?", [id]);
   await db.run("DELETE FROM mastery WHERE skill_id = ?", [id]);
   await db.run("DELETE FROM skill_edge WHERE from_id = ? OR to_id = ?", [id, id]);
@@ -49,5 +51,7 @@ export async function mergeSkill(db: Db, from: string, into: string): Promise<vo
   await db.run(
     "UPDATE lesson SET version = version + (SELECT COALESCE(MAX(version), 0) FROM lesson WHERE skill_id = ?), skill_id = ?, stale = 1 WHERE skill_id = ?",
     [into, into, from]);
+  // Un projet reçu garde ses mesures, mais ne valide pas la compétence élargie.
+  await db.run("UPDATE practice_project SET skill_id = ?, stale = 1 WHERE skill_id = ?", [into, from]);
   await retireSkill(db, from);
 }
