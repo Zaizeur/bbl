@@ -9,6 +9,7 @@ import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { AppShell } from "./shell/AppShell";
 import { openAppDb } from "./db/app-db";
+import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
 import { TreeView } from "./tree/TreeView";
 
@@ -16,6 +17,10 @@ import { TreeView } from "./tree/TreeView";
 const defaultCheck: ClaudeCheck = () => new ClaudeCodeProvider(invoke as never, { record: () => {} }).status();
 
 const defaultTree = async () => loadTree(await openAppDb());
+const treeEdit = {
+  retire: async (id: string) => retireSkill(await openAppDb(), id),
+  merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
+};
 const defaultHome = async () => loadHome(await openAppDb());
 
 interface AppProps {
@@ -49,7 +54,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
       render={(id) => {
         if (id === "settings") return <AgentSettingsView />;
         if (id === "home") return <HomeView load={home} />;
-        if (id === "tree") return <TreeView load={tree} />;
+        if (id === "tree") return <TreeView load={tree} edit={treeEdit} />;
         if (id !== "inbox") return undefined;
         if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} retry={classer.retry} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
