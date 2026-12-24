@@ -3,6 +3,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode
 import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 import { EDGE_STYLE } from "./layout";
+import { SkillActions, type SkillActionsProps } from "./SkillActions";
 import type { SkillGraphProps } from "./SkillGraph";
 import { typologyMeta, type Tree, type TreeSkill } from "./tree-data";
 
@@ -45,15 +46,18 @@ export function relations(tree: Tree, id: string): { title: string; skills: Tree
 export interface TreeViewProps {
   load(): Promise<Tree>;
   Graph?: React.ComponentType<SkillGraphProps>;
+  /** Retrait et fusion, absents de l'arbre de démonstration. */
+  edit?: Pick<SkillActionsProps, "retire" | "merge">;
 }
 
-export function TreeView({ load, Graph = LazyGraph }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const reload = () => load().then(setTree, (e: unknown) => setError(String(e)));
   useEffect(() => {
-    load().then(setTree, (e: unknown) => setError(String(e)));
+    void reload();
   }, []);
   const lit = useMemo(
     () => (tree && filter ? new Set(tree.skills.filter((s) => s.diode === filter).map((s) => s.id)) : null),
@@ -126,6 +130,14 @@ export function TreeView({ load, Graph = LazyGraph }: TreeViewProps) {
                   {r.skills.map(button)}
                 </div>
               ))}
+              {edit && !tree.demo && (
+                <SkillActions key={skill.id} skill={skill} others={tree.skills.filter((s) => s.id !== skill.id)} {...edit}
+                  onDone={(next) => {
+                    setFilter(null);
+                    setSelected(next);
+                    void reload();
+                  }} />
+              )}
             </div>
           ) : (
             <p className="text-sm text-[var(--color-text-2)]">Choisis une compétence dans l’arbre ou dans la liste pour voir ses liens.</p>

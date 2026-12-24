@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../queue/task-queue";
 import { buildGraph } from "./layout";
+import { mergeSkill, retireSkill } from "./skill-edit";
 import { demoTree, loadTree } from "./tree-data";
 import { TreeView } from "./TreeView";
 
@@ -77,4 +78,59 @@ test("un graphe qui plante (pas de WebGL) laisse la liste utilisable", async () 
   expect((await screen.findByRole("alert")).textContent).toContain("ne peut pas s’afficher");
   expect(screen.getByRole("region", { name: "Liste des compétences" })).toBeTruthy();
   quiet.mockRestore();
+});
+
+function twoSkills() {
+  const { sqlite, db } = database();
+  sqlite.exec(`PRAGMA foreign_keys = ON;
+    INSERT INTO source (id, kind, trust_level) VALUES ('s','manual','B');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text) VALUES ('i','s','t','2026-12-01','x');
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('c1','i','a','a','fact'), ('c2','i','b','b','fact');
+    INSERT INTO skill (id, slug, title, typology, level) VALUES ('a','a','A','t','beginner'), ('b','b','B','t','beginner'), ('z','z','Z','t','beginner');
+    INSERT INTO skill_claim (skill_id, claim_id) VALUES ('a','c1'), ('a','c2'), ('b','c2');
+    INSERT INTO skill_edge VALUES ('a','b','neighbor'), ('z','a','prerequisite'), ('a','z','neighbor');
+    INSERT INTO mastery (skill_id, started_at, quiz_passed_at, project_validated_at) VALUES ('a','2026-12-02','2026-12-03','2026-12-04');
+    INSERT INTO review_card (id, skill_id, question, stability, difficulty, due_at) VALUES ('r','a','?',1,1,'2026-12-05');
+    INSERT INTO lesson (id, skill_id, version, claim_ids, prompt_version, model) VALUES ('l','a',1,'[]','p','m');
+    INSERT INTO quiz_attempt (id, lesson_id, answers, score, at) VALUES ('q','l','[]',1,'2026-12-05');`);
+  const rows = (sql: string) => sqlite.prepare(sql).all().map((r) => Object.values(r).join(" "));
+  return { db, rows };
+}
+
+test("fusionner garde toutes les affirmations et les liens, sans valider la compétence élargie", async () => {
+  const { db, rows } = twoSkills();
+  await mergeSkill(db, "a", "b");
+  await expect(mergeSkill(db, "b", "a")).rejects.toThrow("introuvable");
+  expect(rows("SELECT id FROM skill ORDER BY id")).toEqual(["b", "z"]);
+  expect(rows("SELECT claim_id FROM skill_claim WHERE skill_id = 'b' ORDER BY claim_id")).toEqual(["c1", "c2"]);
+  expect(rows("SELECT * FROM skill_edge ORDER BY from_id")).toEqual(["b z neighbor", "z b prerequisite"]);
+  expect(rows("SELECT skill_id, started_at, quiz_passed_at FROM mastery")).toEqual(["b 2026-12-02 "]);
+  expect(rows("SELECT skill_id, stale FROM lesson")).toEqual(["b 1"]);
+  expect(rows("SELECT skill_id FROM review_card")).toEqual(["b"]);
+  expect(rows("SELECT id FROM quiz_attempt")).toEqual(["q"]);
+});
+
+test("retirer efface la compétence, jamais les contenus ni les affirmations", async () => {
+  const { db, rows } = twoSkills();
+  await retireSkill(db, "a");
+  expect(rows("SELECT id FROM skill ORDER BY id")).toEqual(["b", "z"]);
+  expect(rows("SELECT id FROM claim ORDER BY id")).toEqual(["c1", "c2"]);
+  expect(rows("SELECT id FROM knowledge_item")).toEqual(["i"]);
+  expect(rows("SELECT * FROM skill_edge")).toEqual([]);
+});
+
+test("l’écran demande confirmation avant de fusionner", async () => {
+  const merge = vi.fn(async () => {});
+  const tree = { ...demoTree(), demo: false };
+  const load = vi.fn(async () => tree);
+  render(<TreeView load={load} Graph={() => <div />} edit={{ merge, retire: async () => {} }} />);
+  const list = await screen.findByRole("region", { name: "Liste des compétences" });
+  fireEvent.click(within(list).getByRole("button", { name: /Boucle d’agent/ }));
+  const target = tree.skills.find((s) => s.title.startsWith("Sous-agents"))!;
+  fireEvent.change(screen.getByLabelText("Fusionner dans"), { target: { value: target.id } });
+  fireEvent.click(screen.getByRole("button", { name: "Fusionner" }));
+  expect(merge).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirmer" }));
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(merge).toHaveBeenCalledWith(expect.any(String), target.id);
 });
