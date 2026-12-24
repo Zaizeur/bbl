@@ -137,7 +137,20 @@ fn read_one(root: &Path, path: &str) -> Result<Option<String>, String> {
     if buf.len() > MAX_FILE {
         return Err(format!("Fichier trop lourd (plus de {} Ko).", MAX_FILE / 1000));
     }
-    Ok(Some(String::from_utf8_lossy(&buf).into_owned()))
+    decode(buf).map(Some)
+}
+
+/// UTF-8, ou UTF-16 avec sa marque : c'est ce qu'écrit une redirection de Windows PowerShell.
+fn decode(buf: Vec<u8>) -> Result<String, String> {
+    let utf16 = |unit: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = buf[2..].chunks_exact(2).map(|b| unit([b[0], b[1]])).collect();
+        String::from_utf16_lossy(&units)
+    };
+    match buf.as_slice() {
+        [0xFF, 0xFE, ..] => Ok(utf16(u16::from_le_bytes)),
+        [0xFE, 0xFF, ..] => Ok(utf16(u16::from_be_bytes)),
+        _ => String::from_utf8(buf).map_err(|_| "Encodage non reconnu : enregistre ce fichier en UTF-8.".into()),
+    }
 }
 
 fn read_in(root: &Path, paths: &[String]) -> Vec<FileRead> {
@@ -298,6 +311,14 @@ mod tests {
         assert_eq!(r[1], FileRead { path: "absent.md".into(), content: None, problem: None });
         assert!(r[2].problem.as_ref().unwrap().contains("trop lourd"));
         assert!(r[3].problem.as_ref().unwrap().contains("refusé"));
+    }
+
+    #[test]
+    fn decode_powershell_et_refuse_l_ansi() {
+        assert_eq!(decode(vec![0xFF, 0xFE, b'i', 0, b'd', 0]).unwrap(), "id");
+        assert_eq!(decode(vec![0xFE, 0xFF, 0, b'i']).unwrap(), "i");
+        assert_eq!(decode("é".into()).unwrap(), "é");
+        assert!(decode(vec![b'a', 0xE9]).unwrap_err().contains("UTF-8"));
     }
 
     #[cfg(unix)]

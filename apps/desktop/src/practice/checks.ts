@@ -63,7 +63,7 @@ export function mentionsPhrase(text: string, phrase: string): boolean {
 /** Tableau CSV : virgule, point-virgule ou tabulation (Excel en français écrit « ; »), guillemets doublés. */
 export function parseCsv(raw: string): { columns: string[]; rows: Record<string, string>[] } {
   const text = raw.replace(/^\uFEFF/, "");
-  const first = text.split(/\r?\n/, 1)[0]!;
+  const first = text.trimStart().split(/\r?\n/, 1)[0]!;
   const sep = [",", ";", "\t"].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
   const lines: string[][] = [[""]];
   let quoted = false;
@@ -83,10 +83,14 @@ export function parseCsv(raw: string): { columns: string[]; rows: Record<string,
   return { columns, rows: filled.slice(1).map((l) => Object.fromEntries(columns.map((c, i) => [c, (l[i] ?? "").trim()]))) };
 }
 
+/** « 1,250 » : milliers à l'anglaise, bien plus probable ici qu'un nombre à trois décimales. */
+const thousands = /^-?[1-9]\d{0,2}(,\d{3})+$/;
 /** Nombre écrit à la française ou à l'anglaise, unité courte tolérée (« 1 250 », « 3,5 s »). Null si ce n'en est pas un. */
 export function toNumber(s: string): number | null {
-  const m = /^[≈~]?\s*(-?\d[\d\s\u00a0\u202f]*(?:[.,]\d+)?)\s*[\p{L}%€$]{0,8}$/u.exec(s.trim());
-  return m ? Number(m[1]!.replace(/\s/g, "").replace(",", ".")) : null;
+  const m = /^[≈~]?\s*(-?\d[\d\s\u00a0\u202f]*(?:,\d{3})*(?:[.,]\d+)?)\s*[\p{L}%€$]{0,8}$/u.exec(s.trim());
+  if (!m) return null;
+  const n = m[1]!.replace(/\s/g, "");
+  return Number(thousands.test(n) ? n.replace(/,/g, "") : n.replace(",", "."));
 }
 
 /** Texte de chaque titre Markdown, sous-titres compris. */
@@ -145,7 +149,7 @@ function defects(c: Check, text: string): string[] {
       const missing = [...new Set([...c.columns, ...c.numeric])].filter((x) => !columns.includes(flat(x)));
       if (missing.length > 0) return [`Colonne absente : ${missing.map(quote).join(", ")}.`];
       return [
-        ...(rows.length < c.minRows ? [`${rows.length} lignes sur ${c.minRows} attendues.`] : []),
+        ...(rows.length < c.minRows ? [`${rows.length} ligne(s) sur ${c.minRows}.`] : []),
         ...c.columns.filter((x) => rows.some((r) => !r[flat(x)])).map((x) => `Case vide dans la colonne ${quote(x)}.`),
         ...c.numeric.filter((x) => rows.some((r) => r[flat(x)] && toNumber(r[flat(x)]!) === null)).map((x) => `La colonne ${quote(x)} doit contenir des nombres.`),
       ];
@@ -163,7 +167,7 @@ export function describeCheck(c: Check): string {
     ].join(", ")}`;
     case "sections": return `${c.path} : ${c.headings.map((h) => `partie ${quote(h.title)}${h.minWords > 0 ? ` (${h.minWords} mots ou plus)` : ""}`).join(", ")}`;
     case "json": return `${c.path} : JSON valide avec ${c.fields.map((f) => quote(f.field) + (f.equals === null ? "" : ` = ${quote(f.equals)}`)).join(", ")}`;
-    case "table": return `${c.path} : tableau d'au moins ${c.minRows} lignes avec ${c.columns.map(quote).join(", ")}`;
+    case "table": return `${c.path} : tableau d'au moins ${c.minRows} ligne${c.minRows > 1 ? "s" : ""} avec ${c.columns.map(quote).join(", ")}`;
   }
 }
 

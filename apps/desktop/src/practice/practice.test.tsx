@@ -113,14 +113,15 @@ test("chaque forme de vérification dit ce qui manque", () => {
 
   const table = { kind: "table" as const, path: "a.csv", help: "", columns: ["essai", "durée"], minRows: 2, numeric: ["durée"] };
   expect(runCheck(table, { "a.csv": "essai\na" }).problem).toContain("« durée »");
-  expect(runCheck(table, { "a.csv": "essai;duree\na;vite" }).problem).toContain("1 lignes sur 2");
+  expect(runCheck(table, { "a.csv": "essai;duree\na;vite" }).problem).toContain("1 ligne(s) sur 2");
   expect(runCheck(table, { "a.csv": "essai;Durée\na;1 250\nb;3,5 s" }).ok).toBe(true);
 });
 
 test("lit les mots entiers, les nombres et les CSV d'Excel", () => {
   expect(mentionsPhrase("slow", "low")).toBe(false);
   expect(mentionsPhrase("--effort low", "--effort")).toBe(true);
-  expect([toNumber("1 250"), toNumber("3,5 s"), toNumber("vite"), toNumber("")]).toEqual([1250, 3.5, null, null]);
+  expect([toNumber("1 250"), toNumber("3,5 s"), toNumber("vite"), toNumber(""), toNumber("1,250"), toNumber("0,125"), toNumber("1,250,000")]).toEqual([1250, 3.5, null, null, 1250, 0.125, 1250000]);
+  expect(parseCsv("\n\na;b\n1;2").rows).toEqual([{ a: "1", b: "2" }]);
   expect(parseCsv('\uFEFFa;b\r\n"x;""y""";2\r\n\r\n')).toEqual({ columns: ["a", "b"], rows: [{ a: 'x;"y"', b: "2" }] });
 });
 
