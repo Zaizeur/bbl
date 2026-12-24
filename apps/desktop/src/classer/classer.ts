@@ -38,7 +38,7 @@ export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Pro
     now: deps.now, newId: deps.newId,
   });
   if (r.status === "imported") await deps.queue.enqueue("classify", { itemId: r.item.id });
-  if (r.status === "replaced") await queueReplaced(r.item.id, r.previousText, deps);
+  if (r.status === "replaced") await queueReplaced(r.item.id, r, deps);
   // Le lien a fini par passer : ses anciens abandons ne sont plus à montrer.
   if (input.kind === "url" && !isTransient(r)) {
     await deps.db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [input.url]);
@@ -58,7 +58,7 @@ const isAnalyzing = async (db: Db, url: string): Promise<boolean> => {
  * Relance l'analyse d'un post remplacé par son fil, avec une seule tâche. Une analyse pas encore finie
  * n'a rien jugé de plus : on garde ce qu'elle savait déjà.
  */
-async function queueReplaced(itemId: string, previousText: string, deps: ClasserDeps): Promise<void> {
+async function queueReplaced(itemId: string, { previousText, analyzed }: { previousText: string; analyzed: boolean }, deps: ClasserDeps): Promise<void> {
   const ofItem = "FROM task_queue WHERE kind = 'classify' AND json_extract(payload, '$.itemId') = ?";
   const [open] = await deps.db.all<{ payload: string }>(`SELECT payload ${ofItem} AND status <> 'done' AND json_extract(payload, '$.attachOnly') IS NULL`, [itemId]);
   const claimIds = (await deps.db.all<{ id: string }>("SELECT id FROM claim WHERE item_id = ?", [itemId])).map((c) => c.id);
@@ -66,6 +66,7 @@ async function queueReplaced(itemId: string, previousText: string, deps: Classer
   const replaced: Replaced = {
     text: earlier?.text ?? (claimIds.length > 0 ? previousText : undefined),
     claimIds: open ? earlier?.claimIds ?? [] : claimIds,
+    settledIds: analyzed ? claimIds : earlier?.settledIds,
   };
   await deps.db.run(`DELETE ${ofItem}`, [itemId]);
   await deps.queue.enqueue("classify", { itemId, replaced });

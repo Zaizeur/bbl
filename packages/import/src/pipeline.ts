@@ -1,5 +1,5 @@
 import type { BblEvents, KnowledgeItem, LlmRoute, Provider, Source } from "@bbl/contracts";
-import { attachSkill, runExtractor, saveExtraction } from "./extractor";
+import { attachSkill, runExtractor, saveExtraction, unattachedClaims } from "./extractor";
 import { relateItemClaims } from "./relations";
 import { effectiveTrust } from "./relations/trust";
 import type { SqlDb } from "./repo";
@@ -21,6 +21,8 @@ export interface ClassifyDeps {
 export interface Replaced {
   text?: string;
   claimIds: string[];
+  /** Affirmations d'une analyse allée au bout : sans compétence, c'est que l'utilisateur les a retirées de l'arbre. */
+  settledIds?: string[];
 }
 
 const json = (v: unknown): string[] => {
@@ -67,17 +69,21 @@ export async function attachItemSkill(itemId: string, deps: ClassifyDeps): Promi
   const { db } = deps;
   const row = await itemRow(db, itemId);
   if (!row || row.status !== "classified") return { status: "done" };
-  const claims = await db.all(
-    `SELECT c.id, sc.skill_id FROM claim c LEFT JOIN skill_claim sc ON sc.claim_id = c.id
-     WHERE c.item_id = ? AND c.status <> 'rejected'`, [itemId]);
-  if (claims.length === 0 || claims.some((c) => c.skill_id !== null)) return { status: "done" };
+  const claims = await unattachedClaims(db, itemId);
+  if (claims.length === 0) return { status: "done" };
+  // Rattrapage coupé au milieu : la compétence est déjà choisie, on finit sans nouvel appel.
+  const [begun] = await db.all("SELECT sc.skill_id FROM skill_claim sc JOIN claim c ON c.id = sc.claim_id WHERE c.item_id = ? LIMIT 1", [itemId]);
+  if (begun) {
+    for (const id of claims) await db.run("INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES (?,?,1)", [begun.skill_id as string, id]);
+    return { status: "done" };
+  }
   if (!deps.routes.extractor.enabled) return { status: "failed", message: "L'Extracteur est désactivé dans les réglages." };
   const { res } = await extract(row, deps);
   if (!res.ok) {
     return res.error === "rate_limited" ? { status: "rate_limited", resumeAt: res.resumeAt } : { status: "failed", message: res.message };
   }
   const { slug, title } = res.output.skill;
-  if (await attachSkill(db, res.output, claims.map((c) => c.id as string), deps.newId)) {
+  if (await attachSkill(db, res.output, claims, deps.newId)) {
     deps.emit("skill.proposed", { itemId, slug, title });
   }
   return { status: "done" };
@@ -107,7 +113,7 @@ export async function classifyItem(itemId: string, deps: ClassifyDeps, replaced?
       }
       return { status: "failed", message: res.message };
     }
-    await saveExtraction(db, item, res, deps, replaced?.text);
+    await saveExtraction(db, item, res, deps, replaced);
   }
 
   if (!deps.routes.relation_judge.enabled) return { status: "done" };

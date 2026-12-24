@@ -16,8 +16,8 @@ export type ImportResult =
   | { status: "imported"; item: KnowledgeItem }
   | { status: "duplicate"; item: KnowledgeItem; duplicateOf: string }
   | { status: "already_imported"; item: KnowledgeItem }
-  /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText`). */
-  | { status: "replaced"; item: KnowledgeItem; previousText: string }
+  /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText`), déjà analysé ou non (`analyzed`). */
+  | { status: "replaced"; item: KnowledgeItem; previousText: string; analyzed: boolean }
   | { status: "unsupported"; format: UrlFormat; message: string }
   | { status: "error"; message: string };
 
@@ -124,7 +124,7 @@ async function replaceWithThread(existing: KnowledgeItem, text: string, deps: Im
   if (after.length <= before.length) return { status: "already_imported", item: existing };
   const item: KnowledgeItem = { ...existing, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
-  return { status: "replaced", item, previousText: existing.text };
+  return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
 }
 
 /** Mots d'un texte, sans les liens : X les raccourcit ou les affiche autrement d'une copie à l'autre. */
