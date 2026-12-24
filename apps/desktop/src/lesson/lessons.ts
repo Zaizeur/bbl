@@ -1,5 +1,6 @@
 import type { Provider } from "@bbl/contracts";
 import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
+import { readDiagnostic } from "../quiz/diagnostic";
 import { resolveRoute, type AgentSettings } from "../settings/agent-settings";
 import { runAuthor, type AuthorResult } from "./author";
 import { Course, type Proof } from "./course";
@@ -21,6 +22,8 @@ export interface LessonState {
   pending: boolean;
   /** Pause de l'abonnement ou dernière panne, à afficher. */
   notice: string | null;
+  /** Titres des parties que le diagnostic a montrées déjà sues. */
+  known: string[];
 }
 
 /** Ce que l'écran Leçon voit. */
@@ -42,6 +45,8 @@ export interface LessonsDeps {
   /** Annonce de pause de l'abonnement, ou null. */
   paused(): string | null;
   subscribe(listener: () => void): () => void;
+  /** Prévient les écrans d'un changement qui ne passe pas par la file. */
+  changed(): void;
 }
 
 interface Payload {
@@ -154,13 +159,15 @@ export function createLessons(deps: LessonsDeps): Lessons {
     load: async (skillId) => {
       const dossier = await loadDossier(db, skillId);
       if (!dossier) return null;
-      const [row] = await db.all<{ course: string; claimIds: string; stale: number }>(
-        "SELECT course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+      const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
+        "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
       const course = parseCourse(row?.course ?? null);
       const now = usableClaims(dossier).map((c) => c.id).sort().join();
       const pending = await isPending(skillId);
+      const diagnostic = await readDiagnostic(db, skillId);
       return {
         dossier, course, pending,
+        known: course && diagnostic?.lessonId === row!.id ? diagnostic.known : [],
         outdated: course !== null && (row!.stale === 1 || (JSON.parse(row!.claimIds) as string[]).sort().join() !== now),
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };

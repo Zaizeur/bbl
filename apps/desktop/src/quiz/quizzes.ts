@@ -1,6 +1,7 @@
 import { Course } from "../lesson/course";
 import { loadDossier, type Dossier } from "../lesson/dossier";
 import type { LessonsDeps } from "../lesson/lessons";
+import { assess, pickDiagnostic, readDiagnostic } from "./diagnostic";
 import { buildGradeInput, GradeDraft, toGrades, type Grade, type ToGrade } from "./grade";
 import { addReviewCard, markQuizPassed, markStarted, passedSteps } from "../mastery/repo";
 import type { HandlerResult } from "../queue/task-queue";
@@ -37,6 +38,12 @@ export interface QuizState {
   /** Réponses envoyées, correction pas encore rendue : elles ne changent plus. */
   grading: boolean;
   notice: string | null;
+  /** Questions proposées pour se situer avant de lire ; vide quand ce n'est pas le moment. */
+  diagnostic: Question[];
+  /** Résultat du diagnostic fait sur ce cours. */
+  diagnosed: { correct: number; total: number; known: string[] } | null;
+  /** Le diagnostic peut être proposé, même si les questions restent à préparer. */
+  canDiagnose: boolean;
 }
 
 /** Ce que l'écran du quiz voit. */
@@ -51,6 +58,8 @@ export interface Quizzes {
    * Avec des réponses écrites, met d'abord la correction en file.
    * Corrige, enregistre la tentative, crée les cartes de révision et valide l'étape si le seuil est atteint. */
   submit(skillId: string, quizId: string, answers: Answers): Promise<void>;
+  /** Enregistre le diagnostic : la compétence est commencée, jamais acquise. Sans appel à Claude. */
+  diagnose(skillId: string, quizId: string, answers: Answers): Promise<void>;
   /** Réponses en cours, gardées quand on change d'écran. */
   draft(quizId: string): Answers;
   subscribe(listener: () => void): () => void;
@@ -128,11 +137,27 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       "SELECT payload FROM task_queue WHERE kind = 'grade' AND json_extract(payload, '$.quizId') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", [quizId]);
     return row ? (JSON.parse(row.payload) as GradePayload).answers : null;
   };
-  const pastQuestions = async (skillId: string): Promise<PastQuestion[]> =>
-    (await db.all<{ answers: string }>(
+  const pastQuestions = async (skillId: string): Promise<PastQuestion[]> => [
+    ...((await readDiagnostic(db, skillId))?.asked ?? []),
+    ...(await db.all<{ answers: string }>(
       "SELECT a.answers FROM quiz_attempt a JOIN lesson l ON l.id = a.lesson_id WHERE l.skill_id = ? ORDER BY a.at DESC LIMIT 5", [skillId]))
-      .flatMap((a) => JSON.parse(a.answers) as AttemptAnswer[]);
-  const live = (quiz: Quiz, d: Dossier) => quiz.questions.filter((q) => !isExpired(q, d));
+      .flatMap((a) => JSON.parse(a.answers) as AttemptAnswer[]),
+  ];
+  /** Encore à poser au quiz noté : preuves sûres, et pas déjà vues au diagnostic. */
+  const live = async (skillId: string, quiz: Quiz, d: Dossier) => {
+    const seen = new Set((await readDiagnostic(db, skillId))?.asked.map((a) => a.id));
+    return quiz.questions.filter((q) => !isExpired(q, d) && !seen.has(q.id));
+  };
+  /** Avant le premier quiz seulement, et une fois par cours. */
+  const canDiagnose = async (lesson: Lesson) =>
+    !lesson.stale && !(await passedSteps(db, lesson.skillId)).quiz && (await readDiagnostic(db, lesson.skillId))?.lessonId !== lesson.id
+    && (await db.all("SELECT 1 FROM quiz_attempt a JOIN lesson l ON l.id = a.lesson_id WHERE l.skill_id = ?", [lesson.skillId])).length === 0;
+  const offered = async (lesson: Lesson, quizId: string, d: Dossier) => {
+    const quiz = lesson.quiz;
+    // Un quiz déjà entamé ne perd pas ses questions.
+    if (!quiz || quiz.id !== quizId || Object.keys(drafts.get(quizId) ?? {}).length > 0 || (await sent(quizId))) return [];
+    return (await canDiagnose(lesson)) ? pickDiagnostic(await live(lesson.skillId, quiz, d), lesson.course) : [];
+  };
 
   /**
    * Étape validée et cartes de révision, tirées de la tentative enregistrée.
@@ -239,6 +264,16 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
 
   return {
     subscribe: deps.subscribe,
+    diagnose: (skillId, quizId, answers) => once(`diagnostic ${skillId}`, async () => {
+      const lesson = await latestLesson(skillId);
+      const dossier = await loadDossier(db, skillId);
+      const questions = lesson && dossier ? await offered(lesson, quizId, dossier) : [];
+      if (!lesson || questions.length === 0) throw new Error("le diagnostic n'est plus disponible pour ce cours.");
+      const result = { at: new Date().toISOString(), lessonId: lesson.id, ...assess(questions, lesson.course, answers) };
+      await markStarted(db, skillId);
+      await db.run("UPDATE mastery SET diagnostic = ? WHERE skill_id = ?", [JSON.stringify(result), skillId]);
+      deps.changed();
+    }),
     load: async (skillId) => {
       const lesson = await latestLesson(skillId);
       const dossier = lesson && (await loadDossier(db, skillId));
@@ -251,14 +286,20 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       if (attempt && last && !lesson.stale && !(await hasCard(skillId, last))) {
         await once(`correction ${lesson.quiz!.id}`, () => settle(lesson, answers, attempt.score));
       }
-      const questions = !lesson.quiz ? [] : attempt ? lesson.quiz.questions.filter((q) => asked.has(q.id)) : live(lesson.quiz, dossier);
+      const questions = !lesson.quiz ? [] : attempt ? lesson.quiz.questions.filter((q) => asked.has(q.id)) : await live(skillId, lesson.quiz, dossier);
       const pending = await isPending(lesson.id);
       const grading = !attempt && (await isPending(lesson.id, "grade"));
       if (lesson.quiz && !attempt && !Object.keys(drafts.get(lesson.quiz.id) ?? {}).length) {
         const saved = await sent(lesson.quiz.id);
         if (saved) drafts.set(lesson.quiz.id, { ...saved });
       }
+      const diagnostic = lesson.quiz ? await offered(lesson, lesson.quiz.id, dossier) : [];
+      const done = await readDiagnostic(db, skillId);
       return {
+        diagnostic, canDiagnose: await canDiagnose(lesson),
+        diagnosed: done?.lessonId === lesson.id
+          ? { correct: done.asked.filter((a) => a.correct).length, total: done.asked.length, known: done.known }
+          : null,
         quizId: lesson.quiz?.id ?? null, questions, pending, grading, stale: lesson.stale, projectDone: (await passedSteps(db, skillId)).project,
         expired: lesson.quiz !== null && !attempt && questions.length < MIN_QUESTIONS,
         result: attempt
@@ -289,7 +330,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const done = await attemptOf(quizId);
       if (done) return once(`correction ${quizId}`, () => settle(lesson, JSON.parse(done.answers) as AttemptAnswer[], done.score));
       if (await isPending(lesson.id, "grade")) return;
-      const questions = live(lesson.quiz, dossier);
+      const questions = await live(skillId, lesson.quiz, dossier);
       if (questions.length < MIN_QUESTIONS) throw new Error("les sources de ce quiz ne sont plus sûres.");
       if (written(questions, answers).length === 0) return record(lesson, questions, answers, {});
       if (!resolveRoute(deps.settings(), "grader").enabled) throw new Error("le Correcteur est désactivé : réactive-le dans les réglages.");

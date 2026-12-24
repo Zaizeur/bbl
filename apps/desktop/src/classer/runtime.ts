@@ -137,7 +137,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   };
   const teaching = {
     db: platform.db, provider: platform.provider, settings: platform.settings, queue, newId: deps.newId,
-    kick, subscribe, paused: () => paused,
+    kick, subscribe, changed, paused: () => paused,
   };
   const lessons = createLessons(teaching);
   const practices = createPractices({ ...teaching, workspace: platform.workspace, now: deps.now });
