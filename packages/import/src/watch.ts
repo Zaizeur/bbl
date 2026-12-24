@@ -35,7 +35,8 @@ export const WATCH_SOURCES: readonly WatchSource[] = [
 export function followedSource(address: string, name?: string): WatchSource {
   const u = new URL(address);
   const repo = /^(?:www\.)?github\.com$/i.test(u.hostname) && detectFormat(canonicalUrl(address)) === "github"
-    ? /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/releases)?\/?$/.exec(u.pathname) : null;
+    // Toute page du dépôt le désigne, sauf ses flux Atom, lus comme des flux.
+    && !u.pathname.endsWith(".atom") ? /^\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/|$)/.exec(u.pathname) : null;
   if (!repo) return { id: address, label: name || u.hostname, kind: "feed", url: address };
   const id = `${repo[1]}/${repo[2]}`;
   return { ...releases(name || `${id} : versions`, id), id };

@@ -64,7 +64,8 @@ test("chaque source est plafonnée aux plus récents", async () => {
 
 test("source ajoutée : un dépôt suit ses versions, le reste est lu comme un flux", () => {
   expect(followedSource("https://www.github.com/o/r.git")).toMatchObject({ id: "o/r", kind: "releases", label: "o/r : versions" });
-  expect(followedSource("https://github.com/o/r/releases").kind).toBe("releases");
+  expect(followedSource("https://github.com/o/r/releases/tag/v1")).toMatchObject({ id: "o/r", kind: "releases" });
+  expect(followedSource("https://github.com/o/r/tree/main").kind).toBe("releases");
   for (const url of ["https://github.com/o/r/releases.atom", "https://github.com/o", "https://github.com/blog/x", "https://exemple.fr/o/r"]) {
     expect(followedSource(url), url).toMatchObject({ kind: "feed", url });
   }
