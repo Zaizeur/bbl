@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { sqlImportRepo } from "@bbl/import";
+import { arbitrate, sqlImportRepo } from "@bbl/import";
 import { expect, test } from "vitest";
 import type { Db } from "../queue/task-queue";
 import { deleteImport } from "./delete";
@@ -60,4 +60,36 @@ test("refusé pendant l'analyse ; un lien abandonné disparaît avec ses tâches
     ('l1','import','{"url":"https://x.test/a"}',4,'failed','x'), ('l2','import','{"url":"https://x.test/a"}',4,'failed','y')`);
   await deleteImport(db, "l2", deps);
   expect(all("SELECT id FROM task_queue")).toEqual(["t1"]);
+});
+
+test("supprimer le contenu qui avait gagné un arbitrage rend l'affirmation écartée, sauf si un autre contenu la contredit", async () => {
+  const { sqlite, db, deps, all } = await setup();
+  sqlite.exec("DELETE FROM claim_relation; INSERT INTO claim_relation (from_id, to_id, type) VALUES ('other','rival','contradicts')");
+  await arbitrate(db, "rival", "other", "keep_old", deps);
+  expect(all("SELECT status FROM claim WHERE id = 'other'")).toEqual(["rejected"]);
+  await deleteImport(db, "k2", deps);
+  expect(all("SELECT status FROM claim WHERE id = 'other'")).toEqual(["current"]);
+
+  const b = await setup();
+  b.sqlite.exec(`DELETE FROM claim_relation; INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('tiers','k1','t','t','fact');
+    INSERT INTO claim_relation (from_id, to_id, type) VALUES ('other','rival','contradicts'), ('other','tiers','contradicts')`);
+  await arbitrate(b.db, "rival", "other", "keep_old", b.deps);
+  await deleteImport(b.db, "k2", b.deps);
+  expect(b.all("SELECT status FROM claim WHERE id = 'other'")).toEqual(["rejected"]);
+
+  // Ce qui redit l'affirmation écartée revient avec elle.
+  const c = await setup();
+  c.sqlite.exec(`DELETE FROM claim_relation; INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('echo','k1','e','e','fact');
+    INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('other','rival','contradicts',NULL), ('echo','other','refines','[même] x')`);
+  await arbitrate(c.db, "rival", "other", "keep_old", c.deps);
+  expect(c.all("SELECT status FROM claim WHERE id = 'echo'")).toEqual(["rejected"]);
+  await deleteImport(c.db, "k2", c.deps);
+  expect(c.all("SELECT status FROM claim WHERE id IN ('other','echo')")).toEqual(["current", "current"]);
+
+  // Un rival lui-même écarté n'avait rien gagné : le choix de la personne reste.
+  const e = await setup();
+  e.sqlite.exec(`DELETE FROM claim_relation; INSERT INTO claim_relation (from_id, to_id, type) VALUES ('other','rival','contradicts');
+    UPDATE claim SET status = 'rejected' WHERE id IN ('other','rival')`);
+  await deleteImport(e.db, "k2", e.deps);
+  expect(e.all("SELECT status FROM claim WHERE id = 'other'")).toEqual(["rejected"]);
 });

@@ -70,6 +70,8 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     const laterTrust = n.trust === "A" && !(n.published && o.published) ? "B" : n.trust;
     const d = decide(judgement.relation, laterTrust, o.trust);
     if (!d.stored) continue;
+    // L'utilisateur a pu supprimer un des deux contenus pendant l'appel : les autres paires, déjà payées, restent à enregistrer.
+    if ((await db.all("SELECT id FROM claim WHERE id IN (?, ?)", [newId, oldId])).length < 2) continue;
     await db.run("INSERT OR IGNORE INTO claim_relation (from_id, to_id, type, evidence) VALUES (?,?,?,?)",
       [newId, oldId, d.stored, judgement.relation === "same" ? SAME_MARK + judgement.evidence : judgement.evidence]);
     if (d.newStatus && n.status !== d.newStatus) {

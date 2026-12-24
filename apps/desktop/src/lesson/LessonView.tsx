@@ -38,6 +38,12 @@ function references(course: Course, d: Dossier) {
   return { list, of: (p: Proof) => keys(p).flatMap((k) => numbers.get(k) ?? []) };
 }
 
+/** Tout ce que le cours prouvait a perdu sa source : ses analogies seules n'apprendraient rien de sûr. */
+const isLost = (course: Course, d: Dossier) => {
+  const proven = allProofs(course).filter((p) => p.claimIds.length > 0 || p.quote);
+  return proven.length > 0 && proven.every((p) => isUnsafe(p, d));
+};
+
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-3">
     <h2 className="text-lg font-semibold">{title}</h2>
@@ -61,23 +67,33 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
   const links = (p: Proof) => refs.of(p).map((n) => (
     <a key={n} href={`#preuve-${n}`} aria-label={`Source ${n}`} className="ml-1 align-super text-xs text-[var(--color-diode-blue)]">{n}</a>
   ));
-  const passage = (p: Passage, i: number) => {
-    if (isUnsafe(p, d)) {
-      return <p key={i} className="text-sm italic text-[var(--color-text-2)]">Passage masqué : sa source est maintenant contestée, obsolète ou écartée.</p>;
-    }
+  const passage = (p: Passage, i: number) => (
+    <div key={i} className="flex flex-col gap-2">
+      {p.before && <p className="text-[var(--color-text-2)]"><span className="font-semibold">Avant : </span>{p.before}</p>}
+      <p>
+        {p.before && <span className="font-semibold">Après : </span>}
+        {p.text}
+        {links(p)}
+        {p.claimIds.some((id) => toTest.has(id)) && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs">À tester</span>}
+        {p.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs">Non confirmé par tes sources</span>}
+        {!p.doubt && refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
+      </p>
+      {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
+    </div>
+  );
+  /** Passages encore sûrs, puis une seule ligne pour ceux qui ne le sont plus. */
+  const passages = (list: Passage[]) => {
+    const safe = list.filter((p) => !isUnsafe(p, d));
+    const hidden = list.length - safe.length;
     return (
-      <div key={i} className="flex flex-col gap-2">
-        {p.before && <p className="text-[var(--color-text-2)]"><span className="font-semibold">Avant : </span>{p.before}</p>}
-        <p>
-          {p.before && <span className="font-semibold">Après : </span>}
-          {p.text}
-          {links(p)}
-          {p.claimIds.some((id) => toTest.has(id)) && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs">À tester</span>}
-          {p.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs">Non confirmé par tes sources</span>}
-          {!p.doubt && refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
-        </p>
-        {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
-      </div>
+      <>
+        {safe.map(passage)}
+        {hidden > 0 && (
+          <p className="text-sm italic text-[var(--color-text-2)]">
+            {hidden > 1 ? `${hidden} passages masqués : leur source est` : "Passage masqué : sa source est"} maintenant contestée, obsolète, écartée ou supprimée.
+          </p>
+        )}
+      </>
     );
   };
 
@@ -86,24 +102,24 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
       <Section title="Objectifs">
         <ul className="list-disc pl-5">{course.objectives.map((o) => <li key={o}>{o}</li>)}</ul>
       </Section>
-      {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{course.why.map(passage)}</Section>}
+      {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{passages(course.why)}</Section>}
       <Section title="Le concept">
         {course.concept.map((c) => (
           <div key={c.heading} className="mb-4 flex flex-col gap-4">
             <h3 className="font-semibold">{c.heading}</h3>
-            {c.analogy && (
+            {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
               <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
                 <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
                 <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
               </aside>
             )}
             {c.figure && !isUnsafe(c.figure, d) && <FigureView figure={c.figure} sources={links(c.figure)} />}
-            {c.passages.map(passage)}
+            {passages(c.passages)}
           </div>
         ))}
       </Section>
-      {course.beforeAfter.length > 0 && <Section title="Avant / après">{course.beforeAfter.map(passage)}</Section>}
-      {course.pitfalls.length > 0 && <Section title="Pièges">{course.pitfalls.map(passage)}</Section>}
+      {course.beforeAfter.length > 0 && <Section title="Avant / après">{passages(course.beforeAfter)}</Section>}
+      {course.pitfalls.length > 0 && <Section title="Pièges">{passages(course.pitfalls)}</Section>}
       {d.conflicts.length > 0 && (
         <Section title="Débat en cours">
           <p className="text-sm text-[var(--color-text-2)]">Tes sources se contredisent sur ces points : le cours ne tranche pas.</p>
@@ -119,7 +135,7 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
           </ul>
         </Section>
       )}
-      {course.essentials.length > 0 && <Section title="L’essentiel">{course.essentials.map(passage)}</Section>}
+      {course.essentials.length > 0 && <Section title="L’essentiel">{passages(course.essentials)}</Section>}
       <Section title="Sources">
         <ol className="flex flex-col gap-3 text-sm">
           {refs.list.map((r, i) => (
@@ -213,7 +229,13 @@ export function LessonView({ lessons, skillId, onSelect, video }: LessonViewProp
         )}
       </GlassPanel>
       {state?.course && video}
-      {state?.course && <GlassPanel aria-label="Cours"><CourseText course={state.course} dossier={state.dossier} /></GlassPanel>}
+      {state?.course && (
+        <GlassPanel aria-label="Cours">
+          {isLost(state.course, state.dossier)
+            ? <p className="text-sm">Plus aucune source ne prouve ce cours : elles ont été supprimées, écartées ou contestées. Il est masqué.</p>
+            : <CourseText course={state.course} dossier={state.dossier} />}
+        </GlassPanel>
+      )}
     </div>
   );
 }
