@@ -72,7 +72,9 @@ export async function listUnattached(db: Db): Promise<string[]> {
 export async function attachUnattached(db: Db, queue: Pick<TaskQueue, "enqueue">): Promise<number> {
   const ids = await listUnattached(db);
   for (const itemId of ids) {
-    await db.run("DELETE FROM task_queue WHERE kind = 'classify' AND status = 'failed' AND json_extract(payload, '$.itemId') = ?", [itemId]);
+    // Seuls les anciens rattrapages sont remplacés : une analyse complète en échec garde sa relance (le Juge reste dû).
+    await db.run(
+      "DELETE FROM task_queue WHERE kind = 'classify' AND status = 'failed' AND json_extract(payload, '$.itemId') = ? AND json_extract(payload, '$.attachOnly')", [itemId]);
     await queue.enqueue("classify", { itemId, attachOnly: true });
   }
   return ids.length;
@@ -128,18 +130,23 @@ export async function listFailedLinks(db: Db): Promise<InboxRow[]> {
 
 /** Remet en file le téléchargement d'un lien ou l'analyse d'un contenu, avec trois nouveaux essais. */
 export async function retryImport(db: Db, queue: Pick<TaskQueue, "enqueue">, id: string): Promise<void> {
-  const tasks = await db.all<{ id: string; status: string }>(
-    `SELECT id, status FROM task_queue WHERE (kind = 'import' AND id = ?)
+  const tasks = await db.all<{ id: string; status: string; payload: string }>(
+    `SELECT id, status, payload FROM task_queue WHERE (kind = 'import' AND id = ?)
        OR (kind = 'classify' AND json_extract(payload, '$.itemId') = ?)`, [id, id]);
   // Déjà en file (double clic) : ne rien ajouter.
   if (tasks.some((t) => t.status !== "failed" && t.status !== "done")) return;
-  const [failed, ...older] = tasks.filter((t) => t.status === "failed");
-  if (!failed) {
+  const failed = tasks.filter((t) => t.status === "failed");
+  if (failed.length === 0) {
     // Contenu enregistré sans tâche (app coupée entre les deux écritures).
     const [item] = await db.all("SELECT id FROM knowledge_item WHERE id = ? AND status = 'pending'", [id]);
     if (item) await queue.enqueue("classify", { itemId: id });
     return;
   }
-  for (const t of older) await db.run("DELETE FROM task_queue WHERE id = ?", [t.id]);
-  await db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [failed.id]);
+  // Une analyse complète et un rattrapage peuvent avoir échoué tous les deux : chacun repart une fois.
+  const seen = new Set<string>();
+  for (const t of failed) {
+    if (seen.has(t.payload)) await db.run("DELETE FROM task_queue WHERE id = ?", [t.id]);
+    else await db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [t.id]);
+    seen.add(t.payload);
+  }
 }

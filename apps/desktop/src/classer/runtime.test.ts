@@ -101,3 +101,16 @@ test("les contenus analysés hors de l'arbre se rattachent une seule fois, à la
   expect(sqlite.prepare("SELECT payload FROM task_queue").all()).toEqual([{ payload: '{"itemId":"i","attachOnly":true}' }]);
   expect(await api.unattached()).toBe(0);
 });
+
+test("rattrapage : une analyse complète en échec garde sa relance, et chacune repart avec sa charge", async () => {
+  const { api, sqlite } = setup(new FakeProvider([], { rateLimitAfter: 0 }));
+  sqlite.exec(`INSERT INTO source (id, kind, trust_level) VALUES ('s','manual','B');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text, status) VALUES ('i','s','t','2026-12-01','x','classified');
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('c','i','a','a','fact');
+    INSERT INTO task_queue (id, kind, payload, priority, status, attempts, created_at) VALUES
+      ('full','classify','{"itemId":"i"}',4,'failed',3,'2026-12-01'),
+      ('att','classify','{"itemId":"i","attachOnly":true}',4,'failed',3,'2026-12-01');`);
+  await api.attach();
+  expect(sqlite.prepare("SELECT count(*) AS n FROM task_queue WHERE id = 'full'").get()).toEqual({ n: 1 });
+  expect(sqlite.prepare("SELECT count(*) AS n FROM task_queue WHERE id = 'att'").get()).toEqual({ n: 0 });
+});
