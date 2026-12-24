@@ -46,11 +46,13 @@ export function relations(tree: Tree, id: string): { title: string; skills: Tree
 export interface TreeViewProps {
   load(): Promise<Tree>;
   Graph?: React.ComponentType<SkillGraphProps>;
+  /** Ouvre le cours d'une compétence, absent de l'arbre de démonstration. */
+  onOpenCourse?(skillId: string): void;
   /** Retrait et fusion, absents de l'arbre de démonstration. */
   edit?: Pick<SkillActionsProps, "retire" | "merge">;
 }
 
-export function TreeView({ load, Graph = LazyGraph, edit }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
@@ -124,6 +126,9 @@ export function TreeView({ load, Graph = LazyGraph, edit }: TreeViewProps) {
               </p>
               <p className="flex items-center gap-2 text-sm"><Ring color={typologyMeta(skill.typology).color} />{typologyMeta(skill.typology).label}</p>
               {skill.summary && <p className="text-sm text-[var(--color-text-2)]">{skill.summary}</p>}
+              {onOpenCourse && !tree.demo && (
+                <button type="button" onClick={() => onOpenCourse(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le cours</button>
+              )}
               {relations(tree, skill.id).map((r) => (
                 <div key={r.title} className="flex flex-col">
                   <h3 className="text-xs font-semibold uppercase text-[var(--color-text-2)]">{r.title}</h3>
