@@ -13,6 +13,8 @@ import { openAppDb } from "./db/app-db";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
 import { TreeView } from "./tree/TreeView";
+import { tauriUpdates, useUpdates, type UpdateBackend } from "./updates/updates";
+import { UpdateNotice, UpdateSettings } from "./updates/UpdateViews";
 
 // La vérification de connexion n'écrit pas de trace.
 const defaultCheck: ClaudeCheck = () => new ClaudeCodeProvider(invoke as never, { record: () => {} }).status();
@@ -27,11 +29,13 @@ const defaultHome = async () => loadHome(await openAppDb());
 interface AppProps {
   tree?: typeof defaultTree;
   home?: typeof defaultHome;
+  updates?: UpdateBackend;
   checkClaude?: ClaudeCheck;
   classer?: typeof startClasser;
 }
 
-export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome }: AppProps) {
+export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome, updates: updateBackend = tauriUpdates }: AppProps) {
+  const updates = useUpdates(updateBackend);
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
   const [lessonSkill, setLessonSkill] = useState<string | null>(null);
@@ -53,8 +57,9 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
   }
   return (
     <AppShell
+      banner={<UpdateNotice updates={updates} />}
       render={(id, go) => {
-        if (id === "settings") return <AgentSettingsView />;
+        if (id === "settings") return <><UpdateSettings updates={updates} /><AgentSettingsView /></>;
         if (id === "home") return <HomeView load={home} />;
         if (id === "tree") {
           return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
