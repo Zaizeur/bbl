@@ -10,3 +10,12 @@ But : envoyer dans BBL un lien, un texte, une capture ou un PDF depuis n'importe
 - Contrats, prompts, migrations, Rust : inchangés (import existant réutilisé).
 - Tests : chaque geste, rien avant confirmation, échec (la saisie est gardée).
 - Suite (PR séparée) : lien `bbl://ajouter?url=…` depuis un favori du navigateur.
+
+## Lien `bbl://ajouter?url=…` (2e PR)
+
+But : un favori du navigateur envoie la page ouverte à BBL.
+
+- Rust : plugins Tauri `single-instance` (un second lancement rend la main à la fenêtre ouverte) et `deep-link` (schéma `bbl`, inscrit par l'installeur).
+- N'importe quelle page web peut ouvrir un tel lien : seule une adresse http(s) est retenue et elle ne fait que préremplir « Capturer ».
+- Favori à copier dans Réglages. Tests : lecture du lien (refus des autres schémas), préremplissage sans import.
+- Contrats, prompts, migrations : inchangés.

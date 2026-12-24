@@ -16,6 +16,7 @@
     "@bbl/import": "workspace:*",
     "@sigma/node-border": "^3.0.0",
     "@tauri-apps/api": "^2.0.0",
+    "@tauri-apps/plugin-deep-link": "^2.6.3",
     "@tauri-apps/plugin-sql": "^2.7.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
     "graphology": "^0.26.0",

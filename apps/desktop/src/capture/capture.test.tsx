@@ -1,7 +1,8 @@
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { InboxView } from "../classer/InboxView";
 import { Capture } from "./Capture";
+import { parseCaptureLink } from "./link";
 
 afterEach(cleanup);
 
@@ -108,4 +109,25 @@ test("un dépôt pendant l'envoi n'est pas effacé en silence", async () => {
   expect(field().value).toBe("premier");
   finish();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("un lien bbl:// ne retient qu'une adresse web", () => {
+  expect(parseCaptureLink("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx%3Fq%3D1")).toBe("https://a.dev/x?q=1");
+  expect(parseCaptureLink("bbl://ajouter/?url=https%3A%2F%2Fa.dev%2F%0Atexte")).toBe("https://a.dev/texte");
+  for (const bad of ["bbl://ajouter?url=file%3A%2F%2F%2Fc%3A%2Fx", "bbl://ajouter?url=javascript%3Aalert(1)", "bbl://supprimer?url=https%3A%2F%2Fa.dev", "bbl://ajouter", "https://a.dev", "n'importe quoi"]) {
+    expect(parseCaptureLink(bad)).toBeNull();
+  }
+});
+
+test("un lien bbl:// préremplit la fenêtre sans rien importer", async () => {
+  const submit = ok("");
+  let send!: (link: string) => void;
+  render(<Capture submit={submit} links={async (onLink) => ((send = onLink), () => {})} />);
+  act(() => {
+    send("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx");
+    send("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx");
+  });
+  expect(field().value).toBe("https://a.dev/x");
+  expect(screen.getByRole("alert").textContent).toContain("vérifie");
+  expect(submit).not.toHaveBeenCalled();
 });

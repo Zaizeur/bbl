@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Submission } from "../classer/InboxView";
+import { BOOKMARKLET, parseCaptureLink, type LinkSource } from "./link";
 
 export interface CaptureProps {
   submit?(value: string): Promise<Submission>;
   submitImage?(fileName: string, file: Blob): Promise<Submission>;
   submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Liens `bbl://` venus du navigateur. */
+  links?: LinkSource;
 }
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -24,7 +27,7 @@ function droppedText(data: DataTransfer): string {
  * Capture en un geste : Ctrl+K, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
  * Rien n'est enregistré ni analysé avant « Importer » ; le presse-papiers n'est lu qu'au collage.
  */
-export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
+export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -91,6 +94,27 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
     for (const [type, l] of listeners) window.addEventListener(type, l);
     return () => {
       for (const [type, l] of listeners) window.removeEventListener(type, l);
+    };
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    links?.((link) => {
+      const url = parseCaptureLink(link);
+      if (!url || gone) return;
+      setOpen(true);
+      if (sending.current) return setMessage("Import en cours : recommence dans un instant.");
+      // Le même lien reçu deux fois ne s'écrit qu'une fois.
+      setText((t) => (t.split("\n").includes(url) ? t : t.trim() ? `${t.trimEnd()}\n${url}` : url));
+      setMessage("Lien reçu du navigateur : vérifie-le, puis « Importer ».");
+    }).then(
+      (off) => (gone ? off() : void (stop = off)),
+      () => {},
+    );
+    return () => {
+      gone = true;
+      stop?.();
     };
   }, []);
 
@@ -193,5 +217,18 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
         </div>
       </form>
     </div>
+  );
+}
+
+/** Réglages : le favori à créer dans le navigateur. */
+export function CaptureBookmark() {
+  return (
+    <section aria-labelledby="bookmark-title" className="glass-1 flex flex-col gap-2 rounded-2xl p-6">
+      <h2 id="bookmark-title" className="text-base font-semibold">Envoyer une page depuis ton navigateur</h2>
+      <label htmlFor="bookmarklet" className="text-sm">
+        Crée un favori et colle cette ligne à la place de son adresse. Un clic dessus ouvre BBL avec la page en cours ; rien n'est importé sans ton accord.
+      </label>
+      <input id="bookmarklet" readOnly value={BOOKMARKLET} onFocus={(e) => e.target.select()} className="rounded-lg bg-black/20 p-3 font-mono text-xs" />
+    </section>
   );
 }
