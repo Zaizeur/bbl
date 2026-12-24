@@ -36,8 +36,13 @@ export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
 
   /** Ajoute à la saisie en cours, sans rien écraser. */
   const add = (more: string, added: File[]) => {
-    const kept = added.filter(supported);
     setOpen(true);
+    // Pendant un envoi, la saisie est sur le point d'être vidée : on n'y ajoute rien (la source reste disponible).
+    if (sending.current) {
+      if (more || added.length) setMessage("Import en cours : recommence dans un instant.");
+      return;
+    }
+    const kept = added.filter(supported);
     setMessage(kept.length < added.length ? "Seuls les images (PNG, JPEG, WebP, GIF) et les PDF sont pris en charge." : null);
     if (more) setText((t) => (t.trim() ? `${t.trimEnd()}\n${more}` : more));
     if (kept.length) setFiles((f) => [...f, ...kept]);

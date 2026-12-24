@@ -1,5 +1,6 @@
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { InboxView } from "../classer/InboxView";
 import { Capture } from "./Capture";
 
 afterEach(cleanup);
@@ -82,4 +83,29 @@ test("en cas de refus la saisie est gardée ; Échap la conserve, Annuler l'effa
   fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
   fireEvent.keyDown(window, { key: "k", ctrlKey: true });
   expect(field().value).toBe("");
+});
+
+test("fenêtre ouverte, la Boîte de réception n'importe pas le collage à la place", () => {
+  const direct = ok("");
+  render(<><InboxView load={async () => []} submit={ok("")} submitImage={direct} /><Capture submit={ok("")} submitImage={ok("")} /></>);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  const inDialog = screen.getByLabelText(/coller une capture ici/);
+  fireEvent.paste(inDialog, { clipboardData: data({}, [image]) });
+  fireEvent.paste(document.body, { clipboardData: data({}, [image]) });
+  expect(direct).not.toHaveBeenCalled();
+  expect(screen.getByRole("list", { name: "Fichiers à importer" }).children).toHaveLength(2);
+});
+
+test("un dépôt pendant l'envoi n'est pas effacé en silence", async () => {
+  let finish!: () => void;
+  const submit = vi.fn(() => new Promise<{ message: string; accepted: boolean }>((r) => (finish = () => r({ message: "ok", accepted: true }))));
+  render(<Capture submit={submit} />);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.change(field(), { target: { value: "premier" } });
+  fireEvent.click(importButton());
+  fireEvent.drop(document.body, { dataTransfer: data({ "text/plain": "second" }) });
+  expect(screen.getByRole("alert").textContent).toContain("recommence");
+  expect(field().value).toBe("premier");
+  finish();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
