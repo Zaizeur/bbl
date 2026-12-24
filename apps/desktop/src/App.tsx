@@ -15,6 +15,7 @@ import { createReviews } from "./review/review";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
+import { SourcesView } from "./sources/SourcesView";
 import { openAppDb } from "./db/app-db";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
@@ -93,6 +94,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
             go("workshop");
           }} />;
         }
+        if (id === "sources") return <SourcesView submit={classer?.submit} />;
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">
