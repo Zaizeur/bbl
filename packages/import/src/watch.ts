@@ -17,10 +17,15 @@ export const WATCH_SOURCES: readonly WatchSource[] = [
   releases("Codex (OpenAI) : versions", "openai/codex"),
   releases("Gemini CLI (Google) : versions", "google-gemini/gemini-cli"),
   releases("MCP (spécification) : versions", "modelcontextprotocol/modelcontextprotocol"),
+  { id: "openai-news", label: "OpenAI : actualités", kind: "feed", url: "https://openai.com/news/rss.xml" },
+  { id: "deepmind-blog", label: "Google DeepMind : blog", kind: "feed", url: "https://deepmind.google/blog/rss.xml" },
+  { id: "google-ai-blog", label: "Google : blog IA", kind: "feed", url: "https://blog.google/innovation-and-ai/technology/ai/rss/" },
   { id: "mcp-blog", label: "Blog MCP", kind: "feed", url: "https://blog.modelcontextprotocol.io/index.xml" },
   { id: "simon-willison", label: "Simon Willison", kind: "feed", url: "https://simonwillison.net/atom/everything/" },
   { id: "armin-ronacher", label: "Armin Ronacher", kind: "feed", url: "https://lucumr.pocoo.org/feed.atom" },
   { id: "hamel-husain", label: "Hamel Husain", kind: "feed", url: "https://hamel.dev/index.xml" },
+  { id: "eugene-yan", label: "Eugene Yan", kind: "feed", url: "https://eugeneyan.com/rss/" },
+  { id: "lilian-weng", label: "Lilian Weng", kind: "feed", url: "https://lilianweng.github.io/index.xml" },
 ];
 
 export interface WatchItem {

@@ -51,13 +51,16 @@ test("la boîte de réception affiche les imports de la chaîne", async () => {
     retry: async () => {}, remove: async () => {}, refresh: async () => ({ message: "", accepted: true }), unattached: async () => 0, attach: async () => {},
     submit: async () => ({ message: "Texte trop court.", accepted: false }), submitPdf: async () => ({ message: "", accepted: true }), submitImage: async () => ({ message: "", accepted: true }), watch: async () => ({ items: [], errors: [] }), notice: () => null, subscribe: () => () => {},
     conflicts: async () => [{
-      old: { id: "o", text: "Le contexte est de 200 000 tokens", quote: "q", status: "contested" as const, title: "A", domain: "a.dev", publishedAt: null },
-      fresh: { id: "n", text: "Le contexte est d’un million de tokens", quote: "q", status: "contested" as const, title: "B", domain: "b.dev", publishedAt: null },
+      old: { id: "o", text: "Le contexte est de 200 000 tokens", quote: "q", status: "contested" as const, product: null, title: "A", domain: "a.dev", publishedAt: null },
+      fresh: { id: "n", text: "Le contexte est d’un million de tokens", quote: "q", status: "contested" as const, product: null, title: "B", domain: "b.dev", publishedAt: null },
     }],
     arbitrate: async (_c: unknown, choice: string) => {
       chosen.push(choice);
       return async () => void chosen.push("annulé");
     },
+    verification: () => undefined,
+    verify: async () => ({ status: "no_official" as const }),
+    applyVerification: async () => async () => {},
   });
   render(<App classer={classer} />);
   fireEvent.click(screen.getByRole("button", { name: "Boîte de réception" }));

@@ -87,3 +87,29 @@ test("un post X avec un lien raccourci ne compte pas comme indépendant d'un aut
   sqlite.exec("UPDATE source SET domain = 'x.com', url = 'bbl:person/' || id WHERE id IN ('s-n','s-s')");
   expect(await corroborate(db, ["s"], deps)).toBe(0);
 });
+
+test("avec une preuve officielle : l'ancienne démentie est obsolète, une nouvelle démentie seulement écartée, annulable", async () => {
+  const proof = { url: "https://claude.com/pricing", quote: "included in the Pro plan" };
+  for (const [choice, after, kept] of [["adopt_new", { o: "obsolete", n: "current" }, "n"], ["keep_old", { o: "current", n: "rejected" }, null]] as const) {
+    const { db, deps, status, sqlite } = setup();
+    const undo = await arbitrate(db, "o", "n", choice, deps, proof);
+    expect(status()).toMatchObject(after);
+    expect(sqlite.prepare("SELECT superseded_by AS by FROM claim WHERE id = 'o'").get()).toEqual({ by: kept });
+    expect(sqlite.prepare("SELECT evidence FROM claim_relation WHERE type = 'contradicts'").get()).toMatchObject({ evidence: expect.stringContaining(proof.url) });
+    expect(sqlite.prepare("SELECT DISTINCT cause FROM claim_event WHERE claim_id = ?").all(choice === "adopt_new" ? "o" : "n")).toEqual([{ cause: "verification" }]);
+    await undo();
+    expect(status()).toMatchObject({ o: "contested", n: "contested" });
+    expect(sqlite.prepare("SELECT evidence, superseded_by FROM claim_relation, claim WHERE type = 'contradicts' AND claim.id = 'o'").get())
+      .toEqual({ evidence: null, superseded_by: null });
+  }
+});
+
+test("« les deux » avec preuve sur une paire déjà liée : la preuve est gardée, puis retirée à l'annulation", async () => {
+  const { db, deps, sqlite } = setup();
+  sqlite.exec(`INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('n','o','refines','${SAME_MARK}déjà')`);
+  const evidence = () => sqlite.prepare("SELECT evidence FROM claim_relation WHERE type = 'refines' AND from_id = 'n' AND to_id = 'o'").get();
+  const undo = await arbitrate(db, "o", "n", "both", deps, { url: "https://claude.com/p", quote: "les deux" });
+  expect(evidence()).toMatchObject({ evidence: expect.stringMatching(/^\[même\] déjà Vérifié.*claude\.com/) });
+  await undo();
+  expect(evidence()).toEqual({ evidence: `${SAME_MARK}déjà` });
+});
