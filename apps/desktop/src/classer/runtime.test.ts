@@ -56,3 +56,37 @@ test("un lien YouTube ou X suivi d'un texte garde sa source, les autres restent 
   expect(toInput("https://youtu.be/abc\n\nBonjour à tous")).toEqual({ kind: "text", url: "https://youtu.be/abc", text: "Bonjour à tous" });
   expect(toInput("https://anthropic.com/a\nun commentaire")).toEqual({ kind: "text", text: "https://anthropic.com/a\nun commentaire" });
 });
+
+test("une analyse abandonnée après trois essais se relance, sans doubler la tâche", async () => {
+  const { api, kick, sqlite } = setup();
+  await api.submit(TEXT);
+  await kick();
+  const [row] = await api.list();
+  expect(row).toMatchObject({ status: "pending", retry: true });
+  await Promise.all([api.retry(row!.id), api.retry(row!.id)]);
+  await kick();
+  expect(sqlite.prepare("SELECT status, attempts FROM task_queue").all()).toEqual([{ status: "failed", attempts: 3 }]);
+});
+
+test("un contenu resté sans tâche peut être relancé", async () => {
+  const { api, kick, sqlite } = setup();
+  await api.submit(TEXT);
+  await kick();
+  sqlite.exec("DELETE FROM task_queue");
+  const [row] = await api.list();
+  expect(row!.retry).toBe(true);
+  await api.retry(row!.id);
+  expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "classify" }]);
+});
+
+test("un lien abandonné reste visible et repart avec trois nouveaux essais", async () => {
+  const { api, kick, sqlite } = setup();
+  await api.submit("https://blog.example.com/a");
+  await kick();
+  const [link] = await api.list();
+  expect(link).toMatchObject({ title: "https://blog.example.com/a", status: "unreachable", retry: true });
+  await api.retry(link!.id);
+  expect(sqlite.prepare("SELECT status FROM task_queue").get()).not.toMatchObject({ status: "done" });
+  await kick();
+  expect(sqlite.prepare("SELECT status, attempts FROM task_queue").all()).toEqual([{ status: "failed", attempts: 3 }]);
+});

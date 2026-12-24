@@ -5,7 +5,7 @@ import { openAppDb } from "../db/app-db";
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
-import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { submitMessage, type Submission } from "./InboxView";
 
 /** Ce que l'écran voit de la chaîne Classer. */
@@ -14,6 +14,8 @@ export interface Classer {
   /** Lien ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Relance un lien abandonné ou une analyse en échec. */
+  retry(id: string): Promise<void>;
   /** Pause ou dernière panne de l'analyse, ou null. */
   notice(): string | null;
   /** File « À arbitrer ». */
@@ -98,7 +100,13 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   };
 
   const api: Classer = {
-    list: () => listImports(platform.db),
+    list: async () => [...(await listFailedLinks(platform.db)), ...(await listImports(platform.db))],
+    retry: async (id) => {
+      await retryImport(platform.db, queue, id);
+      failure = null;
+      changed();
+      void kick();
+    },
     conflicts: () => listConflicts(platform.db),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),
     submit: (value) => run(toInput(value)),
