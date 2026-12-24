@@ -181,6 +181,18 @@ test("une vérification en double sur un tri mesuré est retirée sans demander 
   expect(checkProject(p, await dossier()).problems.join()).toContain("Étape 2 : aucune vérification");
 });
 
+test("un minimum de mots trop haut est ramené à un plancher contre le fichier vide", async () => {
+  const p = draft();
+  p.reference.push({ path: "note.md", content: `## Choix\n${"mot ".repeat(30)}` });
+  p.steps[0]!.checks.push(
+    { kind: "sections", path: "note.md", help: "", headings: [{ title: "Choix", minWords: 10 }] },
+    { kind: "text", path: "note.md", help: "", minWords: 30, mentions: [], avoids: [] },
+  );
+  const { project, problems } = checkProject(p, await dossier());
+  expect(problems).toEqual([]);
+  expect(project.steps[0]!.checks.slice(-2)).toMatchObject([{ headings: [{ minWords: 5 }] }, { minWords: 20 }]);
+});
+
 test("une commande absente du dossier est retirée, une commande citée reste", async () => {
   const d = await dossier();
   d.claims[0]!.quote += " Run claude --effort low.";
