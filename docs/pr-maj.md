@@ -9,6 +9,8 @@ But : signaler une nouvelle version et l'installer d'un clic, sans toucher aux d
 - Fichiers : `src/updates/`, `scripts/release.mjs`, `src-tauri/src/lib.rs`, `capabilities`, `ci.yml`. Aucun contrat ni migration.
 - Tests : `updates.test.tsx`, `release.test.ts`.
 
+Activée le 24 décembre : les releases vont dans `Zaizeur/bbl-releases`, à chaque push sur `main`.
+
 ## Activation (réglages du dépôt, Actions)
 
 | Nom | Type | Valeur |
