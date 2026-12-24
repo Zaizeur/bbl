@@ -26,6 +26,16 @@ test("une nouvelle version s’annonce, et s’installe seulement au clic", asyn
   expect(install).toHaveBeenCalledOnce();
 });
 
+test("installation ratée : le bandeau reste, avec l’erreur et un nouvel essai", async () => {
+  start();
+  const install = vi.fn(async () => Promise.reject(new Error("signature")));
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour" }));
+  expect((await screen.findByText(/Mise à jour impossible/)).textContent).toContain("signature");
+  fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
+  expect(install).toHaveBeenCalledTimes(2);
+});
+
 test("vérification coupée : aucun appel au démarrage, le bouton reste disponible", async () => {
   start();
   const check = vi.fn(async () => ({ version: "0.1.9", install: async () => {} }));

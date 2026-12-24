@@ -43,7 +43,7 @@ jobs:
       - name: Construire l'installeur
         shell: bash
         run: pnpm --filter @bbl/desktop tauri build ${BBL_VERSION:+--config src-tauri/maj.conf.json}
-      # La clé privée n'est visible que de cette étape, jamais du build ni de ses dépendances.
+      # La clé privée n'est donnée qu'à cette étape : elle n'est pas dans l'environnement du build.
       - name: Signer l'installeur
         if: env.BBL_VERSION != ''
         shell: bash
@@ -91,11 +91,15 @@ jobs:
         run: |
           exe="maj/BBL_${BBL_VERSION}_x64-setup.exe"
           # Un run ancien qui finit tard ne doit pas redevenir « la dernière version ».
-          if last=$(gh api "repos/$BBL_RELEASES_REPO/releases/latest" --jq .tag_name 2>/dev/null); then
+          # Seul un 404 veut dire « aucune release » ; toute autre erreur arrête la publication.
+          if last=$(gh api "repos/$BBL_RELEASES_REPO/releases/latest" --jq .tag_name 2>api.err); then
             if [ "$(printf '%s\n' "v$BBL_VERSION" "$last" | sort -V | tail -n1)" = "$last" ]; then
               echo "Version $last déjà publiée : rien à faire."
               exit 0
             fi
+          elif ! grep -q "HTTP 404" api.err; then
+            cat api.err
+            exit 1
           fi
           node apps/desktop/scripts/release.mjs manifest "$exe.sig" maj/latest.json
           gh release create "v$BBL_VERSION" "$exe" maj/latest.json --repo "$BBL_RELEASES_REPO" --title "BBL $BBL_VERSION" --notes "Version $BBL_VERSION" --latest

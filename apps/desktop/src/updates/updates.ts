@@ -46,7 +46,8 @@ export type UpdateStatus =
   | { kind: "idle" | "checking" | "upToDate" }
   | { kind: "available"; version: string }
   | { kind: "installing"; percent: number | null }
-  | { kind: "error"; message: string };
+  /** `retry` : version dont l'installation a échoué (une simple vérification ratée n'en a pas). */
+  | { kind: "error"; message: string; retry?: string };
 
 export function useUpdates(backend: UpdateBackend) {
   const [configured, setConfigured] = useState(false);
@@ -82,7 +83,7 @@ export function useUpdates(backend: UpdateBackend) {
     try {
       await update.install((percent) => setStatus({ kind: "installing", percent }));
     } catch (e) {
-      setStatus({ kind: "error", message: `Mise à jour impossible : ${String(e)}` });
+      setStatus({ kind: "error", message: `Mise à jour impossible : ${String(e)}`, retry: update.version });
     }
   }, []);
 

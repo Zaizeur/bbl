@@ -12,6 +12,16 @@ export function UpdateNotice({ updates }: { updates: Updates }) {
   if (status.kind === "installing") {
     return <p role="status" className="glass-1 rounded-xl px-4 py-2 text-sm">{progress(status.percent)}</p>;
   }
+  if (status.kind === "error" && status.retry && status.retry !== dismissed) {
+    const version = status.retry;
+    return (
+      <div role="alert" className="glass-1 flex flex-wrap items-center gap-3 rounded-xl px-4 py-2 text-sm">
+        <span className="mr-auto">{status.message}</span>
+        <button type="button" className={button} onClick={() => void install()}>Réessayer</button>
+        <button type="button" className="text-[var(--color-text-2)] hover:underline" onClick={() => setDismissed(version)}>Plus tard</button>
+      </div>
+    );
+  }
   if (status.kind !== "available" || status.version === dismissed) return null;
   return (
     <div role="status" className="glass-1 flex flex-wrap items-center gap-3 rounded-xl px-4 py-2 text-sm">
