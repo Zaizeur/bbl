@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
 import { createLessons, type Lessons } from "../lesson/lessons";
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
+import { createQuizzes, type Quizzes } from "../quiz/quizzes";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
 import { attachUnattached, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
@@ -28,6 +29,8 @@ export interface Classer {
   subscribe(listener: () => void): () => void;
   /** Cours écrits, servis par la même file. */
   lessons: Lessons;
+  /** Quiz des cours, servis par la même file. */
+  quizzes: Quizzes;
 }
 
 type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "extractPdf" | "settings">;
@@ -112,15 +115,17 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     listeners.add(l);
     return () => void listeners.delete(l);
   };
-  const lessons = createLessons({
+  const teaching = {
     db: platform.db, provider: platform.provider, settings: platform.settings, queue, newId: deps.newId,
     kick, subscribe, paused: () => paused,
-  });
+  };
+  const lessons = createLessons(teaching);
+  const quizzes = createQuizzes(teaching);
 
   const retrying = new Set<string>();
   let attaching: Promise<unknown> | null = null;
   const api: Classer = {
-    lessons,
+    lessons, quizzes,
     unattached: async () => (await listUnattached(platform.db)).length,
     attach: async () => {
       // Un double clic partage le même passage, pour ne rien mettre deux fois en file.
