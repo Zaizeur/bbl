@@ -112,6 +112,8 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
   const failures = new Map<string, string>();
   const busy = new Set<string>();
   const drafts = new Map<string, Answers>();
+  /** Quiz ouverts : leurs questions sont à l'écran, plus question de diagnostic. */
+  const opened = new Set<string>();
 
   /** Un double clic ne doit ni payer deux quiz, ni corriger deux fois. */
   const once = async (key: string, action: () => Promise<void>) => {
@@ -155,7 +157,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
   const offered = async (lesson: Lesson, quizId: string, d: Dossier) => {
     const quiz = lesson.quiz;
     // Un quiz déjà entamé ne perd pas ses questions.
-    if (!quiz || quiz.id !== quizId || Object.keys(drafts.get(quizId) ?? {}).length > 0 || (await sent(quizId))) return [];
+    if (!quiz || quiz.id !== quizId || opened.has(quizId) || Object.keys(drafts.get(quizId) ?? {}).length > 0 || (await sent(quizId))) return [];
     return (await canDiagnose(lesson)) ? pickDiagnostic(await live(lesson.skillId, quiz, d), lesson.course) : [];
   };
 
@@ -321,7 +323,12 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       await deps.queue.enqueue("quiz", { lessonId: lesson.id, quizId: deps.newId() } satisfies Payload);
       void deps.kick();
     }),
-    start: (skillId) => markStarted(db, skillId),
+    start: async (skillId) => {
+      await markStarted(db, skillId);
+      const quiz = (await latestLesson(skillId))?.quiz;
+      if (quiz) opened.add(quiz.id);
+      deps.changed();
+    },
     submit: (skillId, quizId, answers) => once(`envoi ${quizId}`, async () => {
       const lesson = await latestLesson(skillId);
       const dossier = await loadDossier(db, skillId);

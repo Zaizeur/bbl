@@ -59,6 +59,12 @@ test("un quiz entamé ne propose plus de diagnostic", async () => {
   expect((await quizzes.load("cache"))!.diagnostic).toEqual([]);
 });
 
+test("ouvrir le quiz retire le diagnostic : les deux ne montrent jamais les mêmes questions", async () => {
+  const { quizzes } = await ready();
+  await quizzes.start("cache");
+  expect((await quizzes.load("cache"))!.diagnostic).toEqual([]);
+});
+
 test("à l'écran : se situer replie la partie déjà sue du cours", async () => {
   const { quizzes, lessons } = await ready();
   render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} diagnostic={<DiagnosticPanel quizzes={quizzes} skillId="cache" />} />);
