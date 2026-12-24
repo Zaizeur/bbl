@@ -10,6 +10,8 @@ const STATUS: Record<string, string> = {
   duplicate: "Doublon",
   error: "Rien d'exploitable",
   unreachable: "Page injoignable",
+  reading: "Image en attente de lecture",
+  unreadable: "Lecture de l'image en échec",
 };
 
 export interface Submission {
@@ -23,6 +25,7 @@ export interface InboxViewProps {
   /** Lien ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
+  submitImage?(fileName: string, file: Blob): Promise<Submission>;
   notice?(): string | null;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry?(id: string): Promise<void>;
@@ -39,7 +42,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate, retry, remove, unattached, attach }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, retry, remove, unattached, attach }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -64,6 +67,32 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
     await refresh();
     return result.accepted;
   };
+
+  /** Une image par contenu, dans l'ordre choisi ; le message est celui de la dernière, ou du premier échec. */
+  const sendImages = (files: File[]) =>
+    send(async () => {
+      let last: Submission = { message: "", accepted: true };
+      for (const file of files) {
+        const result = await submitImage!(file.name || "Image collée", file);
+        if (last.accepted) last = result;
+      }
+      return last;
+    });
+
+  // Ctrl+V d'une capture (ShareX la met dans le presse-papiers) ; un texte collé garde son comportement.
+  useEffect(() => {
+    if (!submitImage) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const data = e.clipboardData;
+      if (!data || data.getData("text/plain")) return;
+      const files = [...data.files].filter((f) => f.type.startsWith("image/"));
+      if (files.length === 0) return;
+      e.preventDefault();
+      void sendImages(files);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [submitImage]);
 
   const [threadFor, setThreadFor] = useState<string | null>(null);
   const [thread, setThread] = useState("");
@@ -110,6 +139,17 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
                 }} />
             </label>
           )}
+          {submitImage && (
+            <label className="text-sm">
+              Ou choisis des images (ou colle une capture avec Ctrl+V)
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={busy} className="ml-3 text-sm"
+                onChange={async (e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = "";
+                  if (files.length) await sendImages(files);
+                }} />
+            </label>
+          )}
           {message && <p role="status" className="text-sm">{message}</p>}
           {alert && <p role="alert" className="text-sm">{alert}</p>}
         </form>
@@ -134,7 +174,7 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
               <li key={r.id} className="flex flex-col gap-1">
                 <span className="font-medium">{r.title}</span>
                 <span className="text-xs opacity-80">
-                  {r.retry && r.status !== "unreachable" ? "Analyse en échec" : STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
+                  {r.retry && r.status !== "unreachable" && r.status !== "unreadable" ? "Analyse en échec" : STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
                 </span>
                 {r.skill && <span className="text-sm">Compétence : {r.skill}</span>}
                 {r.summary && <span className="text-sm">{r.summary}</span>}
@@ -178,6 +218,8 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
                     <p>
                       {r.status === "unreachable"
                         ? "Ce lien sera retiré de la liste."
+                        : r.status === "reading" || r.status === "unreadable"
+                        ? "Cette image sera retirée de la liste."
                         : "Ce contenu et les affirmations qui en viennent seront supprimés, ainsi que les compétences qu’il laisse vides et sans progression."}
                       {" "}Cette action ne s’annule pas.
                     </p>
@@ -197,8 +239,9 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
 }
 
 /** Message affiché après une soumission (lien mis en file ou résultat d'un import de texte). */
-export function submitMessage(kind: "queued" | "imported" | "replaced" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
+export function submitMessage(kind: "queued" | "image" | "imported" | "replaced" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
   switch (kind) {
+    case "image": return "Image ajoutée : Claude va en lire le texte, puis l'analyser.";
     case "queued": return "Lien ajouté : il sera téléchargé puis analysé.";
     case "imported": return "Importé : l'analyse est en file.";
     case "replaced": return "Le fil remplace le post : l'analyse repart.";
