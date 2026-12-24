@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
 import { PRESETS } from "@bbl/contracts";
 import { FakeProvider } from "@bbl/demo";
-import { decide, effectiveTrust, initialStatus, JUDGE_PROMPT_VERSION, judgeInput, nearbyClaims, relateItemClaims, undoStatusEvent, type Judgement } from "./index";
+import { arbitrate, decide, effectiveTrust, initialStatus, JUDGE_PROMPT_VERSION, judgeInput, nearbyClaims, relateItemClaims, undoStatusEvent, type Judgement } from "./index";
 
 const migration = readFileSync(new URL("../../../contracts/migrations/001_init.sql", import.meta.url), "utf8");
 const route = PRESETS.balanced.relation_judge;
@@ -145,5 +145,23 @@ describe("Juge de relations et journal des statuts", () => {
     const r = await relateItemClaims(sql, "i-new", deps);
     expect(r).toMatchObject({ judged: 0, changes: 0, failed: [{ newId: "c-new", oldId: "c-old", error: "cli_error" }] });
     expect(deps.provider.calls).toHaveLength(2);
+  });
+
+  test.each(["keep_old", "both"] as const)("l'analyse reprise après une coupure ne défait pas l'arbitrage « %s » et ne repaie pas la paire jugée", async (choice) => {
+    const { sql, deps, claim } = setup("C", "B", { relation: "contradicts", evidence: "Chiffres incompatibles." });
+    await relateItemClaims(sql, "i-new", deps);
+    await arbitrate(sql, "c-old", "c-new", choice, deps);
+    await relateItemClaims(sql, "i-new", deps);
+    expect(claim("c-old")).toMatchObject({ status: "current" });
+    expect(claim("c-new")).toMatchObject({ status: choice === "both" ? "current" : "rejected" });
+    expect(deps.provider.calls).toHaveLength(1);
+  });
+
+  test("coupure entre la relation et les statuts : la reprise les applique, sans nouvel appel", async () => {
+    const { sql, sqlite, deps, claim } = setup("B", "A", null);
+    sqlite.exec("INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('c-new','c-old','replaces','Nouvelle limite.')");
+    expect(await relateItemClaims(sql, "i-new", deps)).toMatchObject({ judged: 1, changes: 1 });
+    expect(claim("c-old")).toEqual({ status: "obsolete", superseded_by: "c-new" });
+    expect(deps.provider.calls).toHaveLength(0);
   });
 });
