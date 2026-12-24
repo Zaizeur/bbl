@@ -11,13 +11,16 @@ export function normalizeForQuote(s: string): string {
     .trim();
 }
 
+/** Citation nue : sans les guillemets ni les points de suspension que le modèle ajoute autour. */
+export const bareQuote = (s: string) => normalizeForQuote(s).replace(/^["']|["']$/g, "").replace(/(\.\.\.|…)$/, "").trim();
+
 /** Contrôle des citations (code, gratuit) : chaque citation doit exister mot pour mot dans la source. */
 export function checkQuotes(sourceText: string, claims: ExtractedClaim[]) {
   const haystack = normalizeForQuote(sourceText);
   const kept: ExtractedClaim[] = [];
   const rejected: ExtractedClaim[] = [];
   for (const c of claims) {
-    const q = normalizeForQuote(c.quote).replace(/^["']|["']$/g, "").replace(/(\.\.\.|…)$/, "").trim();
+    const q = bareQuote(c.quote);
     (q.length >= 12 && haystack.includes(q) ? kept : rejected).push(c);
   }
   return { kept, rejected };
