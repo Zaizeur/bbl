@@ -54,7 +54,7 @@ export async function settle(db: SqlDb, claimId: string, deps: StatusDeps, log: 
 }
 
 /** L'affirmation et toutes celles qui disent la même chose. */
-async function sameGroup(db: SqlDb, claimId: string): Promise<string[]> {
+export async function sameGroup(db: SqlDb, claimId: string): Promise<string[]> {
   const same = await db.all("SELECT from_id, to_id FROM claim_relation WHERE type = 'refines' AND substr(evidence, 1, ?) = ?", [SAME_MARK.length, SAME_MARK]);
   const seen = new Set([claimId]);
   for (const x of seen) {

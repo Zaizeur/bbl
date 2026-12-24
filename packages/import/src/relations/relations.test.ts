@@ -157,6 +157,17 @@ describe("Juge de relations et journal des statuts", () => {
     expect(deps.provider.calls).toHaveLength(1);
   });
 
+  test("un contenu supprimé pendant l'appel du Juge est ignoré, sans faire échouer l'analyse", async () => {
+    const { sqlite, sql, deps, claim } = setup("B", "A", replaces);
+    const call = deps.provider.call.bind(deps.provider);
+    const provider = { ...deps.provider, call: (async (r: never) => {
+      sqlite.exec("DELETE FROM claim WHERE id = 'c-old'");
+      return call(r);
+    }) as typeof call } as unknown as typeof deps.provider;
+    expect(await relateItemClaims(sql, "i-new", { ...deps, provider })).toMatchObject({ judged: 1, changes: 0, failed: [] });
+    expect(claim("c-new")).toMatchObject({ status: "current" });
+  });
+
   test("coupure entre la relation et les statuts : la reprise les applique, sans nouvel appel", async () => {
     const { sql, sqlite, deps, claim } = setup("B", "A", null);
     sqlite.exec("INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('c-new','c-old','replaces','Nouvelle limite.')");

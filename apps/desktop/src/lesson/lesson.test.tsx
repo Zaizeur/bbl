@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { checkCourse, numbersIn, withoutKnownVersions } from "./author";
 import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
 import { buildAuthorInput, loadDossier, overlaps, shareChars } from "./dossier";
+import { isUnsafe } from "./lessons";
 import { FigureView } from "./FigureView";
 import { applyFindings, buildVerifierInput } from "./verify";
 import { quizPassages } from "../quiz/quiz";
@@ -121,6 +122,13 @@ test("retire les passages dont aucune preuve ne tient", async () => {
   expect(course.pitfalls).toMatchObject([{ text: "Une preuve sur deux suffit.", claimIds: ["c2"] }]);
   expect(course.why[0]!.quote).toMatchObject({ itemId: "k" });
   expect(refusal).toBeNull();
+});
+
+test("un extrait dont la source a été supprimée n'est plus sûr, même sans affirmation", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const proof = { claimIds: [], quote: { itemId: "k", text: "Cached reads cost ten percent of the base input price" } };
+  expect(isUnsafe(proof, d)).toBe(false);
+  expect(isUnsafe(proof, { ...d, items: [] })).toBe(true);
 });
 
 test("retire un schéma sans preuve, avec un chiffre inconnu ou à une seule colonne, et garde le texte", async () => {
@@ -367,4 +375,27 @@ test("Vérificateur désactivé : aucun appel de relecture", async () => {
   await kick();
   expect(checks).toHaveLength(0);
   expect(stored(sqlite).reviewed).toBeNull();
+});
+
+test("compétence supprimée pendant l'écriture : ni relecture payée, ni cours enregistré", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup();
+  // La suppression tombe au moment où l'Auteur est appelé.
+  calls.push = (...c) => {
+    sqlite.exec("DELETE FROM skill_claim; DELETE FROM skill WHERE id = 'cache'");
+    return Array.prototype.push.apply(calls, c);
+  };
+  await lessons.request("cache");
+  await kick();
+  expect([calls.length, checks.length]).toEqual([1, 0]);
+  expect(sqlite.prepare("SELECT status FROM task_queue").all()).toEqual([{ status: "done" }]);
+});
+
+test("un cours dont toutes les sources ont disparu est masqué en entier", async () => {
+  const { sqlite, lessons, kick } = setup();
+  await lessons.request("cache");
+  await kick();
+  sqlite.exec("DELETE FROM skill_claim");
+  render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByText(/Plus aucune source ne prouve ce cours/)).toBeTruthy();
+  expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
 });
