@@ -9,6 +9,7 @@ const STATUS: Record<string, string> = {
   classified: "Analysé",
   duplicate: "Doublon",
   error: "Rien d'exploitable",
+  unreachable: "Page injoignable",
 };
 
 export interface Submission {
@@ -23,6 +24,8 @@ export interface InboxViewProps {
   submit(value: string): Promise<Submission>;
   submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
   notice?(): string | null;
+  /** Relance un lien abandonné ou une analyse en échec. */
+  retry?(id: string): Promise<void>;
   /** File « À arbitrer ». */
   conflicts?(): Promise<Conflict[]>;
   arbitrate?: ArbitrationPanelProps["arbitrate"];
@@ -31,7 +34,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, notice, subscribe, conflicts, arbitrate, retry }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -54,6 +57,11 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
     setBusy(false);
     await refresh();
     return result.accepted;
+  };
+
+  const relaunch = async (id: string) => {
+    setMessage(await retry!(id).then(() => "Relancé.", (err: unknown) => String(err)));
+    await refresh();
   };
 
   return (
@@ -97,11 +105,17 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
               <li key={r.id} className="flex flex-col gap-1">
                 <span className="font-medium">{r.title}</span>
                 <span className="text-xs opacity-80">
-                  {STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
+                  {r.retry && r.status !== "unreachable" ? "Analyse en échec" : STATUS[r.status] ?? r.status}{r.score !== null ? ` · pertinence ${Math.round(r.score * 100)} %` : ""}
                 </span>
                 {r.skill && <span className="text-sm">Compétence : {r.skill}</span>}
                 {r.summary && <span className="text-sm">{r.summary}</span>}
                 {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
+                {r.retry && retry && (
+                  <button type="button" onClick={() => void relaunch(r.id)} aria-label={`Relancer : ${r.title}`}
+                    className="self-start rounded-lg px-3 py-1 text-sm glass-2">
+                    Relancer
+                  </button>
+                )}
               </li>
             ))}
           </ul>

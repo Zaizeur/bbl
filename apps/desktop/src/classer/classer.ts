@@ -34,6 +34,10 @@ export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Pro
     now: deps.now, newId: deps.newId,
   });
   if (r.status === "imported") await deps.queue.enqueue("classify", { itemId: r.item.id });
+  // Le lien a fini par passer : ses anciens abandons ne sont plus à montrer.
+  if (input.kind === "url" && !isTransient(r)) {
+    await deps.db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [input.url]);
+  }
   return r;
 }
 
@@ -71,15 +75,49 @@ export interface InboxRow {
   /** Compétence de l'arbre nourrie par ce contenu. */
   skill?: string | null;
   importedAt: string;
+  /** Vrai quand rien ne fera avancer ce contenu (ou ce lien) sans une relance. */
+  retry?: boolean;
 }
+
+const TASK_OF_ITEM = "FROM task_queue t WHERE t.kind = 'classify' AND json_extract(t.payload, '$.itemId') = knowledge_item.id";
 
 /** Derniers imports pour la boîte de réception. */
 export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   const rows = await db.all<Record<string, unknown>>(
     `SELECT id, title, status, summary, score, relevance_reason, imported_at,
+       status IN ('pending','classified')
+         AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
+         AND (status = 'pending' OR EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status = 'failed')) AS retry,
        (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill
      FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
-    why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string }));
+    why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry) }));
+}
+
+/** Liens abandonnés après trois essais : aucun contenu n'a été créé, seule la tâche en garde la trace. */
+export async function listFailedLinks(db: Db): Promise<InboxRow[]> {
+  const rows = await db.all<{ id: string; url: string | null; at: string }>(
+    `SELECT id, json_extract(payload, '$.url') AS url, created_at AS at FROM task_queue
+     WHERE kind = 'import' AND status = 'failed' GROUP BY url ORDER BY at DESC`, []);
+  return rows.map((r) => ({ id: r.id, title: r.url ?? "Lien", status: "unreachable", summary: null, score: null,
+    why: null, importedAt: r.at, retry: true }));
+}
+
+/** Remet en file le téléchargement d'un lien ou l'analyse d'un contenu, avec trois nouveaux essais. */
+export async function retryImport(db: Db, queue: Pick<TaskQueue, "enqueue">, id: string): Promise<void> {
+  const tasks = await db.all<{ id: string; status: string }>(
+    `SELECT id, status FROM task_queue WHERE (kind = 'import' AND id = ?)
+       OR (kind = 'classify' AND json_extract(payload, '$.itemId') = ?)`, [id, id]);
+  // Déjà en file (double clic) : ne rien ajouter.
+  if (tasks.some((t) => t.status !== "failed" && t.status !== "done")) return;
+  const [failed, ...older] = tasks.filter((t) => t.status === "failed");
+  if (!failed) {
+    // Contenu enregistré sans tâche (app coupée entre les deux écritures).
+    const [item] = await db.all("SELECT id FROM knowledge_item WHERE id = ? AND status = 'pending'", [id]);
+    if (item) await queue.enqueue("classify", { itemId: id });
+    return;
+  }
+  for (const t of older) await db.run("DELETE FROM task_queue WHERE id = ?", [t.id]);
+  await db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [failed.id]);
 }
