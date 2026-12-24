@@ -55,7 +55,9 @@ test("une source en panne n'empêche pas les autres", async () => {
 test("chaque source est plafonnée aux plus récents", async () => {
   const many = Array.from({ length: 20 }, (_, i) =>
     `<item><title>${i}</title><link>https://exemple.fr/${i}</link><pubDate>2026-12-${String(i + 1).padStart(2, "0")}T00:00:00Z</pubDate></item>`);
-  const r = await runWatch([source("rss")], deps({ rss: `<rss><channel>${many.join("")}</channel></rss>` }));
+  // L'entrée la plus récente répétée ne prend qu'une place.
+  const r = await runWatch([source("rss")], deps({ rss: `<rss><channel>${many.join("")}${many.at(-1)}</channel></rss>` }));
   expect(r.items).toHaveLength(WATCH_PER_SOURCE);
   expect(r.items[0]!.title).toBe("19");
+  expect(r.items.at(-1)!.title).toBe(String(20 - WATCH_PER_SOURCE));
 });

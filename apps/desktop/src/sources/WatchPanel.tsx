@@ -126,7 +126,11 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
           {result.errors.map((e) => (
             <p key={e.source} className="text-xs">{e.source} : {e.message}</p>
           ))}
-          {result.items.length === 0 && <p role="status" className="text-sm">Aucune nouveauté à importer.</p>}
+          {result.items.length === 0 && (
+            <p role="status" className="text-sm">
+              {result.errors.length ? "Rien à proposer, mais des sources n'ont pas pu être lues." : "Aucune nouveauté à importer."}
+            </p>
+          )}
           <ul className="flex flex-col gap-2">
             {result.items.map((item) => (
               <li key={item.url}>

@@ -108,7 +108,8 @@ async function readSource(source: WatchSource, deps: WatchDeps): Promise<WatchIt
   }
   recent.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   const fresh: WatchItem[] = [];
-  for (const item of recent) {
+  // Un flux peut répéter une adresse : elle ne doit pas prendre deux places.
+  for (const item of new Map(recent.map((i) => [i.url, i])).values()) {
     if (fresh.length === WATCH_PER_SOURCE) break;
     if (!(await deps.known(item.url))) fresh.push(item);
   }
