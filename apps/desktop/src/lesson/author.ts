@@ -29,10 +29,23 @@ export const numbersIn = (s: string): string[][] =>
     return /^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(n) ? [decimal, n.replace(/[.,]/g, "")] : [decimal];
   });
 
+/**
+ * Retire d'un texte les noms de version (« GPT-5.5 ») lus dans les titres du dossier : ce sont des noms, pas des chiffres à prouver.
+ * Un autre numéro de version reste contrôlé.
+ */
+export function withoutKnownVersions(text: string, titles: string[]): string {
+  const names = titles.flatMap((t) => t.match(/\p{Lu}[\p{L}-]*[ \u00a0-]\d+(?:\.\d+)*/gu) ?? []).sort((a, b) => b.length - a.length);
+  return names.reduce((s, name) => {
+    const pattern = name.replace(/\./g, "\\.").replace(/[ \u00a0-](?=\d)/, "[ \\u00a0-]");
+    return s.replace(new RegExp(`(?<![\\p{L}\\d])${pattern}(?![.,]?\\d|[ \\u00a0\\u202f]\\d{3}(?!\\d))`, "giu"), " ; ");
+  }, text);
+}
+
 /** Contrôle des preuves (code, gratuit) : numéros connus, extraits présents mot pour mot, aucun point à ne pas affirmer. */
 export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
   const claims = new Map(usableClaims(d).map((c, i) => [`A${i + 1}`, c]));
   const texts = usableItems(d).map((i) => ({ id: i.id, text: normalizeForQuote(i.text) }));
+  const titles = [d.skill.title, ...usableItems(d).map((i) => i.title)];
   const rejected: DraftPassage[] = [];
   const rejectedFigures: string[] = [];
 
@@ -60,7 +73,7 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
     const evidence = [...claims.values()].filter((c) => proof.claimIds.includes(c.id)).flatMap((c) => [c.text, c.quote]);
     if (proof.quote) evidence.push(proof.quote.text);
     const known = new Set(evidence.flatMap(numbersIn).flat());
-    const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])];
+    const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])].map((s) => withoutKnownVersions(s, titles));
     const ok = evidence.length > 0 && shown.flatMap(numbersIn).every((readings) => readings.some((n) => known.has(n)))
       && (shape.kind !== "compare" || shape.nodes.every((n) => n.group?.trim()) && new Set(shape.nodes.map((n) => n.group)).size > 1);
     if (!ok) rejectedFigures.push(shape.title);
