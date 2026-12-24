@@ -18,9 +18,16 @@ export interface CheckedCourse {
   refusal: string | null;
 }
 
-/** Nombres d'un texte, sans séparateur de milliers : « 200 000 » et « 200,000 » donnent 200000. */
-export const numbersIn = (s: string): string[] =>
-  s.replace(/(\d)[\s\u00a0\u202f,](?=\d{3}(?!\d))/g, "$1").replace(/(\d),(?=\d)/g, "$1.").match(/\d+(?:\.\d+)*/g) ?? [];
+/**
+ * Nombres d'un texte, chacun avec ses lectures possibles : « 1,125 » vaut 1.125 en français et 1125 en anglais.
+ * Deux nombres concordent dès qu'une lecture est commune.
+ */
+export const numbersIn = (s: string): string[][] =>
+  (s.match(/\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d+(?:[.,]\d+)*/g) ?? []).map((n) => {
+    if (/\s/.test(n)) return [n.replace(/\s/g, "")];
+    const decimal = n.replace(/,/g, ".");
+    return /^[1-9]\d{0,2}(?:[.,]\d{3})+$/.test(n) ? [decimal, n.replace(/[.,]/g, "")] : [decimal];
+  });
 
 /** Contrôle des preuves (code, gratuit) : numéros connus, extraits présents mot pour mot, aucun point à ne pas affirmer. */
 export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
@@ -52,10 +59,10 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
     const proof = prove({ refs, quote: raw });
     const evidence = [...claims.values()].filter((c) => proof.claimIds.includes(c.id)).flatMap((c) => [c.text, c.quote]);
     if (proof.quote) evidence.push(proof.quote.text);
-    const known = new Set(evidence.flatMap(numbersIn));
+    const known = new Set(evidence.flatMap(numbersIn).flat());
     const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])];
-    const ok = evidence.length > 0 && shown.flatMap(numbersIn).every((n) => known.has(n))
-      && (shape.kind !== "compare" || new Set(shape.nodes.map((n) => n.group)).size > 1);
+    const ok = evidence.length > 0 && shown.flatMap(numbersIn).every((readings) => readings.some((n) => known.has(n)))
+      && (shape.kind !== "compare" || shape.nodes.every((n) => n.group?.trim()) && new Set(shape.nodes.map((n) => n.group)).size > 1);
     if (!ok) rejectedFigures.push(shape.title);
     return ok ? { ...shape, ...proof } : null;
   };

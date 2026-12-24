@@ -132,7 +132,9 @@ test("retire un schéma sans preuve, avec un chiffre inconnu ou à une seule col
   expect(kept({ caption: "Valable 90 minutes." })).toBe(false);
   expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b", "X")] })).toBe(false);
   expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b", "Y")] })).toBe(true);
-  expect(numbersIn("200 000 ou 200,000 tokens, Opus 5.6, 1,5 $")).toEqual(["200000", "200000", "5.6", "1.5"]);
+  expect(numbersIn("200 000 ou 200,000 tokens, Opus 5.6, 1,5 $")).toEqual([["200000"], ["200.000", "200000"], ["5.6"], ["1.5"]]);
+  expect(numbersIn("0,125")).toEqual(numbersIn("0.125"));
+  expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b")] })).toBe(false);
 });
 
 test("pose les espaces insécables sans toucher aux exemples ni aux extraits", () => {
@@ -182,6 +184,22 @@ test("cours refusé : un seul appel, raison affichée ; panne du CLI : trois ess
   await broken.kick();
   expect(broken.calls).toHaveLength(3);
   expect(await broken.lessons.load("cache")).toMatchObject({ pending: false, notice: "cli_error: panne" });
+});
+
+test("un cours arrivé par fusion pendant l'attente ne remplace pas le cours demandé", async () => {
+  const { sqlite, db, lessons, kick } = setup();
+  await lessons.request("cache");
+  sqlite.exec("INSERT INTO lesson (id, skill_id, version, claim_ids, prompt_version, model) VALUES ('fusion','cache',1,'[]','p','m')");
+  await kick();
+  expect(await db.all("SELECT version FROM lesson ORDER BY version", [])).toEqual([{ version: 1 }, { version: 2 }]);
+});
+
+test("une demande qui échoue garde l'écran et permet de réessayer", async () => {
+  const { lessons } = setup();
+  render(<LessonView lessons={{ ...lessons, request: async () => { throw new Error("base occupée"); } }} skillId="cache" onSelect={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Générer le cours" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("base occupée");
+  expect((screen.getByRole("button", { name: "Générer le cours" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
 test("une erreur levée (base, trace) est affichée, pas avalée", async () => {

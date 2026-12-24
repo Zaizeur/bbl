@@ -172,7 +172,7 @@ export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
       // Une autre compétence a pu être choisie entre-temps.
       if (shown.current === id) setState(next);
     } catch (e) {
-      if (shown.current === id) setError(`Impossible de lancer le cours : ${String(e)}`);
+      if (shown.current === id) setState((s) => s && { ...s, pending: false, notice: `Impossible de lancer le cours : ${String(e)}` });
     }
   };
 

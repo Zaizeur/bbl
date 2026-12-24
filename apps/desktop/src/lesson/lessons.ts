@@ -45,7 +45,8 @@ export interface LessonsDeps {
 
 interface Payload {
   skillId: string;
-  version: number;
+  /** Choisi à la demande : une tâche rejouée reconnaît son cours, même renuméroté par une fusion de compétences. */
+  lessonId: string;
 }
 
 /** Une preuve du passage ou du schéma n'est plus sûre (contestée, obsolète, écartée ou retirée de la compétence). */
@@ -74,9 +75,9 @@ export function createLessons(deps: LessonsDeps): Lessons {
     return { status: "done" };
   };
 
-  const write = async ({ skillId, version }: Payload): Promise<HandlerResult> => {
+  const write = async ({ skillId, lessonId }: Payload): Promise<HandlerResult> => {
     // Tâche rejouée après une coupure : le cours est déjà là.
-    if ((await db.all("SELECT 1 FROM lesson WHERE skill_id = ? AND version = ?", [skillId, version])).length > 0) return { status: "done" };
+    if ((await db.all("SELECT 1 FROM lesson WHERE id = ?", [lessonId])).length > 0) return { status: "done" };
     const dossier = await loadDossier(db, skillId);
     if (!dossier) return { status: "done" };
     if (usableClaims(dossier).length === 0) return giveUp(skillId, "Aucune affirmation sûre à enseigner pour cette compétence.");
@@ -90,8 +91,9 @@ export function createLessons(deps: LessonsDeps): Lessons {
       return { status: "failed", message: res.message };
     }
     await db.run(
-      "INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model) VALUES (?,?,?,?,?,?,?)",
-      [deps.newId(), skillId, version, JSON.stringify(res.course), JSON.stringify(usableClaims(dossier).map((c) => c.id)),
+      `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model)
+       VALUES (?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM lesson WHERE skill_id = ?), ?, ?, ?, ?)`,
+      [lessonId, skillId, skillId, JSON.stringify(res.course), JSON.stringify(usableClaims(dossier).map((c) => c.id)),
         AUTHOR_COURSE_PROMPT_VERSION, res.model]);
     failures.delete(skillId);
     return { status: "done" };
@@ -135,9 +137,8 @@ export function createLessons(deps: LessonsDeps): Lessons {
       requesting.add(skillId);
       try {
         if (await isPending(skillId)) return;
-        const [last] = await db.all<{ version: number }>("SELECT COALESCE(MAX(version), 0) AS version FROM lesson WHERE skill_id = ?", [skillId]);
         failures.delete(skillId);
-        await deps.queue.enqueue("lesson", { skillId, version: last!.version + 1 } satisfies Payload);
+        await deps.queue.enqueue("lesson", { skillId, lessonId: deps.newId() } satisfies Payload);
       } finally {
         requesting.delete(skillId);
       }
