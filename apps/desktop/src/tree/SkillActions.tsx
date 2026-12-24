@@ -44,7 +44,7 @@ export function SkillActions({ skill, others, retire, merge, onDone }: SkillActi
           <button type="button" disabled={!target} onClick={() => setAsked("merge")} className={button}>Fusionner</button>
         </>
       )}
-      <button type="button" onClick={() => setAsked("retire")} className={button}>Retirer de l’arbre</button>
+      <button type="button" onClick={() => setAsked("retire")} className={button}>Supprimer la compétence</button>
       {asked && (
         <div role="alertdialog" aria-label="Confirmation" className="flex flex-col gap-2 text-sm">
           <p>
