@@ -1,4 +1,4 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, verifyConflict, type Verification, type Choice, type Conflict, type ImportInput, type ImportResult } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, runWatch, sqlImportRepo, verifyConflict, type Choice, type Conflict, type ImportInput, type ImportResult, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -20,6 +20,8 @@ export interface Classer {
   /** Lien ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Nouveautés des sources choisies ; rien n'est importé ni analysé. */
+  watch(sources: readonly WatchSource[]): Promise<WatchResult>;
   /** Capture d'écran : découpée ici, transcrite par la file, puis importée comme un texte. */
   submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
@@ -205,6 +207,11 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       return arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps, { url: r.url, quote: r.quote });
     },
     submit: (value) => run(toInput(value)),
+    watch: (sources) => runWatch(sources, {
+      fetch: platform.fetch, now: deps.now,
+      parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),
+      known: async (url) => Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
+    }),
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     submitImage: async (name, file) => {
       let images;

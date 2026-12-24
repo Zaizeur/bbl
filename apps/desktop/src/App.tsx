@@ -94,7 +94,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
             go("workshop");
           }} />;
         }
-        if (id === "sources") return <SourcesView submit={classer?.submit} />;
+        if (id === "sources") return <SourcesView submit={classer?.submit} watch={classer?.watch} />;
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">
