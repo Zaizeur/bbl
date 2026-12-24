@@ -81,6 +81,7 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
     "SELECT from_id, to_id, type, evidence FROM claim_relation WHERE type IN ('contradicts','replaces') AND from_id = ? AND to_id = ?", [freshId, oldId]);
   if (removed.length === 0) return async () => {};
   let added = false;
+  const refined = ((await db.all("SELECT evidence FROM claim_relation WHERE type = 'refines' AND from_id = ? AND to_id = ?", [freshId, oldId]))[0]?.evidence as string | null) ?? null;
   const superseded: string[] = [];
 
   if (choice === "both") {
@@ -88,6 +89,10 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
     added = (await db.all("SELECT 1 FROM claim_relation WHERE type = 'refines' AND from_id = ? AND to_id = ?", [freshId, oldId])).length === 0;
     if (added) {
       await db.run("INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES (?,?,'refines',?)", [freshId, oldId, evidence ?? "Arbitrage : les deux sont vraies."]);
+    }
+    if (!added && proof) {
+      // La paire avait déjà une relation « précise » : la preuve s'ajoute à la sienne, marque « même » comprise.
+      await db.run("UPDATE claim_relation SET evidence = COALESCE(evidence || ' ', '') || ? WHERE type = 'refines' AND from_id = ? AND to_id = ?", [evidence, freshId, oldId]);
     }
     await settle(db, oldId, deps, log);
     await settle(db, freshId, deps, log);
@@ -121,6 +126,9 @@ export async function arbitrate(db: SqlDb, oldId: string, freshId: string, choic
   }
 
   return async () => {
+    if (proof && choice === "both" && !added) {
+      await db.run("UPDATE claim_relation SET evidence = ? WHERE type = 'refines' AND from_id = ? AND to_id = ?", [refined, freshId, oldId]);
+    }
     if (evidence && choice !== "both") {
       for (const r of removed) {
         await db.run("UPDATE claim_relation SET evidence = ? WHERE type = ? AND from_id = ? AND to_id = ?",

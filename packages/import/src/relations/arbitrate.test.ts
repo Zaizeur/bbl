@@ -103,3 +103,13 @@ test("avec une preuve officielle : l'ancienne démentie est obsolète, une nouve
       .toEqual({ evidence: null, superseded_by: null });
   }
 });
+
+test("« les deux » avec preuve sur une paire déjà liée : la preuve est gardée, puis retirée à l'annulation", async () => {
+  const { db, deps, sqlite } = setup();
+  sqlite.exec(`INSERT INTO claim_relation (from_id, to_id, type, evidence) VALUES ('n','o','refines','${SAME_MARK}déjà')`);
+  const evidence = () => sqlite.prepare("SELECT evidence FROM claim_relation WHERE type = 'refines' AND from_id = 'n' AND to_id = 'o'").get();
+  const undo = await arbitrate(db, "o", "n", "both", deps, { url: "https://claude.com/p", quote: "les deux" });
+  expect(evidence()).toMatchObject({ evidence: expect.stringMatching(/^\[même\] déjà Vérifié.*claude\.com/) });
+  await undo();
+  expect(evidence()).toEqual({ evidence: `${SAME_MARK}déjà` });
+});
