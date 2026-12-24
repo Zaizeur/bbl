@@ -1,4 +1,4 @@
-import { setStatus, settle, type StatusDeps } from "@bbl/import";
+import { sameGroup, setStatus, settle, type StatusDeps } from "@bbl/import";
 import type { ClaimStatus } from "@bbl/contracts";
 import type { Db } from "../queue/task-queue";
 import { retireSkill } from "../tree/skill-edit";
@@ -32,13 +32,21 @@ export async function deleteImport(db: Db, id: string, deps: StatusDeps): Promis
 
   const skills = await db.all<{ id: string }>(`SELECT DISTINCT skill_id AS id FROM skill_claim WHERE claim_id IN (${CLAIMS})`, [id]);
 
-  // Ce que ce contenu remplaçait, ou qui avait perdu un arbitrage contre lui seul, retrouve le statut qu'il avait avant.
-  const RIVAL = `FROM claim_relation r JOIN claim o ON o.id = CASE WHEN r.from_id = claim.id THEN r.to_id ELSE r.from_id END
-    WHERE claim.id IN (r.from_id, r.to_id) AND r.type IN ('contradicts','replaces')`;
-  const replaced = await db.all<{ id: string; status: ClaimStatus }>(
-    `SELECT id, status FROM claim WHERE item_id <> ? AND (superseded_by IN (${CLAIMS})
-       OR (status = 'rejected' AND superseded_by IS NULL AND EXISTS (SELECT 1 ${RIVAL} AND o.item_id = ?)
-         AND NOT EXISTS (SELECT 1 ${RIVAL} AND o.item_id <> ? AND o.status NOT IN ('rejected','obsolete'))))`, [id, id, id, id]);
+  // Ce que ce contenu remplaçait retrouve le statut qu'il avait avant.
+  type Claim = { id: string; status: ClaimStatus };
+  const replaced = await db.all<Claim>(`SELECT id, status FROM claim WHERE item_id <> ? AND superseded_by IN (${CLAIMS})`, [id, id]);
+  // De même pour ce qui avait perdu un arbitrage contre lui, avec ce qui redit la même chose, sauf si un autre contenu le contredit encore.
+  const RIVAL = `SELECT 1 FROM claim_relation r JOIN claim o ON o.id = CASE WHEN r.from_id = claim.id THEN r.to_id ELSE r.from_id END
+    WHERE claim.id IN (r.from_id, r.to_id) AND r.type IN ('contradicts','replaces') AND o.status NOT IN ('rejected','obsolete')`;
+  const LOST = `SELECT id, status FROM claim WHERE item_id <> ? AND status = 'rejected' AND superseded_by IS NULL
+    AND NOT EXISTS (${RIVAL} AND o.item_id <> ?)`;
+  const lost = new Map<string, Claim>();
+  for (const c of await db.all<Claim>(`${LOST} AND EXISTS (${RIVAL} AND o.item_id = ?)`, [id, id, id])) {
+    for (const same of await sameGroup(db, c.id)) {
+      for (const twin of await db.all<Claim>(`${LOST} AND id = ?`, [id, id, same])) lost.set(twin.id, twin);
+    }
+  }
+  replaced.push(...lost.values());
   for (const c of replaced) {
     const [event] = await db.all<{ old: ClaimStatus | null }>(
       "SELECT old_status AS old FROM claim_event WHERE claim_id = ? AND new_status = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id, c.status]);
