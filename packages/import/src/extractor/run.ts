@@ -105,7 +105,7 @@ export async function saveExtraction(
 }
 
 /** Rattache les affirmations à la compétence du même slug, créée au besoin. Vrai si elle vient d'être créée. */
-async function attachSkill(db: SqlDb, output: ExtractorOutput, claimIds: string[], newId: () => string): Promise<boolean> {
+export async function attachSkill(db: SqlDb, output: ExtractorOutput, claimIds: string[], newId: () => string): Promise<boolean> {
   const { slug, title, level } = output.skill;
   // OR IGNORE : le slug est unique, une compétence déjà là (même créée à l'instant) est réutilisée.
   const id = newId();

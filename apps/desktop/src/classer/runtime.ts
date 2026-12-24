@@ -5,7 +5,7 @@ import { openAppDb } from "../db/app-db";
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
 import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-queue";
 import { loadSettings } from "../settings/agent-settings";
-import { importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { attachUnattached, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { submitMessage, type Submission } from "./InboxView";
 
 /** Ce que l'écran voit de la chaîne Classer. */
@@ -16,6 +16,9 @@ export interface Classer {
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry(id: string): Promise<void>;
+  /** Nombre de contenus analysés qui ne sont dans aucune compétence, et leur rattrapage. */
+  unattached(): Promise<number>;
+  attach(): Promise<void>;
   /** Pause ou dernière panne de l'analyse, ou null. */
   notice(): string | null;
   /** File « À arbitrer ». */
@@ -100,7 +103,16 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   };
 
   const retrying = new Set<string>();
+  let attaching: Promise<unknown> | null = null;
   const api: Classer = {
+    unattached: async () => (await listUnattached(platform.db)).length,
+    attach: async () => {
+      // Un double clic partage le même passage, pour ne rien mettre deux fois en file.
+      attaching ??= attachUnattached(platform.db, queue).finally(() => (attaching = null));
+      await attaching;
+      changed();
+      void kick();
+    },
     list: async () => [...(await listFailedLinks(platform.db)), ...(await listImports(platform.db))],
     retry: async (id) => {
       // Un double clic ne doit pas mettre deux fois le même contenu en file.

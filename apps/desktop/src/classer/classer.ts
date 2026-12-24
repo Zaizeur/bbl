@@ -1,4 +1,4 @@
-import { classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult } from "@bbl/import";
+import { attachItemSkill, classifyItem, importSource, sqlImportRepo, type Extracted, type ImportInput, type ImportResult } from "@bbl/import";
 import type { BblEvents, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
@@ -49,11 +49,33 @@ export function registerClasser(deps: ClasserDeps): void {
   });
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
     const s = deps.settings();
-    return classifyItem((payload as { itemId: string }).itemId, {
+    const { itemId, attachOnly } = payload as { itemId: string; attachOnly?: boolean };
+    return (attachOnly ? attachItemSkill : classifyItem)(itemId, {
       db: deps.db, provider: deps.provider, typologies: TYPOLOGY_IDS, newId: deps.newId, now: deps.now, emit: deps.emit,
       routes: { extractor: resolveRoute(s, "extractor"), relation_judge: resolveRoute(s, "relation_judge") },
     });
   });
+}
+
+/** Contenus analysés dont aucune affirmation n'est dans l'arbre, et qu'aucune analyse en file ne va traiter. */
+export async function listUnattached(db: Db): Promise<string[]> {
+  const rows = await db.all<{ id: string }>(
+    `SELECT id FROM knowledge_item WHERE status = 'classified'
+       AND EXISTS (SELECT 1 FROM claim c WHERE c.item_id = knowledge_item.id AND c.status <> 'rejected')
+       AND NOT EXISTS (SELECT 1 FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id WHERE c.item_id = knowledge_item.id)
+       AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
+     ORDER BY imported_at`, []);
+  return rows.map((r) => r.id);
+}
+
+/** Met en file le rattrapage de ces contenus : un appel à l'Extracteur chacun. */
+export async function attachUnattached(db: Db, queue: Pick<TaskQueue, "enqueue">): Promise<number> {
+  const ids = await listUnattached(db);
+  for (const itemId of ids) {
+    await db.run("DELETE FROM task_queue WHERE kind = 'classify' AND status = 'failed' AND json_extract(payload, '$.itemId') = ?", [itemId]);
+    await queue.enqueue("classify", { itemId, attachOnly: true });
+  }
+  return ids.length;
 }
 
 /** Recopie le profil déclaré à l'onboarding dans user_profile, que lit l'Extracteur. */

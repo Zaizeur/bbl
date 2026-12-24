@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { PRESETS } from "@bbl/contracts";
 import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import fixture from "./extractor/fixtures/subagents.json";
-import { buildExtractorInput, classifyItem, EXTRACTOR_PROMPT_VERSION, type ClassifyDeps } from "./index";
+import { attachItemSkill, buildExtractorInput, classifyItem, EXTRACTOR_PROMPT_VERSION, type ClassifyDeps } from "./index";
 
 const migration = ["001_init", "002_relevance_reason"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
@@ -60,4 +60,26 @@ test("Extracteur désactivé dans les réglages : échec explicite", async () =>
   const { deps } = setup();
   const r = await classifyItem("i1", { ...deps, routes: { ...deps.routes, extractor: { ...deps.routes.extractor, enabled: false } } });
   expect(r).toEqual({ status: "failed", message: "L'Extracteur est désactivé dans les réglages." });
+});
+
+test("rattrapage : la compétence proposée reçoit les affirmations déjà là, sans en ajouter", async () => {
+  const { sqlite, deps, events, provider } = setup();
+  sqlite.exec(`UPDATE knowledge_item SET status = 'classified', summary = 'Ancien résumé.' WHERE id = 'i1';
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('vieux','i1','a','a','fact');`);
+  expect(await attachItemSkill("i1", deps)).toEqual({ status: "done" });
+  expect(sqlite.prepare("SELECT claim_id FROM skill_claim").all()).toEqual([{ claim_id: "vieux" }]);
+  expect(sqlite.prepare("SELECT count(*) AS n FROM claim").get()).toEqual({ n: 1 });
+  expect(sqlite.prepare("SELECT summary FROM knowledge_item").get()).toEqual({ summary: "Ancien résumé." });
+  expect(events).toContain("skill.proposed");
+  // Déjà rattaché : plus aucun appel.
+  expect(await attachItemSkill("i1", deps)).toEqual({ status: "done" });
+  expect(provider.calls).toHaveLength(1);
+});
+
+test("rattrapage : la limite d'abonnement ne change rien", async () => {
+  const { sqlite, deps } = setup({ rateLimitAfter: 0 });
+  sqlite.exec(`UPDATE knowledge_item SET status = 'classified' WHERE id = 'i1';
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('vieux','i1','a','a','fact');`);
+  expect(await attachItemSkill("i1", deps)).toMatchObject({ status: "rate_limited" });
+  expect(sqlite.prepare("SELECT count(*) AS n FROM skill").get()).toEqual({ n: 0 });
 });
