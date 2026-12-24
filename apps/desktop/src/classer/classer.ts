@@ -48,9 +48,10 @@ export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Pro
 
 const isAnalyzing = async (db: Db, url: string): Promise<boolean> => {
   if (!URL.canParse(url)) return false;
+  const item = await sqlImportRepo(db).findItemByUrl(canonicalUrl(url));
+  if (!item) return false;
   const rows = await db.all(
-    `SELECT 1 FROM task_queue t JOIN knowledge_item k ON k.id = json_extract(t.payload, '$.itemId')
-     WHERE t.kind = 'classify' AND t.status = 'running' AND k.canonical_url = ?`, [canonicalUrl(url)]);
+    "SELECT 1 FROM task_queue WHERE kind = 'classify' AND status = 'running' AND json_extract(payload, '$.itemId') = ?", [item.id]);
   return rows.length > 0;
 };
 

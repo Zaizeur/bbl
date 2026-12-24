@@ -125,7 +125,7 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
         >
           <label htmlFor="import-input" className="text-sm font-medium">Importer un lien ou un texte</label>
           <textarea id="import-input" rows={3} value={value} onChange={(e) => setValue(e.target.value)}
-            className="rounded-lg bg-black/20 p-3 text-sm" placeholder="Un lien (article, dépôt GitHub, post X), un texte, ou un lien YouTube suivi de la transcription" />
+            className="rounded-lg bg-black/20 p-3 text-sm" placeholder="Un lien (article, dépôt GitHub, post X), un texte, un lien YouTube suivi de la transcription, ou un lien Thread Reader suivi du fil" />
           <button type="submit" disabled={busy || !value.trim()} className="self-start rounded-lg px-4 py-2 glass-2 disabled:opacity-50">
             Importer
           </button>
@@ -192,7 +192,7 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
                     if (thread.trim() && await send(() => submit(`${r.threadUrl}\n${thread.trim()}`))) setThreadFor(null);
                   }}>
                     <label htmlFor={`thread-${r.id}`} className="text-sm">
-                      Un lien X ne donne qu'un post. S'il fait partie d'un fil, colle ici tout le fil, ce post compris : il le remplacera.
+                      Un lien X ne donne qu'un post. S'il fait partie d'un fil, colle ici tout le fil, ce post compris : il le remplacera. Tu peux le copier depuis Thread Reader.
                     </label>
                     <textarea id={`thread-${r.id}`} rows={6} value={thread} onChange={(e) => setThread(e.target.value)}
                       className="rounded-lg bg-black/20 p-3 text-sm" />

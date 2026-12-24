@@ -35,13 +35,17 @@ function setup() {
       ? { ok: true, value: answers.shift(), usage: {} }
       : { ok: false, error: "cli_error", message: "pas de juge" },
   } as unknown as Provider;
+  const fetched: string[] = [];
   const classer = createClasser({
     db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
-    fetch: async (url) => ({ status: 200, body: JSON.stringify(OEMBED), finalUrl: url }),
+    fetch: async (url) => {
+      fetched.push(url);
+      return { status: 200, body: JSON.stringify(OEMBED), finalUrl: url };
+    },
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
   });
   const all = (q: string) => sqlite.prepare(q).all() as Record<string, unknown>[];
-  return { all, db, ...classer };
+  return { all, fetched, db, ...classer };
 }
 
 test("le fil collé remplace le post : une entrée, affirmations gardées, les nouvelles ajoutées à la même compétence", async () => {
@@ -100,4 +104,31 @@ test("un fil collé pendant que le Juge reste dû ne remet pas dans l'arbre ce q
   await kick();
   expect(all("SELECT id FROM claim WHERE id NOT IN (SELECT claim_id FROM skill_claim)")).toEqual([old]);
   expect(all("SELECT count(*) AS n FROM skill_claim")).toEqual([{ n: 1 }]);
+});
+
+const READER = "https://threadreaderapp.com/thread/123.html";
+
+test("lien Thread Reader seul : rien n'est lu ni créé, le message dit quoi coller", async () => {
+  const { api, all, fetched } = setup();
+  expect(await api.submit(READER)).toMatchObject({ accepted: false, message: expect.stringContaining("copie le texte du fil") });
+  expect(fetched).toEqual([]);
+  expect(all("SELECT id FROM knowledge_item")).toEqual([]);
+});
+
+test("lien Thread Reader et fil sur un post déjà importé : la même entrée est remplacée", async () => {
+  const { api, kick, all } = setup();
+  await api.submit(URL_X);
+  await kick();
+  expect((await api.submit(`${READER}\n${THREAD}`)).message).toContain("Le fil remplace le post");
+  await kick();
+  expect(all("SELECT canonical_url, text FROM knowledge_item")).toEqual([{ canonical_url: URL_X, text: THREAD }]);
+});
+
+test("fil importé par Thread Reader, puis lien du post sur X : pas de doublon, aucune lecture", async () => {
+  const { api, all, fetched } = setup();
+  expect((await api.submit(`${READER}\n${THREAD}`)).accepted).toBe(true);
+  expect((await api.submit(URL_X)).message).toContain("déjà dans ta bibliothèque");
+  expect((await api.submit(READER)).message).toContain("déjà dans ta bibliothèque");
+  expect(fetched).toEqual([]);
+  expect(all("SELECT canonical_url FROM knowledge_item")).toEqual([{ canonical_url: "https://x.com/i/status/123" }]);
 });

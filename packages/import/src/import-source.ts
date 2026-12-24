@@ -5,7 +5,7 @@ import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./ext
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
 import { PERSON_SOURCE, type ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
-import { canonicalUrl, detectFormat, domainOf, type UrlFormat } from "./url";
+import { canonicalUrl, detectFormat, domainOf, isThreadReaderLink, type UrlFormat } from "./url";
 
 export type ImportInput =
   | { kind: "url"; url: string }
@@ -36,6 +36,10 @@ export interface ImportDeps {
   newId(): string;
 }
 
+export const THREAD_READER_HELP =
+  "BBL ne lit pas Thread Reader (leurs conditions ne le permettent pas). Sur leur page, copie le texte du fil, "
+  + "puis colle ici le lien sur la première ligne et le texte en dessous.";
+
 /**
  * Importe un contenu demandé par l'utilisateur : extraction locale, dédoublonnage (URL canonique puis SimHash),
  * enregistrement en statut « pending » pour l'Extracteur (PR10). Ne consomme aucun quota LLM.
@@ -54,6 +58,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     const existing = await deps.repo.findItemByUrl(url);
     if (existing) return { status: "already_imported", item: existing };
     const format = detectFormat(url);
+    if (isThreadReaderLink(input.url)) return { status: "unsupported", format, message: THREAD_READER_HELP };
     if (format === "youtube") return { status: "unsupported", format, message: YOUTUBE_HELP };
     if (format === "pdf") {
       return { status: "unsupported", format, message: "Télécharge le PDF puis glisse-le sur la fenêtre pour l'importer." };
