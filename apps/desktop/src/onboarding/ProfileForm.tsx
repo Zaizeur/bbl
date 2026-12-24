@@ -14,11 +14,12 @@ export const EMPTY_PROFILE: UserProfile = { typologies: [], level: "beginner", t
 export interface ProfileFormProps {
   profile: UserProfile;
   submitLabel: string;
+  note?: string;
   onSubmit(profile: UserProfile): void;
 }
 
 /** Profil déclaratif, au premier lancement puis dans les Réglages. */
-export function ProfileForm({ profile: initial, submitLabel, onSubmit }: ProfileFormProps) {
+export function ProfileForm({ profile: initial, submitLabel, note, onSubmit }: ProfileFormProps) {
   const [profile, setProfile] = useState(initial);
   const toggle = <T extends string>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -62,7 +63,7 @@ export function ProfileForm({ profile: initial, submitLabel, onSubmit }: Profile
         <input className="w-full rounded-lg border border-white/10 bg-[var(--veil)] px-3 py-2" value={profile.goal ?? ""}
           onChange={(e) => setProfile({ ...profile, goal: e.target.value || null })} placeholder="Ex. : automatiser mes revues de code avec des agents" />
       </label>
-      <p className="text-xs text-[var(--color-text-2)]">Modifiable à tout moment dans les Réglages.</p>
+      {note && <p className="text-xs text-[var(--color-text-2)]">{note}</p>}
       <button type="submit" className="rounded-lg bg-[var(--color-diode-blue)] px-4 py-2 text-sm font-medium text-[#070a12] disabled:opacity-50" disabled={profile.typologies.length === 0}>{submitLabel}</button>
     </form>
   );

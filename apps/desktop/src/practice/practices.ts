@@ -42,8 +42,8 @@ export interface PracticeState {
   expired: boolean;
   /** Dernière relecture. */
   run: Run | null;
-  /** Le quiz de la compétence est déjà réussi. */
-  quizDone: boolean;
+  /** Étapes déjà franchies : un projet reçu d'une fusion a une relecture réussie sans valider cette compétence. */
+  done: { quiz: boolean; project: boolean };
   comparisons: Comparison[];
   /** Tâche en file pour cette compétence. */
   pending: "project" | "review" | null;
@@ -248,7 +248,7 @@ export function createPractices(deps: PracticesDeps): Practices {
         folder: c ? ((await workspace.read(c.id, []))?.folder ?? null) : null,
         expired: c !== null && isExpired(c, dossier),
         run: run ? { review: JSON.parse(run.review) as Review, score: run.score, passed: run.passed === 1, at: run.at } : null,
-        quizDone: (await passedSteps(db, skillId)).quiz,
+        done: await passedSteps(db, skillId),
         comparisons: c?.project.testbed ? await compare(skillId, c.project.testbed) : [],
         teachable: usableClaims(dossier).length > 0,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),

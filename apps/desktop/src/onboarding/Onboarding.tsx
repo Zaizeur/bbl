@@ -76,7 +76,7 @@ export function Onboarding({ checkClaude, onDone }: { checkClaude: ClaudeCheck; 
         )}
 
         {step === 2 && (
-          <ProfileForm profile={profile} submitLabel="Continuer" onSubmit={(p) => (setProfile(p), next())} />
+          <ProfileForm profile={profile} submitLabel="Continuer" note="Modifiable à tout moment dans les Réglages." onSubmit={(p) => (setProfile(p), next())} />
         )}
 
         {step === 3 && (
