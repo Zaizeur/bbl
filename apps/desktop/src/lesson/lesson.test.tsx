@@ -7,9 +7,10 @@ import { afterEach, expect, test } from "vitest";
 import { createClasser } from "../classer/runtime";
 import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
-import { checkCourse } from "./author";
-import type { CourseDraft } from "./course";
+import { checkCourse, numbersIn } from "./author";
+import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
 import { buildAuthorInput, loadDossier, overlaps, shareChars } from "./dossier";
+import { FigureView } from "./FigureView";
 import { LessonView } from "./LessonView";
 
 afterEach(cleanup);
@@ -42,10 +43,18 @@ function database() {
 }
 
 const p = (text: string, refs: string[] = [], quote: string | null = null) => ({ text, refs, quote });
+const node = (label: string, group: string | null = null) => ({ icon: "book" as const, label, detail: null, everyday: "un marque-page", group });
+type Part = CourseDraft["concept"][number];
+const part = (over: Partial<Part> = {}): Part => ({
+  heading: "Le préfixe", passages: [{ ...p("Le début du prompt est réutilisé.", ["A1"]), example: "Consignes d'abord" }],
+  analogy: { text: "Un livre rouvert à la bonne page.", limit: "Le cache expire." },
+  figure: { kind: "steps", title: "Un préfixe réutilisé", nodes: [node("Premier appel"), node("Appel suivant")], caption: "Le début ne change pas.", refs: ["A1"], quote: null },
+  ...over,
+});
 const draft = (over: Partial<CourseDraft> = {}): CourseDraft => ({
   objectives: ["Appliquer le cache", "Choisir un préfixe"],
   why: [p("Tu paies moins cher.", [], "Cached reads cost ten percent of the base input price")],
-  concept: [{ heading: "Le préfixe", passages: [{ ...p("Le début du prompt est réutilisé.", ["A1"]), example: "Consignes d'abord" }] }],
+  concept: [part()],
   beforeAfter: [{ ...p("Le début reste fixe.", ["A1"]), before: "Tout change à chaque appel." }],
   pitfalls: [p("Attendre trop longtemps vide le cache.", ["A2"])],
   essentials: [p("Un préfixe stable.", ["A1"]), p("Cinq minutes.", ["A2"]), p("Pense à un marque-page.")],
@@ -108,10 +117,41 @@ test("retire les passages dont aucune preuve ne tient", async () => {
   expect(refusal).toBeNull();
 });
 
+test("retire un schéma sans preuve, avec un chiffre inconnu ou à une seule colonne, et garde le texte", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const base = part().figure;
+  const kept = (figure: Partial<Part["figure"]>) => {
+    const r = checkCourse(draft({ concept: [part({ figure: { ...base, ...figure } })] }), d);
+    expect(r.course.concept[0]!.passages).toHaveLength(1);
+    expect(r.rejectedFigures).toHaveLength(r.course.concept[0]!.figure ? 0 : 1);
+    return r.course.concept[0]!.figure !== null;
+  };
+  expect(kept({})).toBe(true);
+  expect(kept({ refs: [] })).toBe(false);
+  expect(kept({ refs: ["A9"] })).toBe(false);
+  expect(kept({ caption: "Valable 90 minutes." })).toBe(false);
+  expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b", "X")] })).toBe(false);
+  expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b", "Y")] })).toBe(true);
+  expect(numbersIn("200 000 ou 200,000 tokens, Opus 5.6, 1,5 $")).toEqual(["200000", "200000", "5.6", "1.5"]);
+});
+
+test("pose les espaces insécables sans toucher aux exemples ni aux extraits", () => {
+  expect(frenchSpaces({ text: "« a » : b", example: "x : y", quote: { text: "c : d" } }))
+    .toEqual({ text: "«\u00a0a\u00a0»\u00a0: b", example: "x : y", quote: { text: "c : d" } });
+});
+
+test.each(FigureKind.options)("dessine un schéma « %s » dont tout le texte est lisible", (kind) => {
+  const nodes = [node("Un", "X"), node("Deux", "Y"), node("Trois", "Y")];
+  render(<FigureView figure={{ ...part().figure, kind, nodes, claimIds: ["c1"], quote: null }} sources={null} />);
+  expect(screen.getByRole("figure", { name: "Un préfixe réutilisé" })).toBeTruthy();
+  for (const n of nodes) expect(screen.getByText(n.label)).toBeTruthy();
+  expect(screen.getAllByText("≈ un marque-page")).toHaveLength(3);
+});
+
 test("refuse un cours dont plus d'un tiers des passages, ou tout le concept, est sans appui", async () => {
   const d = (await loadDossier(database().db, "cache"))!;
   expect(checkCourse(draft({ pitfalls: Array.from({ length: 6 }, () => p("Faux.", ["A9"])) }), d).refusal).toContain("6 passages sur 12");
-  expect(checkCourse(draft({ concept: [{ heading: "H", passages: [{ ...p("Sans preuve."), example: null }] }] }), d).refusal).toContain("aucune de tes sources");
+  expect(checkCourse(draft({ concept: [part({ passages: [{ ...p("Sans preuve."), example: null }] })] }), d).refusal).toContain("aucune de tes sources");
 });
 
 test("un cours demandé est écrit une seule fois, enregistré et affichable", async () => {
@@ -120,7 +160,7 @@ test("un cours demandé est écrit une seule fois, enregistré et affichable", a
   await kick();
   expect(calls).toHaveLength(1);
   expect(sqlite.prepare("SELECT version, prompt_version, model, claim_ids FROM lesson").all())
-    .toEqual([{ version: 1, prompt_version: "author_course@1", model: "claude-sonnet-5-6", claim_ids: '["c1","c2"]' }]);
+    .toEqual([{ version: 1, prompt_version: "author_course@2", model: "claude-sonnet-5-6", claim_ids: '["c1","c2"]' }]);
   expect(await lessons.load("cache")).toMatchObject({ pending: false, outdated: false, notice: null });
   // Lire un cours ne commence pas la compétence (spec : quiz ou projet entamé).
   expect(sqlite.prepare("SELECT * FROM mastery").all()).toEqual([]);
@@ -131,7 +171,7 @@ test("un cours demandé est écrit une seule fois, enregistré et affichable", a
 });
 
 test("cours refusé : un seul appel, raison affichée ; panne du CLI : trois essais", async () => {
-  const refused = setup([OK(draft({ concept: [{ heading: "H", passages: [{ ...p("Rien."), example: null }] }] }))]);
+  const refused = setup([OK(draft({ concept: [part({ passages: [{ ...p("Rien."), example: null }] })] }))]);
   await refused.lessons.request("cache");
   await refused.kick();
   expect(refused.calls).toHaveLength(1);
@@ -184,6 +224,8 @@ test("l'écran génère le cours, montre le débat et masque un passage devenu c
   fireEvent.click(await screen.findByRole("button", { name: "Générer le cours" }));
   expect(await screen.findByText(/Le début du prompt est réutilisé/)).toBeTruthy();
   expect(screen.getByText("Consignes d'abord")).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "Un préfixe réutilisé" })).toBeTruthy();
+  expect(screen.getByText(/Un livre rouvert/)).toBeTruthy();
   expect(screen.getAllByText("Sans source")).toHaveLength(1);
   expect(screen.getAllByText("À tester").length).toBeGreaterThan(0);
   expect(screen.getByRole("heading", { name: "Débat en cours" })).toBeTruthy();

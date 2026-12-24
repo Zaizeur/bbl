@@ -1,8 +1,9 @@
 import type { ConflictSide } from "@bbl/import";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
-import { allPassages, type Course, type Passage } from "./course";
+import { allProofs, type Course, type Passage, type Proof } from "./course";
 import { usableClaims, type Dossier } from "./dossier";
+import { FigureView } from "./FigureView";
 import { isUnsafe, type Lessons, type LessonState, type SkillChoice } from "./lessons";
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "date inconnue");
@@ -25,8 +26,8 @@ function references(course: Course, d: Dossier) {
     list.push({ quote, source: item ? [item.title, item.domain, date(item.publishedAt)].filter(Boolean).join(" · ") : "Source retirée" });
     numbers.set(key, list.length);
   };
-  const keys = (p: Passage) => [...p.claimIds, ...(p.quote ? [`« ${p.quote.text}`] : [])];
-  for (const p of allPassages(course)) {
+  const keys = (p: Proof) => [...p.claimIds, ...(p.quote ? [`« ${p.quote.text}`] : [])];
+  for (const p of allProofs(course)) {
     if (isUnsafe(p, d)) continue;
     for (const id of p.claimIds) {
       const c = claims.get(id);
@@ -34,7 +35,7 @@ function references(course: Course, d: Dossier) {
     }
     if (p.quote) add(`« ${p.quote.text}`, p.quote.itemId, p.quote.text);
   }
-  return { list, of: (p: Passage) => keys(p).flatMap((k) => numbers.get(k) ?? []) };
+  return { list, of: (p: Proof) => keys(p).flatMap((k) => numbers.get(k) ?? []) };
 }
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -57,22 +58,22 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
   const toTest = new Set(usableClaims(d).filter((c) => c.status === "to_test").map((c) => c.id));
   const obsolete = d.claims.filter((c) => c.status === "obsolete");
 
+  const links = (p: Proof) => refs.of(p).map((n) => (
+    <a key={n} href={`#preuve-${n}`} aria-label={`Source ${n}`} className="ml-1 align-super text-xs text-[var(--color-diode-blue)]">{n}</a>
+  ));
   const passage = (p: Passage, i: number) => {
     if (isUnsafe(p, d)) {
       return <p key={i} className="text-sm italic text-[var(--color-text-2)]">Passage masqué : sa source est maintenant contestée, obsolète ou écartée.</p>;
     }
-    const numbers = refs.of(p);
     return (
       <div key={i} className="flex flex-col gap-2">
         {p.before && <p className="text-[var(--color-text-2)]"><span className="font-semibold">Avant : </span>{p.before}</p>}
         <p>
           {p.before && <span className="font-semibold">Après : </span>}
           {p.text}
-          {numbers.map((n) => (
-            <a key={n} href={`#preuve-${n}`} aria-label={`Source ${n}`} className="ml-1 align-super text-xs text-[var(--color-diode-blue)]">{n}</a>
-          ))}
+          {links(p)}
           {p.claimIds.some((id) => toTest.has(id)) && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs">À tester</span>}
-          {numbers.length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
+          {refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
         </p>
         {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
       </div>
@@ -87,8 +88,13 @@ function CourseText({ course, dossier: d }: { course: Course; dossier: Dossier }
       {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{course.why.map(passage)}</Section>}
       <Section title="Le concept">
         {course.concept.map((c) => (
-          <div key={c.heading} className="flex flex-col gap-3">
+          <div key={c.heading} className="mb-4 flex flex-col gap-4">
             <h3 className="font-semibold">{c.heading}</h3>
+            <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
+              <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
+              <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
+            </aside>
+            {c.figure && !isUnsafe(c.figure, d) && <FigureView figure={c.figure} sources={links(c.figure)} />}
             {c.passages.map(passage)}
           </div>
         ))}

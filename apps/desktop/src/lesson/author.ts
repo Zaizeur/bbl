@@ -1,6 +1,6 @@
 import { normalizeForQuote } from "@bbl/import";
 import type { LlmRoute, Provider } from "@bbl/contracts";
-import { allPassages, CourseDraft, type Course, type DraftPassage, type Passage } from "./course";
+import { allPassages, CourseDraft, frenchSpaces, type Course, type DraftPassage, type Figure, type Passage, type Proof } from "./course";
 import { buildAuthorInput, isBlockedQuote, usableClaims, usableItems, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION, AUTHOR_COURSE_SYSTEM_PROMPT } from "./prompt";
 
@@ -12,37 +12,58 @@ export interface CheckedCourse {
   course: Course;
   /** Passages retirés : aucune de leurs preuves ne tient. */
   rejected: DraftPassage[];
+  /** Titres des schémas retirés : sans preuve, chiffre absent de la preuve, ou comparaison à une seule colonne. */
+  rejectedFigures: string[];
   /** Raison de refuser le cours entier, ou null. */
   refusal: string | null;
 }
 
+/** Nombres d'un texte, sans séparateur de milliers : « 200 000 » et « 200,000 » donnent 200000. */
+export const numbersIn = (s: string): string[] =>
+  s.replace(/(\d)[\s\u00a0\u202f,](?=\d{3}(?!\d))/g, "$1").replace(/(\d),(?=\d)/g, "$1.").match(/\d+(?:\.\d+)*/g) ?? [];
+
 /** Contrôle des preuves (code, gratuit) : numéros connus, extraits présents mot pour mot, aucun point à ne pas affirmer. */
 export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
-  const claims = new Map(usableClaims(d).map((c, i) => [`A${i + 1}`, c.id]));
+  const claims = new Map(usableClaims(d).map((c, i) => [`A${i + 1}`, c]));
   const texts = usableItems(d).map((i) => ({ id: i.id, text: normalizeForQuote(i.text) }));
   const rejected: DraftPassage[] = [];
+  const rejectedFigures: string[] = [];
 
-  const findQuote = (raw: string): Passage["quote"] => {
+  const findQuote = (raw: string): Proof["quote"] => {
     const text = normalizeForQuote(raw).replace(/^["']|["']$/g, "").replace(/(\.\.\.|…)$/, "").trim();
     const item = text.length >= MIN_QUOTE_CHARS ? texts.find((t) => t.text.includes(text)) : undefined;
     return item && !isBlockedQuote(text, d) ? { itemId: item.id, text } : null;
   };
+  const prove = (p: Pick<DraftPassage, "refs" | "quote">): Proof => ({
+    claimIds: [...new Set(p.refs.flatMap((r) => claims.get(r.trim().toUpperCase())?.id ?? []))],
+    quote: p.quote?.trim() ? findQuote(p.quote) : null,
+  });
   const check = (list: (DraftPassage & { example?: string | null; before?: string })[]): Passage[] =>
     list.flatMap((p) => {
-      const claimIds = [...new Set(p.refs.flatMap((r) => claims.get(r.trim().toUpperCase()) ?? []))];
-      const claimed = p.quote?.trim() ? p.quote : null;
-      const quote = claimed ? findQuote(claimed) : null;
-      if ((p.refs.length > 0 || claimed) && claimIds.length === 0 && !quote) {
+      const { claimIds, quote } = prove(p);
+      if ((p.refs.length > 0 || p.quote?.trim()) && claimIds.length === 0 && !quote) {
         rejected.push(p);
         return [];
       }
       return [{ text: p.text, claimIds, quote, example: p.example?.trim() ? p.example : null, before: p.before ?? null }];
     });
 
+  const checkFigure = ({ refs, quote: raw, ...shape }: CourseDraft["concept"][number]["figure"]): Figure | null => {
+    const proof = prove({ refs, quote: raw });
+    const evidence = [...claims.values()].filter((c) => proof.claimIds.includes(c.id)).flatMap((c) => [c.text, c.quote]);
+    if (proof.quote) evidence.push(proof.quote.text);
+    const known = new Set(evidence.flatMap(numbersIn));
+    const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])];
+    const ok = evidence.length > 0 && shown.flatMap(numbersIn).every((n) => known.has(n))
+      && (shape.kind !== "compare" || new Set(shape.nodes.map((n) => n.group)).size > 1);
+    if (!ok) rejectedFigures.push(shape.title);
+    return ok ? { ...shape, ...proof } : null;
+  };
+
   const course: Course = {
     objectives: draft.objectives,
     why: check(draft.why),
-    concept: draft.concept.map((c) => ({ heading: c.heading, passages: check(c.passages) })).filter((c) => c.passages.length > 0),
+    concept: draft.concept.map((c) => ({ ...c, passages: check(c.passages), figure: checkFigure(c.figure) })).filter((c) => c.passages.length > 0),
     beforeAfter: check(draft.beforeAfter),
     pitfalls: check(draft.pitfalls),
     essentials: check(draft.essentials),
@@ -52,7 +73,7 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
   const refusal = rejected.length > (kept + rejected.length) * MAX_REJECTED
     ? `Cours refusé : ${rejected.length} passages sur ${kept + rejected.length} citent une preuve introuvable dans tes sources.`
     : !sourced ? "Cours refusé : ses explications ne s'appuient sur aucune de tes sources." : null;
-  return { course, rejected, refusal };
+  return { course: frenchSpaces(course), rejected, rejectedFigures, refusal };
 }
 
 export type AuthorResult =

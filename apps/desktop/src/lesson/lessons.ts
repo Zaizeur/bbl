@@ -2,7 +2,7 @@ import type { Provider } from "@bbl/contracts";
 import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
 import { resolveRoute, type AgentSettings } from "../settings/agent-settings";
 import { runAuthor } from "./author";
-import { Course, type Passage } from "./course";
+import { Course, type Proof } from "./course";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
 
@@ -48,8 +48,8 @@ interface Payload {
   version: number;
 }
 
-/** Une preuve du passage n'est plus sûre (contestée, obsolète, écartée ou retirée de la compétence). */
-export function isUnsafe(p: Passage, d: Dossier): boolean {
+/** Une preuve du passage ou du schéma n'est plus sûre (contestée, obsolète, écartée ou retirée de la compétence). */
+export function isUnsafe(p: Proof, d: Dossier): boolean {
   const usable = new Set(d.claims.filter(isUsable).map((c) => c.id));
   return p.claimIds.some((id) => !usable.has(id)) || (p.quote !== null && isBlockedQuote(p.quote.text, d));
 }
