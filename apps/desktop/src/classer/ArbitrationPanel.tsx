@@ -1,12 +1,15 @@
-import type { Choice, Conflict, ConflictSide } from "@bbl/import";
+import type { Choice, Conflict, ConflictSide, Verification } from "@bbl/import";
 import { useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
+import { VerificationBlock, type VerifyProps } from "./VerificationBlock";
 
 export interface ArbitrationPanelProps {
   conflicts: Conflict[];
   /** Applique un choix et rend la fonction d'annulation. */
   arbitrate(conflict: Conflict, choice: Choice): Promise<() => Promise<void>>;
   onChange(): Promise<unknown>;
+  /** Vérification sur le web ; absent, seuls les choix à la main sont proposés. */
+  web?: VerifyProps;
 }
 
 const CHOICES: [Choice, string][] = [["keep_old", "Garder l’ancienne"], ["adopt_new", "Adopter la nouvelle"], ["both", "Les deux sont vraies"]];
@@ -23,7 +26,7 @@ const Side = ({ label, claim }: { label: string; claim: ConflictSide }) => (
 );
 
 /** File « À arbitrer » : deux affirmations qui se contredisent, côte à côte. */
-export function ArbitrationPanel({ conflicts, arbitrate, onChange }: ArbitrationPanelProps) {
+export function ArbitrationPanel({ conflicts, arbitrate, onChange, web }: ArbitrationPanelProps) {
   const [undo, setUndo] = useState<(() => Promise<void>) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +60,13 @@ export function ArbitrationPanel({ conflicts, arbitrate, onChange }: Arbitration
                 </button>
               ))}
             </div>
+            {web && (
+              <VerificationBlock conflict={c} web={web} busy={busy}
+                onApply={(result: Verification) => run(async () => {
+                  const back = await web.applyVerification(c, result);
+                  setUndo(() => back);
+                })} />
+            )}
           </li>
         ))}
       </ul>

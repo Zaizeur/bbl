@@ -28,6 +28,8 @@ pub struct LlmCallArgs {
     pub input: String,
     pub json_schema: String,
     pub images: Vec<Image>,
+    /// Présent : WebSearch et WebFetch, lecture limitée à ces hôtes (Vérificateur web).
+    pub web_domains: Option<Vec<String>>,
 }
 
 /// Image jointe à l'appel (morceau d'une capture d'écran), en base64.
@@ -140,6 +142,27 @@ pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Resul
         "--system-prompt-file".into(),
         prompt_file.to_string_lossy().into_owned(),
     ])
+}
+
+const MAX_DOMAINS: usize = 40;
+
+/// Donne les deux seuls outils web à un appel, la lecture étant limitée aux hôtes listés.
+/// `dontAsk` refuse tout le reste au lieu d'attendre une confirmation que personne ne verrait, et aucun fichier
+/// de réglages n'est chargé, sinon une règle `WebFetch` large de l'utilisateur élargirait la liste.
+pub fn use_web(args: &mut Vec<String>, domains: &[String]) -> Result<(), String> {
+    let is_host = |d: &str| {
+        d.contains('.') && !d.starts_with('.') && !d.ends_with('.')
+            && d.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
+    };
+    if domains.is_empty() || domains.len() > MAX_DOMAINS || !domains.iter().all(|d| is_host(d)) {
+        return Err("liste de domaines invalide".into());
+    }
+    if let Some(i) = args.iter().position(|a| a == "--tools") {
+        args[i + 1] = "WebSearch,WebFetch".into();
+    }
+    args.extend(["--setting-sources".into(), "".into(), "--permission-mode".into(), "dontAsk".into(), "--allowedTools".into(), "WebSearch".into()]);
+    args.extend(domains.iter().map(|d| format!("WebFetch(domain:{d})")));
+    Ok(())
 }
 
 /// Entrée et sortie ligne par ligne, seule façon de joindre des images à `claude -p`.
@@ -270,9 +293,14 @@ pub fn parse_cli_output_at(stdout: &str, stderr: &str, now: u64) -> LlmCallResul
             output_tokens: n("output_tokens"),
             cache_read_tokens: n("cache_read_input_tokens"),
             duration_ms: v["duration_ms"].as_u64().unwrap_or(0),
-            model: v["modelUsage"].as_object().and_then(|m| m.keys().next().cloned()),
+            model: main_model(&v["modelUsage"]),
         },
     }
+}
+
+/// Modèle qui a produit le plus de texte : la lecture d'une page web en sollicite un second, plus petit.
+fn main_model(usage: &serde_json::Value) -> Option<String> {
+    usage.as_object()?.iter().max_by_key(|(_, u)| u["outputTokens"].as_u64().unwrap_or(0)).map(|(m, _)| m.clone())
 }
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -341,6 +369,11 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
         Ok(a) => a,
         Err(e) => return err(e),
     };
+    if let Some(domains) = &args.web_domains {
+        if let Err(e) = use_web(&mut cli_args, domains) {
+            return err(e);
+        }
+    }
     let stdin_data = if args.images.is_empty() {
         args.input
     } else {
@@ -460,6 +493,27 @@ mod tests {
         assert_eq!(v["message"]["content"][1]["source"]["data"], "aGk=");
         assert!(image_message("x", &[Image { media_type: "text/html".into(), data: String::new() }]).is_err());
         assert!(image_message("x", &vec![png; 21]).is_err());
+    }
+
+    #[test]
+    fn web_limite_aux_deux_outils_et_aux_hotes_listes() {
+        let r = Route { model: "sonnet".into(), effort: "low".into() };
+        let mut a = build_args(&r, Path::new("p.md"), "{}").unwrap();
+        use_web(&mut a, &["docs.mistral.ai".into()]).unwrap();
+        assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1] == "WebSearch,WebFetch"));
+        assert!(a.windows(2).any(|w| w[0] == "--permission-mode" && w[1] == "dontAsk"));
+        assert_eq!(a[a.len() - 2..], ["WebSearch".to_string(), "WebFetch(domain:docs.mistral.ai)".to_string()]);
+        assert!(a.windows(2).any(|w| w[0] == "--setting-sources" && w[1].is_empty()));
+        for bad in ["*", "*.com", "a.com) Bash(*", "localhost", "A.com", ".com"] {
+            assert!(use_web(&mut a.clone(), &[bad.into()]).is_err(), "{bad}");
+        }
+        assert!(use_web(&mut a, &[]).is_err());
+    }
+
+    #[test]
+    fn le_modele_retenu_est_celui_qui_a_ecrit_le_plus() {
+        let u = serde_json::json!({ "claude-haiku-5-5": { "outputTokens": 30 }, "claude-sonnet-5-6": { "outputTokens": 400 } });
+        assert_eq!(main_model(&u).as_deref(), Some("claude-sonnet-5-6"));
     }
 
     #[test]

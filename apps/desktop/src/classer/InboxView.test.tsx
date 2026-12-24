@@ -37,3 +37,17 @@ test("supprimer demande une confirmation, et affiche le refus", async () => {
   await screen.findByText("Claude analyse ce contenu.");
   expect(remove).toHaveBeenCalledWith("i1");
 });
+
+test("vérifier sur le web : rien ne change avant « Appliquer ce verdict »", async () => {
+  const side = (id: string) => ({ id, text: `Affirmation ${id}`, quote: "q", status: "contested" as const, product: "Claude", title: id, domain: null, publishedAt: null });
+  const conflict = { old: side("o"), fresh: side("n") };
+  const verdict = { status: "verified" as const, verdict: "new" as const, url: "https://claude.com/pricing", quote: "Included in the Pro plan.", publisher: "Anthropic", explanation: "La page le dit." };
+  const web = { verify: vi.fn(async () => verdict), verification: () => undefined, applyVerification: vi.fn(async () => async () => {}) };
+  render(<InboxView load={async () => []} submit={vi.fn()} conflicts={async () => [conflict]} arbitrate={vi.fn()} web={web} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Vérifier sur le web" }));
+  expect(await screen.findByText("Source officielle Anthropic : la nouvelle est juste.")).toBeTruthy();
+  expect(web.applyVerification).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Appliquer ce verdict" }));
+  await vi.waitFor(() => expect(web.applyVerification).toHaveBeenCalledWith(conflict, verdict));
+  expect(await screen.findByRole("button", { name: "Annuler le dernier arbitrage" })).toBeTruthy();
+});
