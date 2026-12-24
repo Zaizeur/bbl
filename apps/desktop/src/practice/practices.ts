@@ -5,6 +5,7 @@ import { markProjectValidated, markStarted, passedSteps } from "../mastery/repo"
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import type { CheckResult, Files } from "./checks";
+import { courseUsage, type Usage } from "./compare";
 import { runDesigner } from "./designer";
 import { Project, runStep, startFiles, workPaths } from "./project";
 import { DESIGNER_PROMPT_VERSION, REVIEWER_PROMPT_VERSION, REVIEWER_SYSTEM_PROMPT } from "./prompt";
@@ -27,11 +28,19 @@ export interface Run {
 /** Une technique mesurée sur le banc commun. */
 export interface Comparison {
   projectId: string;
+  skillId: string;
   skill: string;
   title: string;
   metrics: Metrics;
-  /** Compétence reliée à celle-ci dans l'arbre, ou celle-ci. */
+  /** Compétence voisine de celle-ci dans l'arbre, ou celle-ci. */
   near: boolean;
+  /** Pour celle-ci et ses voisines : ce que leur cours dit de leur usage. */
+  usage: Usage | null;
+}
+/** Une voisine pas encore mesurée sur le banc. */
+export interface Neighbor {
+  skillId: string;
+  title: string;
 }
 
 export interface PracticeState {
@@ -45,6 +54,8 @@ export interface PracticeState {
   /** Étapes déjà franchies : un projet reçu d'une fusion a une relecture réussie sans valider cette compétence. */
   done: { quiz: boolean; project: boolean };
   comparisons: Comparison[];
+  /** Proposées une fois cette compétence mesurée. */
+  toTry: Neighbor[];
   /** Tâche en file pour cette compétence. */
   pending: "project" | "review" | null;
   /** Au moins une affirmation sûre pour bâtir un projet. */
@@ -208,18 +219,47 @@ export function createPractices(deps: PracticesDeps): Practices {
     });
   }
 
-  /** Dernière mesure de chaque projet du même banc, compétences reliées d'abord. */
+  /** Voisine ou variante, dans un sens ou l'autre : un prérequis n'est pas une alternative à comparer. */
+  const NEIGHBOR = (other: string) => `EXISTS (SELECT 1 FROM skill_edge e WHERE e.type IN ('neighbor','variant_of')
+    AND ((e.from_id = ? AND e.to_id = ${other}) OR (e.to_id = ? AND e.from_id = ${other})))`;
+
+  const usageOf = async (skillId: string): Promise<Usage | null> => {
+    const [row] = await db.all<{ course: string }>(
+      "SELECT course FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+    const dossier = row ? await loadDossier(db, skillId) : null;
+    return row && dossier ? courseUsage(row.course, dossier) : null;
+  };
+
+  /** Dernière mesure de chaque projet du même banc, voisines d'abord. */
   const compare = async (skillId: string, testbed: string): Promise<Comparison[]> => {
-    const rows = await db.all<{ projectId: string; skill: string; project: string; metrics: string; near: number }>(
-      `SELECT p.id AS projectId, s.title AS skill, p.project, r.metrics,
-         (p.skill_id = ? OR EXISTS (SELECT 1 FROM skill_edge e WHERE (e.from_id = ? AND e.to_id = p.skill_id) OR (e.to_id = ? AND e.from_id = p.skill_id))) AS near
+    const rows = await db.all<{ projectId: string; skillId: string; skill: string; project: string; metrics: string; near: number }>(
+      `SELECT p.id AS projectId, p.skill_id AS skillId, s.title AS skill, p.project, r.metrics,
+         (p.skill_id = ? OR ${NEIGHBOR("p.skill_id")}) AS near
        FROM practice_run r JOIN practice_project p ON p.id = r.project_id JOIN skill s ON s.id = p.skill_id
        WHERE p.testbed = ? AND r.metrics IS NOT NULL
          AND r.rowid = (SELECT x.rowid FROM practice_run x WHERE x.project_id = p.id ORDER BY x.at DESC, x.rowid DESC LIMIT 1)
        ORDER BY near DESC, r.at DESC LIMIT 20`, [skillId, skillId, skillId, testbed]);
-    return rows.map((r) => ({
-      projectId: r.projectId, skill: r.skill, title: parseProject(r.project)?.title ?? "", metrics: JSON.parse(r.metrics) as Metrics, near: r.near === 1,
-    }));
+    return Promise.all(rows.map(async (r) => ({
+      projectId: r.projectId, skillId: r.skillId, skill: r.skill, title: parseProject(r.project)?.title ?? "",
+      metrics: JSON.parse(r.metrics) as Metrics, near: r.near === 1, usage: r.near === 1 ? await usageOf(r.skillId) : null,
+    })));
+  };
+
+  /** Voisines à essayer sur les mêmes tickets : sans mesure, enseignables, et dont le projet en cours ne se passe pas du banc. */
+  const neighborsToTry = async (skillId: string): Promise<Neighbor[]> => {
+    const rows = await db.all<Neighbor>(
+      `SELECT s.id AS skillId, s.title FROM skill s WHERE s.id <> ? AND ${NEIGHBOR("s.id")}
+         AND NOT EXISTS (SELECT 1 FROM practice_project p JOIN practice_run r ON r.project_id = p.id WHERE p.skill_id = s.id AND r.metrics IS NOT NULL)
+       ORDER BY s.title`, [skillId, skillId, skillId]);
+    const found: Neighbor[] = [];
+    for (const n of rows) {
+      const c = await current(n.skillId);
+      if (c && !c.stale && !c.project.testbed) continue;
+      const dossier = await loadDossier(db, n.skillId);
+      if (dossier && usableClaims(dossier).length > 0) found.push(n);
+      if (found.length === 3) break;
+    }
+    return found;
   };
 
   const enqueue = (skillId: string, kind: "project" | "review", payload: () => Promise<Payload>) => once(`demande ${skillId}`, undefined, async () => {
@@ -243,13 +283,15 @@ export function createPractices(deps: PracticesDeps): Practices {
       const [run] = c ? await db.all<{ review: string; score: number; passed: number; at: string }>(
         "SELECT review, score, passed, at FROM practice_run WHERE project_id = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id]) : [];
       const pending = await pendingOf(skillId);
+      const comparisons = c?.project.testbed ? await compare(skillId, c.project.testbed) : [];
       return {
         projectId: c?.id ?? null, project: c?.project ?? null, pending,
         folder: c ? ((await workspace.read(c.id, []))?.folder ?? null) : null,
         expired: c !== null && isExpired(c, dossier),
         run: run ? { review: JSON.parse(run.review) as Review, score: run.score, passed: run.passed === 1, at: run.at } : null,
         done: await passedSteps(db, skillId),
-        comparisons: c?.project.testbed ? await compare(skillId, c.project.testbed) : [],
+        comparisons,
+        toTry: comparisons.some((r) => r.skillId === skillId) ? await neighborsToTry(skillId) : [],
         teachable: usableClaims(dossier).length > 0,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };
