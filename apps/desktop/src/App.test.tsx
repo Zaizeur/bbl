@@ -15,7 +15,7 @@ afterEach(() => {
 test("affiche la coque avec les écrans qui existent en français, Accueil par défaut", () => {
   render(<App />);
   const nav = screen.getByRole("navigation", { name: "Navigation principale" });
-  expect(nav.querySelectorAll("button")).toHaveLength(6);
+  expect(nav.querySelectorAll("button")).toHaveLength(7);
   expect(screen.getByRole("heading", { name: "Accueil" })).toBeTruthy();
 });
 

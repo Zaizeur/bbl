@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isOwnProduct, publisherFor } from "./catalog";
+import { isOwnProduct, PUBLISHERS, publisherFor } from "./catalog";
 
 const name = (url: string) => publisherFor(url)?.name ?? null;
 
@@ -36,4 +36,11 @@ test("un éditeur ne fait autorité que sur ses produits", () => {
   expect(isOwnProduct("Anthropic", null)).toBe(false);
   // Un nom de produit seul reste accepté.
   expect(isOwnProduct("Claude", "claude code")).toBe(true);
+});
+
+test("chaque page proposée à l'import est reconnue comme officielle de son éditeur", () => {
+  for (const p of PUBLISHERS) {
+    expect(p.pages.length).toBeGreaterThan(0);
+    for (const page of p.pages) expect([page.url, name(page.url)]).toEqual([page.url, p.name]);
+  }
 });
