@@ -61,6 +61,8 @@ export const isExpired = (q: Question, d: Dossier) => q.support.some((s) => isUn
 
 export interface PastQuestion {
   question: string;
+  /** « Trouve le problème » ne dit rien sans le texte à examiner : le modèle reprendrait la même situation. */
+  material: string | null;
   correct: boolean;
 }
 
@@ -86,7 +88,7 @@ export function buildQuizInput(course: Course, d: Dossier, past: PastQuestion[] 
     "## Points interdits",
     ...(excluded.length > 0 ? excluded.map((c) => `- ${line(c.text)}`) : ["aucun"]),
     "## Questions déjà posées",
-    ...(past.length > 0 ? past.map((q) => `- ${q.correct ? "" : "(ratée) "}${line(q.question)}`) : ["aucune"]),
+    ...(past.length > 0 ? past.map((q) => `- ${q.correct ? "" : "(ratée) "}${line(q.question)}${q.material ? ` Texte à examiner : « ${line(q.material)} »` : ""}`) : ["aucune"]),
   ].join("\n");
 }
 

@@ -205,7 +205,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const questions = live(lesson.quiz, dossier);
       if (questions.length < MIN_QUESTIONS) throw new Error("les sources de ce quiz ne sont plus sûres.");
       const saved = questions.map((q): AttemptAnswer =>
-        ({ id: q.id, question: q.question, correct: isCorrect(q, answers[q.id]), answer: answers[q.id] ?? null }));
+        ({ id: q.id, question: q.question, material: q.material, correct: isCorrect(q, answers[q.id]), answer: answers[q.id] ?? null }));
       const score = saved.filter((a) => a.correct).length / saved.length;
       await db.run("INSERT INTO quiz_attempt (id, lesson_id, answers, score, at) VALUES (?,?,?,?,?)",
         [quizId, lesson.id, JSON.stringify(saved), score, new Date().toISOString()]);

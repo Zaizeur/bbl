@@ -4,7 +4,7 @@
 - **Fichiers** : `apps/desktop/src/quiz/` (`quiz.ts` format, contrôle et correction, `prompt.ts`, `quizzes.ts` file et base, `QuizPanel.tsx`) ; branchements dans `classer/runtime.ts` et `App.tsx`.
 - **Contrat touché** : aucun. Colonne `lesson.quiz`, table `quiz_attempt`, tâche `quiz` et agent `author` existent déjà.
 - **Prompt** : nouveau, `quiz@1`. Un quiz = un appel, à la demande.
-- **Entrée** : les passages du cours encore sûrs et prouvés (P1, P2…) avec leurs citations, les points interdits, les questions déjà posées. Ni le texte des sources ni le prompt du cours : un changement de `author_course` ne touche pas le quiz.
+- **Entrée** : les passages du cours encore sûrs et prouvés (P1, P2…) avec leurs citations, les points interdits, les questions déjà posées avec leur texte à examiner. Ni le texte des sources ni le prompt du cours : un changement de `author_course` ne touche pas le quiz.
 - **Formes** : choix parmi 4 (dont « trouve le problème » dans un prompt ou une config) et remise en ordre. Tout se corrige en code, sans appel.
 - **Contrôle en code** : une question est retirée si elle ne cite aucun passage, n'a pas exactement une bonne réponse, répète une réponse, avance un chiffre absent de ses preuves, trahit la bonne réponse par sa longueur, ou reprend un point contesté, obsolète ou écarté (comme bonne OU mauvaise réponse). Moins de 5 questions, ou plus d'un tiers retirées : quiz refusé.
 - **À la lecture** : les statuts sont relus. Une question dont une preuve n'est plus sûre disparaît et ne compte pas.

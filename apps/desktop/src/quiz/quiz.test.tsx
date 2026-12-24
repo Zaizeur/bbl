@@ -78,12 +78,15 @@ const id = () => `q${++n}`;
 const check = async (d: QuizDraft) => checkQuiz(d, COURSE, (await loadDossier(database().db, "cache"))!, id);
 
 test("l'entrée numérote les passages prouvés et liste les points interdits et les questions passées", async () => {
-  const input = buildQuizInput(COURSE, (await loadDossier(database().db, "cache"))!, [{ question: "Déjà vue ?", correct: false }]);
+  const input = buildQuizInput(COURSE, (await loadDossier(database().db, "cache"))!, [
+    { question: "Déjà vue ?", material: null, correct: false },
+    { question: "Trouve le problème.", material: "Tour 1 : low\nTour 2 : high", correct: false },
+  ]);
   expect(input).toContain("P1 Le début du prompt est réutilisé.\n   Citation : « reuse a prefix »");
   expect(input).toContain("P2 [à tester] Après cinq minutes");
   expect(input).not.toContain("transition");
   expect(input).toContain("## Points interdits\n- Le cache dure une heure.");
-  expect(input).toContain("- (ratée) Déjà vue ?");
+  expect(input).toContain("- (ratée) Déjà vue ?\n- (ratée) Trouve le problème. Texte à examiner : « Tour 1 : low Tour 2 : high »");
 });
 
 test.each<[string, Partial<Choice>]>([
