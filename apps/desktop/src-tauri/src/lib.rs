@@ -1,5 +1,6 @@
 mod claude;
 mod fetch;
+mod practice;
 
 use tauri_plugin_sql::{Migration, MigrationKind};
 
@@ -76,6 +77,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../../../../packages/contracts/migrations/002_relevance_reason.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 3,
+            description: "mini_projets",
+            sql: include_str!("../../../../packages/contracts/migrations/003_practice.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
@@ -83,13 +90,15 @@ fn migrations() -> Vec<Migration> {
 pub fn run() {
     let context = tauri::generate_context!();
     let mut builder = tauri::Builder::default()
-        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build());
+        .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
+        // Utilisé par Rust seulement : aucune permission de dialogue n'est donnée à la webview.
+        .plugin(tauri_plugin_dialog::init());
     // Sans sa configuration, le plugin ferait échouer le lancement : il n'est chargé que s'il est configuré.
     if has_updater(context.config()) {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured])
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured, practice::practice_create, practice::practice_read, practice::practice_open])
         .run(context)
         .expect("échec du lancement de BBL");
 }

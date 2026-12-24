@@ -36,7 +36,7 @@ function setup() {
       : { ok: false, error: "cli_error", message: "pas de juge" },
   } as unknown as Provider;
   const classer = createClasser({
-    db, provider, settings: () => DEFAULT_SETTINGS, extractPdf: async () => null,
+    db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     fetch: async (url) => ({ status: 200, body: JSON.stringify(OEMBED), finalUrl: url }),
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
   });

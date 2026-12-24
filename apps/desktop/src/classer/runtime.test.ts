@@ -18,7 +18,7 @@ function setup(provider = new FakeProvider()) {
   sqlite.exec(migration);
   const db: Db = { all: async (q, p) => sqlite.prepare(q).all(...p) as never, run: async (q, p) => void sqlite.prepare(q).run(...p) };
   const classer = createClasser({
-    db, provider, settings: () => DEFAULT_SETTINGS, extractPdf: async () => null,
+    db, provider, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     fetch: async () => { throw new Error("hors ligne"); },
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
   });

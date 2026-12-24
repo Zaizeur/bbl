@@ -1,0 +1,50 @@
+[
+ {
+  "text": "Le niveau d'effort de Claude se règle avec le paramètre output_config.effort de la requête.",
+  "quote": "Set output_config.effort on the request. The following example runs one request at medium effort."
+ },
+ {
+  "text": "Le paramètre effort agit sur tous les tokens de la réponse, y compris les appels d'outils et la réflexion : il fonctionne donc avec ou sans thinking.",
+  "quote": "Because effort applies to every output token, it works with or without thinking. Lower effort also means fewer and terser tool calls."
+ },
+ {
+  "text": "L'effort est un signal de comportement et non un budget strict : à bas niveau, Claude réfléchit encore sur les problèmes assez difficiles, mais moins.",
+  "quote": "Effort is a behavioral signal, not a strict token budget. At lower levels, Claude still thinks on sufficiently difficult problems, but less than it would at higher levels."
+ },
+ {
+  "text": "Claude Opus 5.6, Opus 5.5, Sonnet 5.6 et Haiku 5.5 ont un effort medium par défaut ; les autres modèles compatibles sont sur high.",
+  "quote": "The following models default to medium:\n\nClaude Opus 5.6\n\nClaude Opus 5.5\n\nClaude Sonnet 5.6\n\nClaude Haiku 5.5\n\nEvery other model that supports effort defaults to high."
+ },
+ {
+  "text": "Les niveaux max et xhigh sont pris en charge par Claude 4.7 et les modèles suivants ; Mythos Preview, Opus 4.6 et Sonnet 4.6 ont max mais pas xhigh.",
+  "quote": "Claude 4.7 and later models support both levels. The only other models that support max are Claude Mythos Preview, Claude Opus 4.6, and Claude Sonnet 4.6. They don’t support xhigh."
+ },
+ {
+  "text": "Le niveau xhigh vise les tâches agentiques et de code de longue durée (plus de 30 minutes), avec des budgets de plusieurs millions de tokens.",
+  "quote": "Long-running agentic and coding tasks (over 30 minutes) with token budgets in the millions"
+ },
+ {
+  "text": "Le niveau low convient aux tâches simples qui demandent vitesse et coût minimal, par exemple les sous-agents.",
+  "quote": "Simpler tasks that need the best speed and lowest costs, such as subagents"
+ },
+ {
+  "text": "Avec des outils, un effort bas tend à regrouper les opérations, faire moins d'appels, agir sans préambule et confirmer brièvement.",
+  "quote": "Lower effort levels tend to:\n\nCombine multiple operations into fewer tool calls\n\nMake fewer tool calls\n\nProceed directly to action without preamble\n\nUse terse confirmation messages after completion"
+ },
+ {
+  "text": "Modifier l'effort au niveau de la requête entre deux tours peut invalider le cache de prompt, alors qu'un changement par message le conserve.",
+  "quote": "A per-message effort change keeps the prompt cache. A new top-level value on the next request can invalidate all or part of the prompt cache."
+ },
+ {
+  "text": "Sur une longue session avec cache de prompt et un modèle sans effort par message, il vaut mieux choisir un niveau au départ et le garder.",
+  "quote": "If you rely on prompt caching across a long session and your model doesn’t support per-message effort, pick an effort level at the start and keep it constant."
+ },
+ {
+  "text": "Il est conseillé de fixer l'effort explicitement, car le défaut varie selon le modèle.",
+  "quote": "Set effort explicitly: The default differs by model, and the right starting point depends on your model and workload."
+ },
+ {
+  "text": "L'effet des niveaux d'effort varie selon le type de tâche : il faut évaluer les performances sur ses propres cas avant de déployer.",
+  "quote": "The impact of effort levels varies by task type. Evaluate performance on your specific use cases before deploying."
+ }
+]

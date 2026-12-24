@@ -18,6 +18,7 @@ function database() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(migration("001_init.sql"));
   sqlite.exec(migration("002_relevance_reason.sql"));
+  sqlite.exec(migration("003_practice.sql"));
   const db: Db = {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),
@@ -170,28 +171,28 @@ test("après une fusion, la destination montre son cours ; sans cours, elle mont
   expect(await shown("INSERT INTO lesson (id, skill_id, version, claim_ids, prompt_version, model) VALUES ('m','b',1,'[]','p','m')")).toEqual(["l"]);
 });
 
-const task = (db: Db, id: string, skillId: string, status: string) =>
-  db.run("INSERT INTO task_queue (id, kind, payload, priority, status, created_at) VALUES (?,'lesson',?,1,?,'2026-12-24')",
-    [id, JSON.stringify({ skillId, lessonId: `cours-${id}` }), status]);
+const task = (db: Db, id: string, skillId: string, status: string, kind = "lesson") =>
+  db.run("INSERT INTO task_queue (id, kind, payload, priority, status, created_at) VALUES (?,?,?,1,?,'2026-12-24')",
+    [id, kind, JSON.stringify({ skillId, lessonId: `cours-${id}` }), status]);
 
-test("un cours en attente suit la compétence fusionnée, sans payer deux fois", async () => {
+test.each(["lesson", "project"])("une tâche « %s » en attente suit la compétence fusionnée, sans payer deux fois", async (kind) => {
   const { db, rows } = twoSkills();
-  await task(db, "t1", "a", "queued");
-  await task(db, "vieux", "a", "done");
+  await task(db, "t1", "a", "queued", kind);
+  await task(db, "vieux", "a", "done", kind);
   await mergeSkill(db, "a", "b");
   expect(rows("SELECT json_extract(payload, '$.skillId'), json_extract(payload, '$.lessonId') FROM task_queue WHERE id = 't1'")).toEqual(["b cours-t1"]);
 
   const both = twoSkills();
-  await task(both.db, "t1", "a", "queued");
-  await task(both.db, "t2", "b", "queued");
+  await task(both.db, "t1", "a", "queued", kind);
+  await task(both.db, "t2", "b", "queued", kind);
   await mergeSkill(both.db, "a", "b");
   expect(both.rows("SELECT id, status FROM task_queue ORDER BY id")).toEqual(["t2 queued"]);
 });
 
-test("une fusion attend la fin du cours en train de s'écrire", async () => {
+test.each(["lesson", "project", "review"])("une fusion attend la fin d'une tâche « %s » en cours", async (kind) => {
   const { db, rows } = twoSkills();
-  await task(db, "t1", "a", "running");
-  await expect(mergeSkill(db, "a", "b")).rejects.toThrow("en train de s'écrire");
+  await task(db, "t1", "a", "running", kind);
+  await expect(mergeSkill(db, "a", "b")).rejects.toThrow("travaille encore");
   expect(rows("SELECT id FROM skill ORDER BY id")).toEqual(["a", "b", "z"]);
 });
 

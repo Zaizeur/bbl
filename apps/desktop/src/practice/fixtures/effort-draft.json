@@ -1,0 +1,222 @@
+{
+ "title": "Trier des tickets au bon niveau d'effort",
+ "objective": "À la fin, tu sais choisir un niveau d'effort à partir d'une mesure, et non d'une impression.",
+ "minutes": 50,
+ "scenario": "Une petite boutique en ligne reçoit des centaines de messages par jour. Elle veut les trier avec Claude, au plus juste coût. Le tri semble simple : faut-il baisser l'effort pour aller plus vite, ou est-ce que ça casse les cas difficiles ? Tu vas répondre avec 12 tickets, dont plusieurs trompeurs.",
+ "usesTestbed": true,
+ "starter": [],
+ "steps": [
+  {
+   "title": "Mesurer le tri de départ",
+   "instruction": "Choisis un modèle et garde-le pour tout le projet. Règle son effort sur medium, puis donne-lui consigne-depart.md et tickets.csv dans une conversation neuve. Enregistre sa réponse dans resultats/avant.csv. Si ton outil affiche les tokens ou la durée, note-les dans reglages.csv avec les colonnes essai, modele, effort, tokens, secondes, sur une ligne dont l'essai est « avant ». Mets 0 si tu ne connais pas une valeur.",
+   "command": null,
+   "why": "Sans point de départ, tu ne peux pas dire ce que le réglage a changé. Fixer l'effort toi-même compte autant : la valeur par défaut dépend du modèle, donc un essai « sans rien régler » mesure un réglage que tu ne connais pas. La conversation neuve évite que le modèle profite d'un tri déjà fait plus haut.",
+   "image": "Avant de changer la température du four, tu cuis une première fournée et tu notes le chiffre du bouton. Sinon, tu ne sauras jamais ce qui a changé le gâteau.",
+   "hints": [
+    "Demande au modèle de répondre seulement avec le tableau, puis colle-le dans le fichier.",
+    "Vérifie que les 12 identifiants, de T01 à T12, sont là et que la première ligne est id,categorie,priorite."
+   ],
+   "refs": [
+    "A4",
+    "A11"
+   ],
+   "measure": "before",
+   "checks": [
+    {
+     "kind": "table",
+     "path": "reglages.csv",
+     "columns": [
+      "essai",
+      "modele",
+      "effort",
+      "tokens",
+      "secondes"
+     ],
+     "minRows": 1,
+     "numeric": [
+      "tokens",
+      "secondes"
+     ],
+     "help": "Une ligne par essai, avec 0 quand ton outil ne donne pas la valeur."
+    }
+   ]
+  },
+  {
+   "title": "Écrire ta prédiction",
+   "instruction": "Avant le second essai, crée prediction.md avec deux parties : « Ce qui va changer » et « Tickets à risque ». Dans la première, dis ce que tu attends de l'effort low sur la réflexion, la longueur et le coût. Dans la seconde, cite au moins deux tickets que tu penses fragiles et explique ce qui les rend difficiles.",
+   "command": null,
+   "why": "L'effort est un signal de comportement, pas un plafond de tokens. À bas niveau, Claude réfléchit encore sur ce qu'il juge difficile, mais moins. Le risque n'est donc pas réparti également : un ticket évident ne bouge pas, alors qu'un ticket qui a l'air simple et ne l'est pas peut perdre la réflexion qui le sauvait. Écrire ta prédiction avant de voir le résultat t'empêche de la réécrire après coup.",
+   "image": "Tu dis à un ami « fais vite » avant qu'il trie ton courrier. Il ouvre toujours une lettre bizarre, mais il passe plus vite sur celle qui ressemble à une publicité, même si c'est une facture.",
+   "hints": [
+    "Cherche les tickets dont le ton ne correspond pas à la gravité.",
+    "Regarde aussi un ticket qui contient deux demandes : laquelle commande le tri ?"
+   ],
+   "refs": [
+    "A2",
+    "A3",
+    "A7"
+   ],
+   "measure": null,
+   "checks": [
+    {
+     "kind": "sections",
+     "path": "prediction.md",
+     "headings": [
+      {
+       "title": "Ce qui va changer",
+       "minWords": 25
+      },
+      {
+       "title": "Tickets à risque",
+       "minWords": 25
+      }
+     ],
+     "help": "Garde ces deux titres et développe ton raisonnement sous chacun."
+    },
+    {
+     "kind": "text",
+     "path": "prediction.md",
+     "minWords": 50,
+     "mentions": [
+      [
+       "low",
+       "bas",
+       "faible"
+      ],
+      [
+       "réflexion",
+       "réfléchit",
+       "réfléchir",
+       "raisonnement",
+       "thinking"
+      ]
+     ],
+     "avoids": [],
+     "help": "Dis ce que l'effort low change dans la réflexion du modèle."
+    }
+   ]
+  },
+  {
+   "title": "Refaire le tri en changeant une seule chose",
+   "instruction": "Ouvre une autre conversation neuve. Garde le même modèle, la même consigne et les mêmes tickets, et passe seulement l'effort à low. Enregistre la réponse dans resultats/apres.csv et ajoute dans reglages.csv une ligne dont l'essai est « apres ».",
+   "command": null,
+   "why": "Si tu changes aussi la consigne ou le modèle, un écart de score peut venir de n'importe lequel des trois. L'effort agit sur tous les tokens de la réponse, réflexion comprise : l'écart de tokens et de durée se voit donc même si le tableau final a la même taille.",
+   "image": "Pour savoir si c'est le sel qui change la soupe, tu refais la même soupe avec moins de sel. Tu ne changes pas aussi les légumes.",
+   "hints": [
+    "Relis ta ligne « avant » : tout doit être identique, sauf la colonne effort."
+   ],
+   "refs": [
+    "A2",
+    "A12"
+   ],
+   "measure": "after",
+   "checks": [
+    {
+     "kind": "table",
+     "path": "reglages.csv",
+     "columns": [
+      "essai",
+      "modele",
+      "effort",
+      "tokens",
+      "secondes"
+     ],
+     "minRows": 2,
+     "numeric": [
+      "tokens",
+      "secondes"
+     ],
+     "help": "Il faut deux lignes : une pour chaque essai."
+    }
+   ]
+  },
+  {
+   "title": "Décider et poser le réglage",
+   "instruction": "Clique sur « Vérifier » pour lire tes deux scores. Écris ensuite la décision de la boutique dans requete.json, sous la forme du champ output_config.effort que l'API de Claude attend. Puis écris bilan.md avec trois parties : « Mesures », « Décision » et « Limites ». Compare tes mesures à ta prédiction, et dis ce que 12 tickets ne permettent pas de conclure.",
+   "command": null,
+   "why": "L'effet de l'effort dépend du type de tâche, et c'est pour ça qu'on l'évalue sur ses propres cas avant de déployer. Mais 12 tickets donnent un signal, pas une preuve : le même essai relancé peut changer une réponse ou deux. Une bonne décision dit donc ce qu'elle gagne, ce qu'elle risque, et quelle mesure la ferait changer.",
+   "image": "Après deux trajets chronométrés, tu choisis une route pour aller au travail. Tu sais aussi qu'un seul matin de pluie pourrait te faire changer d'avis.",
+   "hints": [
+    "Dans requete.json, output_config est un objet qui contient effort.",
+    "Pour les limites, demande-toi ce que donnerait un troisième essai, ou 500 tickets."
+   ],
+   "refs": [
+    "A1",
+    "A12"
+   ],
+   "measure": null,
+   "checks": [
+    {
+     "kind": "json",
+     "path": "requete.json",
+     "fields": [
+      {
+       "field": "output_config.effort",
+       "equals": null
+      }
+     ],
+     "help": "Le niveau choisi va dans effort, à l'intérieur de output_config."
+    },
+    {
+     "kind": "sections",
+     "path": "bilan.md",
+     "headings": [
+      {
+       "title": "Mesures",
+       "minWords": 15
+      },
+      {
+       "title": "Décision",
+       "minWords": 25
+      },
+      {
+       "title": "Limites",
+       "minWords": 25
+      }
+     ],
+     "help": "Garde ces trois titres et justifie chaque partie."
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "title": "Une seule chose change",
+   "good": "Les deux essais ont le même modèle et la même consigne, et le bilan ou reglages.csv permet de le vérifier.",
+   "weak": "Un autre élément change entre les essais, ou on ne peut pas le savoir."
+  },
+  {
+   "title": "Le mécanisme est compris",
+   "good": "La prédiction explique que l'effort module la réflexion selon la difficulté perçue, et relie cette idée à des tickets précis.",
+   "weak": "L'effort est décrit comme une limite de longueur ou un bouton de qualité, sans lien avec les tickets."
+  },
+  {
+   "title": "La décision suit les mesures",
+   "good": "Le réglage de requete.json découle des scores, du coût ou du temps mesurés, et le bilan dit ce qu'il accepte de perdre.",
+   "weak": "La décision contredit les mesures ou ne les cite pas."
+  },
+  {
+   "title": "Les limites sont honnêtes",
+   "good": "Le bilan dit qu'un écart d'une ou deux réponses peut venir du hasard et propose une mesure qui trancherait.",
+   "weak": "Le bilan généralise à partir d'un seul essai."
+  }
+ ],
+ "reference": [
+  {
+   "path": "reglages.csv",
+   "content": "essai,modele,effort,tokens,secondes\navant,Sonnet 5.6,medium,1900,21\napres,Sonnet 5.6,low,800,9\n"
+  },
+  {
+   "path": "prediction.md",
+   "content": "# Prédiction\n\n## Ce qui va changer\nEn effort low, je m'attends à moins de réflexion et donc à moins de tokens et de temps. Ce n'est pas un plafond : le modèle réfléchira encore sur un ticket qu'il juge difficile, mais moins longtemps qu'en medium.\n\n## Tickets à risque\nT07 dit « pas pressé » alors qu'un compte est peut-être piraté : le ton cache la gravité. T09 contient deux demandes, et il faut comprendre laquelle passe en premier. Ce sont des tickets qui ont l'air simples, donc ceux où une réflexion plus courte coûte le plus.\n"
+  },
+  {
+   "path": "requete.json",
+   "content": "{\n  \"output_config\": { \"effort\": \"medium\" }\n}\n"
+  },
+  {
+   "path": "bilan.md",
+   "content": "# Bilan\n\n## Mesures\nExemple : 75 % en medium et 67 % en low, soit deux réponses d'écart sur 24. Exemple : 1 900 tokens contre 800.\n\n## Décision\nExemple : je garde medium. Les deux réponses perdues sont la priorité de T07 et de T09, comme prévu, et T07 touche à la sécurité d'un compte. L'économie ne vaut pas ce risque pour la boutique.\n\n## Limites\nUn seul essai par réglage : deux réponses d'écart peuvent venir du hasard. Je relancerais chaque réglage cinq fois, puis je ferais un essai sur 200 vrais tickets avant de décider pour de bon.\n"
+  }
+ ]
+}
