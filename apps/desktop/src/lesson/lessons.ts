@@ -104,7 +104,12 @@ export function createLessons(deps: LessonsDeps): Lessons {
     const route = resolveRoute(deps.settings(), "pedagogy_verifier");
     if (route.enabled) {
       // Relu avec les statuts du moment : une affirmation a pu être contestée pendant une pause.
-      const dossier = (await loadDossier(db, skillId)) ?? draft.dossier;
+      const dossier = await loadDossier(db, skillId);
+      // Compétence supprimée pendant l'écriture : ni relecture à payer, ni cours à enregistrer.
+      if (!dossier) {
+        unverified.delete(lessonId);
+        return { status: "done" };
+      }
       const checked = await runVerifier(course, dossier, { provider: deps.provider, route });
       if (checked.ok) {
         if (checked.refusal) {

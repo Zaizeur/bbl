@@ -376,3 +376,24 @@ test("Vérificateur désactivé : aucun appel de relecture", async () => {
   expect(checks).toHaveLength(0);
   expect(stored(sqlite).reviewed).toBeNull();
 });
+
+test("compétence supprimée pendant l'écriture : ni relecture payée, ni cours enregistré", async () => {
+  const { sqlite, lessons, kick, calls, checks } = setup();
+  await lessons.request("cache");
+  const run = kick();
+  while (calls.length === 0) await new Promise((r) => setTimeout(r, 0));
+  sqlite.exec("DELETE FROM skill_claim; DELETE FROM skill WHERE id = 'cache'");
+  await run;
+  expect([calls.length, checks.length]).toEqual([1, 0]);
+  expect(sqlite.prepare("SELECT status FROM task_queue").all()).toEqual([{ status: "done" }]);
+});
+
+test("un cours dont toutes les sources ont disparu est masqué en entier", async () => {
+  const { sqlite, lessons, kick } = setup();
+  await lessons.request("cache");
+  await kick();
+  sqlite.exec("DELETE FROM skill_claim");
+  render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByText(/Plus aucune source ne prouve ce cours/)).toBeTruthy();
+  expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
+});
