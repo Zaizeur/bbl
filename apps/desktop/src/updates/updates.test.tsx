@@ -1,0 +1,64 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { App } from "../App";
+import type { UpdateBackend } from "./updates";
+
+const start = () => localStorage.setItem("bbl.onboarding.v1", JSON.stringify({ done: true, demoMode: true, profile: null }));
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
+
+const backend = (over: Partial<UpdateBackend> = {}) => ({
+  version: async () => "0.1.0",
+  configured: async () => true,
+  check: vi.fn(async () => ({ version: "0.1.9", install: vi.fn(async () => {}) })),
+  ...over,
+});
+
+test("une nouvelle version s’annonce, et s’installe seulement au clic", async () => {
+  start();
+  const install = vi.fn(async () => {});
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  const go = await screen.findByRole("button", { name: "Mettre à jour" });
+  expect(install).not.toHaveBeenCalled();
+  fireEvent.click(go);
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test("vérification coupée : aucun appel au démarrage, le bouton reste disponible", async () => {
+  start();
+  const check = vi.fn(async () => ({ version: "0.1.9", install: async () => {} }));
+  const b = backend({ check });
+  const first = render(<App updates={b} />);
+  fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Vérifier à l’ouverture de l’app" }));
+  first.unmount();
+  check.mockClear();
+  render(<App updates={b} />);
+  fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+  const manual = await screen.findByRole("button", { name: "Vérifier maintenant" });
+  expect(check).not.toHaveBeenCalled();
+  fireEvent.click(manual);
+  expect(await screen.findByRole("button", { name: "Installer 0.1.9" })).toBeTruthy();
+});
+
+test("hors ligne au démarrage : silence ; à la demande : l’erreur s’affiche", async () => {
+  start();
+  const b = backend({ check: vi.fn(async () => Promise.reject(new Error("réseau"))) });
+  render(<App updates={b} />);
+  fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+  const manual = await screen.findByRole("button", { name: "Vérifier maintenant" });
+  expect(screen.queryByText(/Vérification impossible/)).toBeNull();
+  fireEvent.click(manual);
+  expect(await screen.findByText(/Vérification impossible/)).toBeTruthy();
+});
+
+test("build sans mise à jour configurée : aucun appel réseau", async () => {
+  start();
+  const b = backend({ configured: async () => false });
+  render(<App updates={b} />);
+  fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+  expect(await screen.findByText(/ne sont pas activées/)).toBeTruthy();
+  expect(b.check).not.toHaveBeenCalled();
+});

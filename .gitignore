@@ -4,3 +4,4 @@ target/
 *.log
 .DS_Store
 apps/desktop/src-tauri/gen/
+apps/desktop/src-tauri/maj.conf.json
