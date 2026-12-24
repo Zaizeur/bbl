@@ -1,7 +1,7 @@
 import type { IpcCommands } from "@bbl/contracts";
 import { loadDossier, usableClaims, type Dossier } from "../lesson/dossier";
 import { isUnsafe, type LessonsDeps } from "../lesson/lessons";
-import { markProjectValidated, markStarted } from "../mastery/repo";
+import { markProjectValidated, markStarted, passedSteps } from "../mastery/repo";
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import type { CheckResult, Files } from "./checks";
@@ -42,6 +42,8 @@ export interface PracticeState {
   expired: boolean;
   /** Dernière relecture. */
   run: Run | null;
+  /** Le quiz de la compétence est déjà réussi. */
+  quizDone: boolean;
   comparisons: Comparison[];
   /** Tâche en file pour cette compétence. */
   pending: "project" | "review" | null;
@@ -246,6 +248,7 @@ export function createPractices(deps: PracticesDeps): Practices {
         folder: c ? ((await workspace.read(c.id, []))?.folder ?? null) : null,
         expired: c !== null && isExpired(c, dossier),
         run: run ? { review: JSON.parse(run.review) as Review, score: run.score, passed: run.passed === 1, at: run.at } : null,
+        quizDone: (await passedSteps(db, skillId)).quiz,
         comparisons: c?.project.testbed ? await compare(skillId, c.project.testbed) : [],
         teachable: usableClaims(dossier).length > 0,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),

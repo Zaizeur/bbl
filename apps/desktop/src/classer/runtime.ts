@@ -41,6 +41,12 @@ type Platform = Pick<ClasserDeps, "db" | "provider" | "fetch" | "parseHtml" | "e
 const describe = (r: ImportResult) =>
   submitMessage(r.status, r.status === "unsupported" || r.status === "error" ? r.message : undefined);
 
+/** « à 17:28 », avec le jour si ce n'est pas aujourd'hui. */
+export function resumeLabel(at: Date, now: Date): string {
+  const time = at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return at.toDateString() === now.toDateString() ? `à ${time}` : `${at.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${time}`;
+}
+
 /** Assemble file, gestionnaires et exécution en série à partir des accès à la plateforme. */
 export function createClasser(platform: Platform, clock: { now(): number } = { now: () => Date.now() }) {
   const listeners = new Set<() => void>();
@@ -48,8 +54,8 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   let paused: string | null = null;
   let failure: string | null = null;
   const queue = new TaskQueue(platform.db, (name, data) => {
-    const resumeAt = "resumeAt" in data && data.resumeAt ? new Date(data.resumeAt).toLocaleTimeString("fr-FR") : null;
-    paused = name === "queue.paused" ? `Limite d'abonnement atteinte : reprise ${resumeAt ? `à ${resumeAt}` : "plus tard"}.` : null;
+    const resumeAt = "resumeAt" in data && data.resumeAt ? resumeLabel(new Date(data.resumeAt), new Date(clock.now())) : null;
+    paused = name === "queue.paused" ? `Limite d'abonnement atteinte : reprise ${resumeAt ?? "plus tard"}.` : null;
     changed();
   }, clock);
 

@@ -39,3 +39,9 @@ test("l’écran change un modèle, marque l’agent personnalisé et enregistre
   expect(screen.queryByText("personnalisé")).toBeNull();
   expect((screen.getByLabelText("Modèle de Extracteur") as HTMLSelectElement).value).toBe("haiku");
 });
+
+test("seuls les agents que l'app appelle sont réglables", () => {
+  render(<AgentSettingsView />);
+  expect(screen.getAllByRole("checkbox")).toHaveLength(5);
+  expect(screen.queryByLabelText("Modèle de Vérificateur web")).toBeNull();
+});

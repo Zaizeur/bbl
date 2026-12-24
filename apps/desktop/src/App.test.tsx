@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { cleanup } from "@testing-library/react";
+import type { UserProfile } from "@bbl/contracts";
 import { App } from "./App";
+import { loadOnboarding } from "./onboarding/onboarding-state";
 import { Diode } from "./ui/Diode";
 
 beforeEach(() => localStorage.setItem("bbl.onboarding.v1", JSON.stringify({ done: true, demoMode: true, profile: null })));
@@ -10,10 +12,10 @@ afterEach(() => {
   localStorage.clear();
 });
 
-test("affiche la coque avec les 7 écrans en français, Accueil par défaut", () => {
+test("affiche la coque avec les écrans qui existent en français, Accueil par défaut", () => {
   render(<App />);
   const nav = screen.getByRole("navigation", { name: "Navigation principale" });
-  expect(nav.querySelectorAll("button")).toHaveLength(7);
+  expect(nav.querySelectorAll("button")).toHaveLength(6);
   expect(screen.getByRole("heading", { name: "Accueil" })).toBeTruthy();
 });
 
@@ -70,4 +72,18 @@ test("la boîte de réception affiche les imports de la chaîne", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Importer" }));
   expect(await screen.findByText("Texte trop court.")).toBeTruthy();
   expect(field.value).toBe("mon texte");
+});
+
+test("le profil se modifie dans les Réglages, et l'app s'en souvient", async () => {
+  const saved: UserProfile[] = [];
+  const profile: UserProfile = { typologies: ["evals"], level: "beginner", tools: [], goal: null, language: "fr" };
+  localStorage.setItem("bbl.onboarding.v1", JSON.stringify({ done: true, demoMode: false, profile }));
+  render(<App saveProfile={async (p) => void saved.push(p)} />);
+  fireEvent.click(screen.getByRole("button", { name: "Réglages" }));
+  expect((screen.getByLabelText("Évaluation et qualité") as HTMLInputElement).checked).toBe(true);
+  fireEvent.click(screen.getByLabelText("Avancé"));
+  fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(await screen.findByText("Profil enregistré.")).toBeTruthy();
+  expect(saved).toEqual([{ ...profile, level: "advanced" }]);
+  expect(loadOnboarding()).toMatchObject({ done: true, profile: { level: "advanced" } });
 });

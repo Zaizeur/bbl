@@ -7,8 +7,9 @@ import { afterEach, expect, test } from "vitest";
 import { createClasser } from "../classer/runtime";
 import type { Course } from "../lesson/course";
 import { loadDossier } from "../lesson/dossier";
-import { dueCards } from "../mastery/repo";
+import { dueCards, markProjectValidated } from "../mastery/repo";
 import type { Db } from "../queue/task-queue";
+import { mergeSkill } from "../tree/skill-edit";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { buildQuizInput, checkQuiz, displayOrder, echoesExcluded, isCorrect, Question, type QuizDraft } from "./quiz";
 import { QuizPanel } from "./QuizPanel";
@@ -24,7 +25,7 @@ const COURSE: Course = {
 
 function database() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const m of ["001_init.sql", "002_relevance_reason.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
+  for (const m of ["001_init.sql", "002_relevance_reason.sql", "003_practice.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
   const db: Db = {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),
@@ -265,4 +266,42 @@ test("l'écran fait passer le quiz, garde les réponses et explique chaque erreu
   expect(screen.getAllByText(/Ta réponse, fausse/)).toHaveLength(4);
   expect(screen.getAllByText("✓ Juste")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Préparer un autre quiz" })).toBeTruthy();
+});
+
+test("un cours reçu d'une fusion ne permet pas de valider la compétence élargie avant sa mise à jour", async () => {
+  const { sqlite, db, quizzes, kick, calls } = setup();
+  await quizzes.request("cache");
+  await kick();
+  const before = (await quizzes.load("cache"))!;
+  await mergeSkill(db, "cache", "vide");
+  expect(await quizzes.load("vide")).toMatchObject({ stale: true });
+  await expect(quizzes.submit("vide", before.quizId!, Object.fromEntries(before.questions.map((q) => [q.id, right(q)])))).rejects.toThrow("fusionnée");
+  await quizzes.request("vide");
+  await kick();
+  expect(calls).toHaveLength(1);
+  expect(sqlite.prepare("SELECT * FROM mastery WHERE quiz_passed_at IS NOT NULL").all()).toEqual([]);
+  render(<QuizPanel quizzes={quizzes} skillId="vide" />);
+  expect(await screen.findByText(/compétence fusionnée/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("une fusion attend la fin d'un quiz en cours d'écriture", async () => {
+  const { sqlite, db, quizzes } = setup();
+  sqlite.exec("INSERT INTO task_queue (id, kind, payload, priority, status, created_at) VALUES ('t','quiz','{\"lessonId\":\"l\",\"quizId\":\"x\"}',2,'running','2026-12-24')");
+  await expect(mergeSkill(db, "cache", "vide")).rejects.toThrow("écrit un quiz");
+  expect(await quizzes.load("cache")).toMatchObject({ stale: false });
+});
+
+test("le résultat dit ce qu'il reste à faire, projet déjà validé ou non", async () => {
+  const { db, quizzes, kick } = setup();
+  await quizzes.request("cache");
+  await kick();
+  const s = (await quizzes.load("cache"))!;
+  await quizzes.submit("cache", s.quizId!, Object.fromEntries(s.questions.map((q) => [q.id, right(q)])));
+  const first = render(<QuizPanel quizzes={quizzes} skillId="cache" />);
+  expect(await screen.findByText(/Il reste le projet pratique/)).toBeTruthy();
+  first.unmount();
+  await markProjectValidated(db, "cache");
+  render(<QuizPanel quizzes={quizzes} skillId="cache" />);
+  expect(await screen.findByText(/la compétence est acquise/)).toBeTruthy();
 });
