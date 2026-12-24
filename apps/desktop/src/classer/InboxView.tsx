@@ -87,7 +87,8 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
     if (!submitImage) return;
     const onPaste = (e: ClipboardEvent) => {
       const data = e.clipboardData;
-      if (!data || data.getData("text/plain")) return;
+      // La fenêtre « Capturer » ouverte garde le collage : rien ne part sans « Importer ».
+      if (!data || e.defaultPrevented || document.querySelector('[aria-modal="true"]') || data.getData("text/plain")) return;
       const files = [...data.files].filter((f) => f.type.startsWith("image/"));
       if (files.length === 0) return;
       e.preventDefault();

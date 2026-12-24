@@ -1,4 +1,4 @@
-import { WATCH_DAYS, WATCH_SOURCES, type WatchResult, type WatchSource } from "@bbl/import";
+import { followedSource, WATCH_DAYS, WATCH_SOURCES, type WatchResult, type WatchSource } from "@bbl/import";
 import { useState } from "react";
 import type { Submission } from "../classer/InboxView";
 import { GlassPanel } from "../ui/GlassPanel";
@@ -10,21 +10,22 @@ const KEY = "bbl.veille.v1";
 interface Choice {
   /** Sources proposées décochées : une nouvelle source de l'app est ainsi cochée d'office. */
   off: string[];
-  /** Adresses des flux ajoutés par la personne. */
+  /** Adresses des flux et dépôts ajoutés par la personne. */
   feeds: string[];
+  /** Nom donné à une adresse ajoutée. */
+  names: Record<string, string>;
 }
 
 function loadChoice(): Choice {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Choice> | null;
     const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
-    return { off: strings(v?.off), feeds: strings(v?.feeds) };
+    const names = Object.entries(v?.names ?? {}).filter(([, n]) => typeof n === "string");
+    return { off: strings(v?.off), feeds: strings(v?.feeds), names: Object.fromEntries(names) };
   } catch {
-    return { off: [], feeds: [] };
+    return { off: [], feeds: [], names: {} };
   }
 }
-
-const custom = (url: string): WatchSource => ({ id: url, label: new URL(url).hostname, kind: "feed", url });
 
 interface WatchPanelProps {
   watch: Watch;
@@ -35,6 +36,7 @@ interface WatchPanelProps {
 export function WatchPanel({ watch, submit }: WatchPanelProps) {
   const [choice, setChoice] = useState(loadChoice);
   const [feed, setFeed] = useState("");
+  const [name, setName] = useState("");
   const [feedError, setFeedError] = useState("");
   const [result, setResult] = useState<WatchResult | null>(null);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -46,14 +48,17 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
     setChoice(next);
     localStorage.setItem(KEY, JSON.stringify(next));
   };
-  const sources = [...WATCH_SOURCES.filter((s) => !choice.off.includes(s.id)), ...choice.feeds.map(custom)];
+  const sources = [...WATCH_SOURCES.filter((s) => !choice.off.includes(s.id)), ...choice.feeds.map((url) => followedSource(url, choice.names[url]))];
 
   const addFeed = () => {
     const url = feed.trim();
-    if (!/^https?:\/\/\S+$/i.test(url) || !URL.canParse(url)) return setFeedError("Colle l'adresse complète d'un flux (https://…).");
+    if (!/^https?:\/\/\S+$/i.test(url) || !URL.canParse(url)) return setFeedError("Colle l'adresse complète d'un flux ou d'un dépôt GitHub (https://…).");
     setFeedError("");
     setFeed("");
-    if (!choice.feeds.includes(url)) save({ ...choice, feeds: [...choice.feeds, url] });
+    setName("");
+    // Ajouter de nouveau une adresse change son nom.
+    const names = name.trim() ? { ...choice.names, [url]: name.trim() } : choice.names;
+    save({ ...choice, names, feeds: choice.feeds.includes(url) ? choice.feeds : [...choice.feeds, url] });
   };
 
   const launch = async () => {
@@ -101,19 +106,23 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
           ))}
           {choice.feeds.map((url) => (
             <li key={url} className="flex flex-wrap items-center gap-2">
-              <span className="break-all">{url}</span>
-              <button type="button" disabled={busy !== null} aria-label={`Retirer le flux ${url}`} className="rounded-lg px-2 py-0.5 text-xs glass-2"
-                onClick={() => save({ ...choice, feeds: choice.feeds.filter((f) => f !== url) })}>
+              <span className="break-all">{choice.names[url] ? `${choice.names[url]} : ${url}` : url}</span>
+              <button type="button" disabled={busy !== null} aria-label={`Retirer la source ${url}`} className="rounded-lg px-2 py-0.5 text-xs glass-2"
+                onClick={() => save({ ...choice, feeds: choice.feeds.filter((f) => f !== url),
+                  names: Object.fromEntries(Object.entries(choice.names).filter(([u]) => u !== url)) })}>
                 Retirer
               </button>
             </li>
           ))}
         </ul>
         <form className="mt-2 flex flex-wrap gap-2 pl-4" onSubmit={(e) => (e.preventDefault(), addFeed())}>
-          <input aria-label="Adresse d'un flux RSS ou Atom" value={feed} onChange={(e) => setFeed(e.target.value)}
-            placeholder="Adresse d'un flux RSS ou Atom" className="min-w-64 flex-1 rounded-lg px-3 py-1 text-sm glass-2" />
+          <input aria-label="Nom de la personne ou du projet" value={name} onChange={(e) => setName(e.target.value)}
+            placeholder="Nom (facultatif)" className="rounded-lg px-3 py-1 text-sm glass-2" />
+          <input aria-label="Adresse d'un flux ou d'un dépôt GitHub" value={feed} onChange={(e) => setFeed(e.target.value)}
+            placeholder="Flux RSS ou Atom, ou dépôt GitHub" className="min-w-64 flex-1 rounded-lg px-3 py-1 text-sm glass-2" />
           <button type="submit" disabled={busy !== null} className="rounded-lg px-3 py-1 text-sm glass-2">Ajouter</button>
           <span role="alert" className="w-full text-xs">{feedError}</span>
+          <span className="w-full text-xs text-[var(--color-text-2)]">Une source que tu ajoutes n'est jamais traitée comme officielle à cause de ce réglage.</span>
         </form>
       </details>
       <button type="button" disabled={busy !== null || sources.length === 0} onClick={() => void launch()}
@@ -124,7 +133,7 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
       {result && (
         <div className="mt-3 flex flex-col gap-3">
           {result.errors.map((e) => (
-            <p key={e.source} className="text-xs">{e.source} : {e.message}</p>
+            <p key={`${e.source} ${e.message}`} className="text-xs">{e.source} : {e.message}</p>
           ))}
           {result.items.length === 0 && (
             <p role="status" className="text-sm">

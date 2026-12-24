@@ -28,7 +28,7 @@ test("le choix des sources et les flux ajoutés sont gardés", async () => {
   const submit = async () => ({ message: "", accepted: true });
   render(<WatchPanel watch={watch} submit={submit} />);
   fireEvent.click(screen.getByRole("checkbox", { name: "Simon Willison" }));
-  fireEvent.change(screen.getByLabelText("Adresse d'un flux RSS ou Atom"), { target: { value: "https://exemple.fr/flux.xml" } });
+  fireEvent.change(screen.getByLabelText("Adresse d'un flux ou d'un dépôt GitHub"), { target: { value: "https://exemple.fr/flux.xml" } });
   fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
   cleanup();
   render(<WatchPanel watch={watch} submit={submit} />);
@@ -36,4 +36,18 @@ test("le choix des sources et les flux ajoutés sont gardés", async () => {
   await screen.findByText("Aucune nouveauté à importer.");
   expect(asked[0]).toContain("https://exemple.fr/flux.xml");
   expect(asked[0]).not.toContain("https://simonwillison.net/atom/everything/");
+});
+
+test("un dépôt suivi sous un nom : ses versions sont demandées, puis il se retire", async () => {
+  const asked: WatchSource[][] = [];
+  const watch = async (s: readonly WatchSource[]) => (asked.push([...s]), { items: [], errors: [] });
+  render(<WatchPanel watch={watch} submit={async () => ({ message: "", accepted: true })} />);
+  fireEvent.change(screen.getByLabelText("Nom de la personne ou du projet"), { target: { value: "Ma sélection" } });
+  fireEvent.change(screen.getByLabelText("Adresse d'un flux ou d'un dépôt GitHub"), { target: { value: "https://github.com/exemple/outil" } });
+  fireEvent.click(screen.getByRole("button", { name: "Ajouter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Lancer la veille" }));
+  await screen.findByText("Aucune nouveauté à importer.");
+  expect(asked[0]!.at(-1)).toMatchObject({ label: "Ma sélection", kind: "releases", url: "https://api.github.com/repos/exemple/outil/releases?per_page=20" });
+  fireEvent.click(screen.getByRole("button", { name: "Retirer la source https://github.com/exemple/outil" }));
+  expect(screen.queryByText(/Ma sélection/)).toBeNull();
 });

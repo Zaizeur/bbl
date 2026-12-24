@@ -1,6 +1,7 @@
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { Capture } from "./capture/Capture";
 import { InboxView } from "./classer/InboxView";
 import { syncProfile } from "./classer/classer";
 import { startClasser, type Classer } from "./classer/runtime";
@@ -68,6 +69,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
     );
   }
   return (
+    <>
     <AppShell
       banner={<UpdateNotice updates={updates} />}
       render={(id, go) => {
@@ -111,5 +113,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
     />
+    <Capture submit={classer?.submit} submitImage={classer?.submitImage} submitPdf={classer?.submitPdf} />
+    </>
   );
 }
