@@ -37,12 +37,13 @@ export interface InboxViewProps {
   /** File « À arbitrer ». */
   conflicts?(): Promise<Conflict[]>;
   arbitrate?: ArbitrationPanelProps["arbitrate"];
+  web?: ArbitrationPanelProps["web"];
   /** Prévient quand l'analyse en arrière-plan avance. */
   subscribe?(listener: () => void): () => void;
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, retry, remove, unattached, attach }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, remove, unattached, attach }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -155,7 +156,7 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
           {alert && <p role="alert" className="text-sm">{alert}</p>}
         </form>
       </GlassPanel>
-      {arbitrate && <ArbitrationPanel conflicts={open} arbitrate={arbitrate} onChange={refresh} />}
+      {arbitrate && <ArbitrationPanel conflicts={open} arbitrate={arbitrate} onChange={refresh} web={web} />}
       {orphans > 0 && attach && (
         <GlassPanel aria-label="Contenus hors de l'arbre">
           <p className="mb-2 text-sm">

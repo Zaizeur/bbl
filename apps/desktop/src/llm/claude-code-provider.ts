@@ -75,6 +75,7 @@ export class ClaudeCodeProvider implements Provider {
         input,
         jsonSchema,
         ...(req.images ? { images: req.images } : {}),
+        ...(req.web ? { webDomains: req.web.domains } : {}),
       }).finally(() => req.signal?.removeEventListener("abort", onAbort));
       const trace = (status: LlmTrace["status"]) =>
         this.traces.record({
