@@ -1,5 +1,5 @@
 import type { ClaimStatus } from "@bbl/contracts";
-import type { SqlDb } from "../repo";
+import { PERSON_SOURCE, type SqlDb } from "../repo";
 import { setStatus, type StatusDeps } from "./apply";
 import { effectiveTrust, type Trust } from "./trust";
 
@@ -11,13 +11,18 @@ interface Node {
   status: ClaimStatus;
   trust: Trust;
   domain: string | null;
+  /** Source d'une personne du catalogue. */
+  person: string | null;
   url: string | null;
   text: string;
   published: string | null;
 }
 
-/** Deux sources B indépendantes : domaines différents, aucune ne citant l'autre. */
-const independent = (a: Node, b: Node) => Boolean(a.domain && b.domain && a.domain !== b.domain
+/**
+ * Deux sources B indépendantes : domaines différents, aucune ne citant l'autre. Entre deux personnes du catalogue,
+ * c'est la personne qui compte (deux comptes X se valent, le blog et le post d'une même personne non).
+ */
+const independent = (a: Node, b: Node) => Boolean(a.domain && b.domain && (a.person && b.person ? a.person !== b.person : a.domain !== b.domain)
   && !(b.url && a.text.includes(b.url)) && !(a.url && b.text.includes(a.url)));
 
 /** Un côté tranche avec une source A, ou deux sources B indépendantes. */
@@ -34,11 +39,12 @@ function isStrong(side: Node[]): boolean {
  */
 export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDeps): Promise<number> {
   const rows = await db.all(
-    `SELECT c.id, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, k.canonical_url, k.text, k.published_at
+    `SELECT c.id, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id
      WHERE c.status NOT IN ('rejected','obsolete')`, []);
   const nodes = new Map<string, Node>(rows.map((r) => [r.id as string, {
-    id: r.id as string, status: r.status as ClaimStatus, domain: (r.domain as string) ?? null, url: (r.canonical_url as string) ?? null,
+    id: r.id as string, status: r.status as ClaimStatus, domain: (r.domain as string) ?? null,
+    person: (r.source_url as string | null)?.startsWith(PERSON_SOURCE) ? (r.source_url as string) : null, url: (r.canonical_url as string) ?? null,
     text: r.text as string, published: (r.published_at as string) ?? null,
     trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }]));

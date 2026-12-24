@@ -142,3 +142,28 @@ describe("lien suivi d'un texte collé", () => {
     expect([a.status, b.status]).toEqual(["imported", "imported"]);
   });
 });
+
+describe("personnes du catalogue", () => {
+  const post = "Les hooks sont là, essayez-les dès aujourd'hui.";
+  const by = (handle: string) => ({ ...tweet(post), author_url: `https://twitter.com/${handle}` });
+
+  test("un post est crédible selon l'auteur que X donne, pas selon le compte écrit dans le lien", async () => {
+    const real = setup({ [OEMBED]: by("karpathy") });
+    const r = await real.url(TWEET);
+    if (r.status !== "imported") throw new Error(JSON.stringify(r));
+    expect(real.source(r.item.sourceId)).toMatchObject({ trust_level: "B", url: "bbl:person/andrej-karpathy", product: null });
+
+    const forged = TWEET.replace("/ada/", "/karpathy/");
+    const other = setup({ [`https://publish.x.com/oembed?omit_script=true&dnt=true&lang=en&url=${encodeURIComponent(forged)}`]: by("quelquun") });
+    const f = await other.url(forged);
+    if (f.status !== "imported") throw new Error(JSON.stringify(f));
+    expect(other.source(f.item.sourceId).trust_level).toBe("C");
+  });
+
+  test("un texte collé sous le lien d'une personne n'est pas crédible", async () => {
+    const { run, source } = setup();
+    const r = await run({ kind: "text", url: "https://x.com/karpathy/status/9", text: post });
+    if (r.status !== "imported") throw new Error(JSON.stringify(r));
+    expect(source(r.item.sourceId).trust_level).toBe("C");
+  });
+});

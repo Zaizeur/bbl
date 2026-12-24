@@ -72,3 +72,12 @@ test("écarter une version écarte aussi ce qui la redit, et l'annulation le ren
   await undo();
   expect(status()).toEqual({ o: "contested", n: "current", s: "current" });
 });
+
+test("entre personnes du catalogue, c'est la personne qui compte, pas le domaine", async () => {
+  for (const [a, b, resolved] of [["ada", "bob", 1], ["ada", "ada", 0]] as const) {
+    const { db, deps, sqlite } = setup({ domainS: a === b ? "c.dev" : "b.dev" });
+    sqlite.prepare("UPDATE source SET url = ? WHERE id = 's-n'").run(`bbl:person/${a}`);
+    sqlite.prepare("UPDATE source SET url = ? WHERE id = 's-s'").run(`bbl:person/${b}`);
+    expect(await corroborate(db, ["s"], deps)).toBe(resolved);
+  }
+});

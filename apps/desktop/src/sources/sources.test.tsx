@@ -17,3 +17,9 @@ test("sans base locale, rien ne s'importe", () => {
   render(<SourcesView />);
   expect(screen.getAllByRole("button").every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
 });
+
+test("chaque personne a sa fiche, avec sa justification et la page qui la prouve", () => {
+  render(<SourcesView />);
+  expect(screen.getByText("Créateur de Claude Code.")).toBeTruthy();
+  expect(screen.getByText("https://simonwillison.net/about")).toBeTruthy();
+});
