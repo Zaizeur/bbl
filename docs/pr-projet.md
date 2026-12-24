@@ -3,7 +3,7 @@
 - **But** : depuis une compétence, un projet de 30 à 90 minutes en 3 à 6 étapes, vérifié par du code puis relu par Claude. Projet validé + quiz réussi = compétence acquise.
 - **Fichiers** : `apps/desktop/src/practice/` (`project.ts` format et contrôle, `checks.ts` vérifications, `testbed.ts` banc d'essai, `prompt.ts`, `review.ts`, `practices.ts` file et base, `PracticeView.tsx`), `src-tauri/src/practice.rs` ; branchements dans `runtime.ts`, `App.tsx`, `TreeView.tsx`, `skill-edit.ts`.
 - **Contrat touché** : oui, 1.3.0. Migration 003 (`practice_project`, `practice_run`), commandes `practice_create`, `practice_read`, `practice_open`. `run_command` et `open_in_editor`, jamais codées, sont retirées.
-- **Prompts** : nouveaux, `designer@1` (un appel, plus un de correction si le contrôle échoue) et `reviewer@1` (un appel par relecture).
+- **Prompts** : nouveaux, `designer@2` (un appel, plus un de correction si le contrôle échoue) et `reviewer@1` (un appel par relecture).
 
 ## Sécurité : BBL n'exécute rien
 La Spec v2 prévoyait une liste blanche (`npm`, `node`, `python`…). Elle est abandonnée : `npm test` ou `node x.js` exécutent du code arbitraire, donc la liste ne protège pas d'un projet écrit par un modèle qui a lu des sources externes.

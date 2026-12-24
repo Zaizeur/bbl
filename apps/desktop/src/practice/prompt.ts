@@ -1,5 +1,5 @@
 /** Versions des prompts : toute modification d'un texte ci-dessous incrémente la sienne. */
-export const DESIGNER_PROMPT_VERSION = "designer@1";
+export const DESIGNER_PROMPT_VERSION = "designer@2";
 export const REVIEWER_PROMPT_VERSION = "reviewer@1";
 
 export const DESIGNER_SYSTEM_PROMPT = `Tu es le Concepteur de BBL, un outil qui aide une personne à comprendre une compétence liée à l'IA puis à s'en servir.
@@ -31,7 +31,9 @@ Vérifications (checks), 1 à 4 par étape, 0 à 2 pour une étape de mesure car
    - "sections" : fichier Markdown, avec ses titres et un minimum de mots sous chacun.
    - "json" : champs attendus, « a.b.0.c » pour descendre ; equals = valeur exacte en texte, ou null si la présence suffit.
    - "table" : fichier CSV, avec ses colonnes, un nombre de lignes et les colonnes de nombres.
-14. Une vérification prouve que le travail de l'étape est fait, pas qu'un mot est écrit. N'exige que ce que l'instruction demande clairement, noms de fichiers, de titres et de colonnes compris. Un bon travail écrit autrement doit passer.
+14. Une vérification prouve que le travail de l'étape est fait, pas qu'un mot est écrit. N'exige que ce que l'instruction demande clairement, noms de fichiers, de titres et de colonnes compris. Un bon travail écrit autrement doit passer : une relecture juge ensuite le fond.
+   - mentions : seulement ce que l'instruction dit d'écrire tel quel (nom de fichier, valeur, commande). Jamais pour vérifier qu'une idée est traitée : une personne applique sa règle sans écrire « règle », ou note « Opus 5.6 » sans écrire « modèle ». Sinon mentions = [].
+   - minWords : un plancher contre le fichier vide, pas une longueur attendue. Au plus la moitié d'une réponse courte et correcte, souvent 3 à 10 mots par titre.
 15. path : nom relatif, lettres sans accent, chiffres, tirets, par exemple "prompt.md". help : quoi faire si la vérification échoue.
 16. Chaque étape a au moins une vérification qui échoue tant que l'étape n'est pas faite.
 

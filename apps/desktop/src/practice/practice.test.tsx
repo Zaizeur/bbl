@@ -235,7 +235,7 @@ test("du projet à la compétence validée : deux appels, mesures gardées", asy
   expect((await practices.verify("effort")).flat().every((r) => r.ok)).toBe(true);
   await Promise.all([practices.requestReview("effort"), practices.requestReview("effort")]);
   await kick();
-  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@1"], ["reviewer", "reviewer@1"]]);
+  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@2"], ["reviewer", "reviewer@1"]]);
   expect(calls[1]!.input).toContain("Avant : 96 %");
   const state = (await practices.load("effort"))!;
   expect(state).toMatchObject({ pending: null, notice: null, run: { passed: true, score: 4.25 }, comparisons: [{ near: true, metrics: { after: { score: 1 } } }] });
