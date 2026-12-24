@@ -181,16 +181,20 @@ test("une vérification en double sur un tri mesuré est retirée sans demander 
   expect(checkProject(p, await dossier()).problems.join()).toContain("Étape 2 : aucune vérification");
 });
 
-test("un minimum de mots trop haut est ramené à un plancher contre le fichier vide", async () => {
+test("une réponse courte passe, une partie vide non : le minimum de mots du modèle ne compte pas", async () => {
   const p = draft();
   p.reference.push({ path: "note.md", content: `## Choix\n${"mot ".repeat(30)}` });
-  p.steps[0]!.checks.push(
+  p.steps[0]!.checks = [
     { kind: "sections", path: "note.md", help: "", headings: [{ title: "Choix", minWords: 10 }] },
     { kind: "text", path: "note.md", help: "", minWords: 30, mentions: [], avoids: [] },
-  );
+  ];
   const { project, problems } = checkProject(p, await dossier());
   expect(problems).toEqual([]);
-  expect(project.steps[0]!.checks.slice(-2)).toMatchObject([{ headings: [{ minWords: 5 }] }, { minWords: 20 }]);
+  const [heading, file] = project.steps[0]!.checks;
+  expect(runCheck(heading!, { "note.md": "## Choix\nAucun." })).toMatchObject({ ok: true, label: "note.md : partie « Choix » remplie" });
+  expect(runCheck(heading!, { "note.md": "## Choix\n" }).problem).toContain("La partie « Choix » est vide.");
+  expect(runCheck(file!, { "note.md": "Aucun." })).toMatchObject({ ok: true, label: "note.md : le fichier est rempli" });
+  expect(runCheck(file!, { "note.md": " " }).problem).toContain("Le fichier est vide.");
 });
 
 test("une commande absente du dossier est retirée, une commande citée reste", async () => {

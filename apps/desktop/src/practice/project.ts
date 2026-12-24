@@ -99,11 +99,11 @@ export const workPaths = (p: Project): string[] => [...new Set([
 export const runStep = (s: Project["steps"][number], files: Files, problems?: Record<string, string>): CheckResult[] =>
   [...(s.measure ? [runMeasure(s.measure, files, problems)] : []), ...s.checks.map((c) => runCheck(c, files, problems))];
 
-/** Un minimum de mots écarte un fichier vide, il ne note pas la longueur : juger le fond revient au Relecteur. */
-const MAX_WORDS = { heading: 5, file: 20 };
-const capWords = (c: Check): Check =>
-  c.kind === "text" ? { ...c, minWords: Math.min(c.minWords, MAX_WORDS.file) }
-  : c.kind === "sections" ? { ...c, headings: c.headings.map((h) => ({ ...h, minWords: Math.min(h.minWords, MAX_WORDS.heading) })) }
+/** Une réponse courte peut être juste (« Aucun. ») : l'app refuse ce qui est vide, la longueur ne compte pas et le fond revient au Relecteur. */
+const notEmpty = (n: number) => Math.min(n, 1);
+const onlyFilled = (c: Check): Check =>
+  c.kind === "text" ? { ...c, minWords: notEmpty(c.minWords) }
+  : c.kind === "sections" ? { ...c, headings: c.headings.map((h) => ({ ...h, minWords: notEmpty(h.minWords) })) }
   : c;
 
 /** Contrôle du projet (code, gratuit). `problems` est écrit pour être rendu au Concepteur, qui a droit à une correction. */
@@ -123,7 +123,7 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
       const wanted = normalizeForQuote(s.command ?? "");
       const command = wanted && evidence.includes(wanted) ? wanted : null;
       // L'app vérifie déjà les deux tris : une vérification du modèle sur ces fichiers ferait doublon, sans rien prouver de plus.
-      const checks = (usesTestbed ? s.checks.filter((c) => !results.includes(c.path.toLowerCase())) : s.checks).map(capWords);
+      const checks = (usesTestbed ? s.checks.filter((c) => !results.includes(c.path.toLowerCase())) : s.checks).map(onlyFilled);
       return { ...s, checks, claimIds, command };
     }),
   };

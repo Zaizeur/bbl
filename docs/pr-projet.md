@@ -4,7 +4,7 @@
 - **Fichiers** : `apps/desktop/src/practice/` (`project.ts` format et contrôle, `checks.ts` vérifications, `testbed.ts` banc d'essai, `prompt.ts`, `review.ts`, `practices.ts` file et base, `PracticeView.tsx`), `src-tauri/src/practice.rs` ; branchements dans `runtime.ts`, `App.tsx`, `TreeView.tsx`, `skill-edit.ts`.
 - **Contrat touché** : oui, 1.3.0. Migration 003 (`practice_project`, `practice_run`), commandes `practice_create`, `practice_read`, `practice_open`. `run_command` et `open_in_editor`, jamais codées, sont retirées.
 - **Prompts** : nouveaux, `designer@2` (un appel, plus un de correction si le contrôle échoue) et `reviewer@1` (un appel par relecture).
-- **Longueur** : l'app ramène les minimums de mots du Concepteur à 5 par partie et 20 par fichier. Ils écartent un fichier vide ; le fond revient au Relecteur.
+- **Longueur** : l'app ignore les minimums de mots du Concepteur et refuse seulement une partie ou un fichier vide. « Aucun. » peut être une bonne réponse ; le fond revient au Relecteur.
 
 ## Sécurité : BBL n'exécute rien
 La Spec v2 prévoyait une liste blanche (`npm`, `node`, `python`…). Elle est abandonnée : `npm test` ou `node x.js` exécutent du code arbitraire, donc la liste ne protège pas d'un projet écrit par un modèle qui a lu des sources externes.

@@ -121,7 +121,7 @@ function field(json: unknown, path: string): unknown {
 function defects(c: Check, text: string): string[] {
   switch (c.kind) {
     case "text": return [
-      ...(wordCount(text) < c.minWords ? [`${wordCount(text)} mots sur ${c.minWords} attendus.`] : []),
+      ...(wordCount(text) < c.minWords ? [wordCount(text) === 0 ? "Le fichier est vide." : `${wordCount(text)} mots sur ${c.minWords} attendus.`] : []),
       ...c.mentions.filter((g) => !g.some((p) => mentionsPhrase(text, p, true))).map((g) => `Il manque ${g.map(quote).join(" ou ")}.`),
       ...c.avoids.filter((p) => mentionsPhrase(text, p)).map((p) => `${quote(p)} est encore là.`),
     ];
@@ -131,7 +131,7 @@ function defects(c: Check, text: string): string[] {
         const matches = found.filter((x) => mentionsPhrase(x.title, h.title));
         if (matches.length === 0) return [`Il manque la partie ${quote(h.title)}.`];
         const words = Math.max(...matches.map((x) => wordCount(x.body)));
-        return words < h.minWords ? [`La partie ${quote(h.title)} a ${words} mots sur ${h.minWords} attendus.`] : [];
+        return words < h.minWords ? [words === 0 ? `La partie ${quote(h.title)} est vide.` : `La partie ${quote(h.title)} a ${words} mots sur ${h.minWords} attendus.`] : [];
       });
     }
     case "json": {
@@ -165,11 +165,11 @@ function defects(c: Check, text: string): string[] {
 export function describeCheck(c: Check): string {
   switch (c.kind) {
     case "text": return `${c.path} : ${[
-      c.minWords > 0 ? `au moins ${c.minWords} mots` : "le fichier existe",
+      c.minWords > 1 ? `au moins ${c.minWords} mots` : c.minWords === 1 ? "le fichier est rempli" : "le fichier existe",
       ...c.mentions.map((g) => `parle de ${g.map(quote).join(" ou ")}`),
       ...c.avoids.map((p) => `ne contient plus ${quote(p)}`),
     ].join(", ")}`;
-    case "sections": return `${c.path} : ${c.headings.map((h) => `partie ${quote(h.title)}${h.minWords > 0 ? ` (${h.minWords} mots ou plus)` : ""}`).join(", ")}`;
+    case "sections": return `${c.path} : ${c.headings.map((h) => `partie ${quote(h.title)}${h.minWords > 1 ? ` (${h.minWords} mots ou plus)` : h.minWords === 1 ? " remplie" : ""}`).join(", ")}`;
     case "json": return `${c.path} : JSON valide avec ${c.fields.map((f) => quote(f.field) + (f.equals === null ? "" : ` = ${quote(f.equals)}`)).join(", ")}`;
     case "table": return `${c.path} : tableau d'au moins ${c.minRows} ligne${c.minRows > 1 ? "s" : ""} avec ${c.columns.map(quote).join(", ")}`;
   }
