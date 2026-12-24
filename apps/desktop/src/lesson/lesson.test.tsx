@@ -144,6 +144,24 @@ test("cours refusé : un seul appel, raison affichée ; panne du CLI : trois ess
   expect(await broken.lessons.load("cache")).toMatchObject({ pending: false, notice: "cli_error: panne" });
 });
 
+test("une erreur levée (base, trace) est affichée, pas avalée", async () => {
+  const { lessons, kick, sqlite } = setup();
+  sqlite.exec("CREATE TRIGGER plein BEFORE INSERT ON lesson BEGIN SELECT RAISE(ABORT, 'disque plein'); END");
+  await lessons.request("cache");
+  await kick();
+  expect(await lessons.load("cache")).toMatchObject({ course: null, pending: false, notice: expect.stringContaining("disque plein") });
+});
+
+test("un cours demandé puis quitté ne s'affiche pas sur une autre compétence", async () => {
+  const { lessons } = setup();
+  const { rerender } = render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Générer le cours" }));
+  rerender(<LessonView lessons={lessons} skillId="vide" onSelect={() => {}} />);
+  await screen.findByText(/Aucune affirmation sûre/);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByText(/Le début du prompt/)).toBeNull();
+});
+
 test("limite d'abonnement : le cours reste en file et la pause est annoncée", async () => {
   const { lessons, kick } = setup([{ ok: false, error: "rate_limited", message: "", resumeAt: "2999-01-01T05:00:00Z" }]);
   await lessons.request("cache");

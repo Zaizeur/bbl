@@ -1,5 +1,5 @@
 import type { ConflictSide } from "@bbl/import";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { allPassages, type Course, type Passage } from "./course";
 import { usableClaims, type Dossier } from "./dossier";
@@ -137,6 +137,9 @@ export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
   const [state, setState] = useState<LessonState | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const shown = useRef(skillId);
+  shown.current = skillId;
+
   useEffect(() => {
     let live = true;
     const refresh = () =>
@@ -157,8 +160,14 @@ export function LessonView({ lessons, skillId, onSelect }: LessonViewProps) {
 
   const request = async (id: string) => {
     setState((s) => s && { ...s, pending: true, notice: null });
-    await lessons.request(id).catch((e: unknown) => setError(String(e)));
-    setState(await lessons.load(id));
+    try {
+      await lessons.request(id);
+      const next = await lessons.load(id);
+      // Une autre compétence a pu être choisie entre-temps.
+      if (shown.current === id) setState(next);
+    } catch (e) {
+      if (shown.current === id) setError(`Impossible de lancer le cours : ${String(e)}`);
+    }
   };
 
   if (error) return <p role="alert" className="px-2 text-sm">{error}</p>;

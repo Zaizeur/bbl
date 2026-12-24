@@ -74,8 +74,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
     return { status: "done" };
   };
 
-  deps.queue.on("lesson", async (payload): Promise<HandlerResult> => {
-    const { skillId, version } = payload as Payload;
+  const write = async ({ skillId, version }: Payload): Promise<HandlerResult> => {
     // Tâche rejouée après une coupure : le cours est déjà là.
     if ((await db.all("SELECT 1 FROM lesson WHERE skill_id = ? AND version = ?", [skillId, version])).length > 0) return { status: "done" };
     const dossier = await loadDossier(db, skillId);
@@ -88,7 +87,6 @@ export function createLessons(deps: LessonsDeps): Lessons {
     if (!res.ok) {
       if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
       if (res.error !== "cli_error") return giveUp(skillId, res.message);
-      failures.set(skillId, res.message);
       return { status: "failed", message: res.message };
     }
     await db.run(
@@ -97,6 +95,14 @@ export function createLessons(deps: LessonsDeps): Lessons {
         AUTHOR_COURSE_PROMPT_VERSION, res.model]);
     failures.delete(skillId);
     return { status: "done" };
+  };
+
+  deps.queue.on("lesson", async (payload): Promise<HandlerResult> => {
+    const task = payload as Payload;
+    // La file ne garde pas la cause d'un échec : on la retient ici pour l'afficher.
+    const result = await write(task).catch((e: unknown): HandlerResult => ({ status: "failed", message: String(e) }));
+    if (result.status === "failed") failures.set(task.skillId, result.message);
+    return result;
   });
 
   const isPending = async (skillId: string) =>
