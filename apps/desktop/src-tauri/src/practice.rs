@@ -15,10 +15,14 @@ const MAX_FILE: usize = 200_000;
 const MAX_FILES: usize = 30;
 const READABLE: [&str; 17] =
     ["md", "txt", "csv", "json", "jsonl", "yaml", "yml", "toml", "ts", "tsx", "js", "mjs", "py", "html", "css", "sh", "ps1"];
-/// Formats sans effet à l'ouverture du dossier par un éditeur ou un agent.
+/// Fichiers du banc d'essai, écrits par l'app à la racine.
+const TESTBED: [&str; 3] = ["tickets.csv", "regles.md", "consigne-depart.md"];
+/// Les fichiers écrits par le modèle vont tous ici : un éditeur ou un agent n'y cherche pas ses réglages.
+const STARTER_DIR: &str = "depart";
 const WRITABLE: [&str; 3] = ["md", "txt", "csv"];
-/// Fichiers qu'un agent de code lit comme des consignes.
-const AGENT_FILES: [&str; 4] = ["claude.md", "claude.local.md", "agents.md", "gemini.md"];
+/// Noms qu'un éditeur ou un agent de code lit comme des consignes, refusés même dans `depart`.
+const SPECIAL: [&str; 11] =
+    ["claude", "agents", "agent", "gemini", "qwen", "warp", "crush", "skill", "conventions", "cmakelists", "requirements"];
 
 #[derive(Debug, Deserialize)]
 pub struct StarterFile {
@@ -65,11 +69,13 @@ fn extension(path: &str) -> String {
 
 fn writable(path: &str) -> Result<PathBuf, String> {
     let rel = relative(path)?;
-    let name = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-    if path.split('/').any(|p| p.starts_with('.')) || AGENT_FILES.contains(&name.as_str()) || !WRITABLE.contains(&extension(path).as_str()) {
-        return Err(format!("Fichier de départ refusé : {path}"));
-    }
-    Ok(rel)
+    let starter = path.strip_prefix(STARTER_DIR).and_then(|p| p.strip_prefix('/')).and_then(|n| n.split_once('.')).is_some_and(|(stem, ext)| {
+        !stem.is_empty()
+            && stem.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_'))
+            && !SPECIAL.contains(&stem)
+            && WRITABLE.contains(&ext)
+    });
+    if starter || TESTBED.contains(&path) { Ok(rel) } else { Err(format!("Fichier de départ refusé : {path}")) }
 }
 
 fn readable(path: &str) -> Result<PathBuf, String> {
@@ -274,10 +280,14 @@ mod tests {
 
     #[test]
     fn le_depart_ne_contient_ni_code_ni_reglage_d_agent() {
-        for p in ["a.js", "a.json", "a.bat", "sans-extension", ".vscode/tasks.md", ".claude/x.md", "CLAUDE.md", "docs/agents.md"] {
+        for p in [
+            "a.md", "depart/a.js", "depart/a.json", "depart/a", "depart/b/a.md", "depart/.x.md", "depart/agents.md", "depart/agents.override.md",
+            "depart/AGENTS.md", "depart/cmakelists.txt", "CMakeLists.txt", "AGENTS.override.md", ".claude/x.md", "departs/a.md",
+        ] {
             assert!(writable(p).is_err(), "{p}");
         }
-        assert!(writable("docs/regles.md").is_ok());
+        assert!(writable("depart/notes-client.md").is_ok());
+        assert!(writable("regles.md").is_ok());
     }
 
     #[test]
@@ -291,13 +301,13 @@ mod tests {
     #[test]
     fn cree_un_dossier_neuf_sans_toucher_a_l_existant() {
         let t = Tmp::new("creation");
-        let a = create_in(&t.0, "Régler l'effort !", &[starter("a.md"), starter("docs/b.csv")]).unwrap();
+        let a = create_in(&t.0, "Régler l'effort !", &[starter("regles.md"), starter("depart/b.csv")]).unwrap();
         let b = create_in(&t.0, "Régler l'effort !", &[]).unwrap();
         assert_eq!(a.file_name().unwrap(), "bbl-r-gler-l-effort");
         assert_eq!(b.file_name().unwrap(), "bbl-r-gler-l-effort-2");
-        assert!(a.join("docs/b.csv").is_file());
+        assert!(a.join("depart/b.csv").is_file());
         // Un seul fichier refusé : rien n'est créé.
-        assert!(create_in(&t.0, "autre", &[starter("a.md"), starter("../b.md")]).is_err());
+        assert!(create_in(&t.0, "autre", &[starter("regles.md"), starter("../b.md")]).is_err());
         assert!(!t.0.join("bbl-autre").exists());
     }
 

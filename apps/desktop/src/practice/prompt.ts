@@ -36,7 +36,7 @@ Vérifications (checks), 1 à 4 par étape, 0 à 2 pour une étape de mesure car
 16. Chaque étape a au moins une vérification qui échoue tant que l'étape n'est pas faite.
 
 Reste :
-17. starter : 0 à 4 petits fichiers de départ, .md, .txt ou .csv seulement. Pas de CLAUDE.md. Avec le banc, souvent aucun.
+17. starter : 0 à 4 petits fichiers de départ, nommés "depart/nom.md", .txt ou .csv, en minuscules. Avec le banc, souvent aucun.
 18. reference : ta solution, tous les fichiers que la personne doit produire dans leur état final, sauf ceux du banc et les résultats. Elle passe toutes les vérifications. Un bilan qui dépend de mesures utilise des chiffres clairement marqués « exemple ».
 19. criteria : 3 à 5 critères pour la relecture, sur la qualité que le code ne voit pas : la technique est-elle bien appliquée, le raisonnement tient-il, la conclusion suit-elle les mesures ? good = ce qu'on observe dans un travail réussi ; weak = ce qu'on observe dans un travail qui passe les vérifications sans avoir compris. Aucun critère n'exige un gain de score.
 20. Projets déjà proposés : propose autre chose.

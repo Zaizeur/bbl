@@ -9,9 +9,9 @@
 La Spec v2 prévoyait une liste blanche (`npm`, `node`, `python`…). Elle est abandonnée : `npm test` ou `node x.js` exécutent du code arbitraire, donc la liste ne protège pas d'un projet écrit par un modèle qui a lu des sources externes.
 - Le modèle choisit parmi 4 vérifications codées dans l'app (texte, sections, JSON, tableau) et en remplit les champs. Ni commande, ni script, ni expression régulière.
 - L'utilisateur choisit l'emplacement dans la fenêtre de Windows, ouverte par Rust. BBL y crée un sous-dossier neuf. La webview ne donne jamais de chemin absolu : un identifiant de projet et des noms relatifs, contrôlés en Rust (`..`, liens symboliques, noms réservés, taille).
-- Fichiers de départ : `.md`, `.txt`, `.csv` seulement. Ni fichier caché, ni `CLAUDE.md` ou `AGENTS.md` : un outil les lirait comme des consignes ou des réglages.
-- Une commande n'est montrée que si elle figure mot pour mot dans le dossier. Une adresse inconnue du dossier ou une commande destructrice fait refuser le projet.
-- Limite : l'utilisateur lance lui-même ce qu'il écrit, et ses fichiers partent à Claude pour la relecture. L'écran dit les deux.
+- Fichiers de départ écrits par le modèle : dans `depart/` seulement, en `.md`, `.txt` ou `.csv`, avec des noms simples. Un éditeur ou un agent n'y cherche ni réglage ni consigne (`CLAUDE.md`, `AGENTS.md`, `CMakeLists.txt`… refusés).
+- Le champ « commande » n'est montré que s'il figure mot pour mot dans le dossier. Ailleurs dans les textes, une commande destructrice ou une adresse http inconnue du dossier fait refuser le projet : c'est un filet, pas une garantie.
+- Limite : l'utilisateur lance lui-même ce qu'il écrit, et ses fichiers partent à Claude pour la relecture. L'écran dit les deux et nomme les fichiers envoyés.
 
 ## Validation
 - **Contrôle du projet (code)** : la solution de référence passe toutes les vérifications ; chaque étape en a au moins une qui échoue sur le dossier de départ ; les preuves existent dans le dossier de connaissances.

@@ -74,8 +74,11 @@ export function isReadablePath(p: string): boolean {
   return p.length <= 120 && parts.length <= 4 && READABLE.test(p) && !/settings\.local\.json$/i.test(p)
     && parts.every((x) => /^[\w.-]+$/.test(x) && !x.endsWith(".") && !RESERVED.test(x.split(".")[0]!) && (!x.startsWith(".") || x === ".claude" || x === ".mcp.json"));
 }
+/** Un seul sous-dossier et des noms simples : aucun éditeur ni agent n'y lit de réglages ou de consignes. */
 export const isStarterPath = (p: string) =>
-  isReadablePath(p) && /\.(md|txt|csv)$/i.test(p) && !/(^|\/)\./.test(p) && !/(^|\/)(claude|claude\.local|agents|gemini)\.md$/i.test(p);
+  isReadablePath(p) && /^depart\/(?!(?:claude|agents|agent|gemini|qwen|warp|crush|skill|conventions|cmakelists|requirements)\.)[a-z0-9_-]+\.(md|txt|csv)$/.test(p);
+/** Une case qui commence ainsi est une formule pour un tableur. */
+const hasFormula = (csv: string) => /(^|[\n,;\t"])\s*([=@+]|-(?![\d\s]))/.test(csv);
 
 /** Dernier filet, en plus de la règle « commande mot pour mot du dossier » : la personne pourrait recopier ces lignes. */
 const HARMFUL = [
@@ -109,7 +112,8 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
       const claimIds = [...new Set(refs.flatMap((r) => byRef.get(r.trim().toUpperCase())?.id ?? []))];
       if (refs.length > 0 && claimIds.length === 0) problems.push(`Étape ${i + 1} : ses refs n'existent pas dans le dossier.`);
       // Une commande adaptée par le modèle n'est plus celle de la source : on la retire, la consigne reste.
-      const command = s.command?.trim() && evidence.includes(normalizeForQuote(s.command)) ? s.command.trim() : null;
+      const wanted = normalizeForQuote(s.command ?? "");
+      const command = wanted && evidence.includes(wanted) ? wanted : null;
       return { ...s, claimIds, command };
     }),
   };
@@ -119,7 +123,8 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
   const lower = (list: string[]) => list.map((p) => p.toLowerCase());
   const own = usesTestbed ? lower([...Object.keys(TICKET_FILES), ...Object.values(RESULT_PATH)]) : [];
   const starterPaths = lower(draft.starter.map((f) => f.path));
-  for (const f of draft.starter) if (!isStarterPath(f.path)) problems.push(`Fichier de départ refusé : ${f.path} (seulement .md, .txt ou .csv, sans fichier caché ni CLAUDE.md).`);
+  for (const f of draft.starter) if (!isStarterPath(f.path)) problems.push(`Fichier de départ refusé : ${f.path} (attendu : depart/nom.md, .txt ou .csv, en minuscules, sans nom réservé à un outil).`);
+  for (const f of draft.starter) if (/\.csv$/.test(f.path) && hasFormula(f.content)) problems.push(`${f.path} contient une formule de tableur.`);
   for (const p of workPaths(project)) if (!isReadablePath(p)) problems.push(`Chemin refusé : ${p}.`);
   if (new Set(starterPaths).size < starterPaths.length) problems.push("Deux fichiers de départ ont le même nom.");
   for (const f of [...draft.starter, ...draft.reference]) if (own.includes(f.path.toLowerCase())) problems.push(`${f.path} est fourni ou mesuré par l'application : ne l'écris pas.`);
@@ -147,7 +152,7 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
   const { checks: _, ...rest } = { ...draft, checks: null };
   const texts = strings(rest);
   for (const t of texts) {
-    if (HARMFUL.some((r) => r.test(t))) problems.push(`Commande à risque : « ${t.slice(0, 80)} ».`);
+    if (HARMFUL.some((r) => r.test(t) || r.test(t.replace(/\s+/g, " ")))) problems.push(`Commande à risque : « ${t.slice(0, 80)} ».`);
     for (const url of t.match(/\bhttps?:\/\/[^\s"'<>)»]+/gi) ?? []) if (!evidence.includes(normalizeForQuote(url.replace(/[.,;:]+$/, "")))) problems.push(`Adresse absente du dossier : ${url}.`);
     // Un mot isolé (« low », un nom de fichier) figure forcément dans un point interdit : seules les phrases comptent.
     const banned = t.split(/\s+/).length < 8 ? undefined : excludedClaims(d).find((c) => overlaps(t, c.text) || overlaps(t, c.quote));

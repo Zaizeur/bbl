@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { describeCheck, type CheckResult } from "./checks";
 import type { Comparison, Practices, PracticeState, Run } from "./practices";
-import type { Project } from "./project";
+import { workPaths, type Project } from "./project";
 import { runMeasure } from "./testbed";
 
 const buttonClass = "self-start rounded-lg px-4 py-2 text-sm glass-2 disabled:opacity-50";
@@ -213,7 +213,7 @@ export function PracticeView({ practices, skillId, onSelect }: PracticeViewProps
                 onClick={() => void act(() => practices.requestReview(skillId!))}>Demander la relecture</button>
             </div>
             {steps && <p role="status" className="text-sm">{allOk ? "Toutes les vérifications passent." : `${steps.flat().filter((r) => r.ok).length} vérifications réussies sur ${steps.flat().length}.`}</p>}
-            <p className={muted}>La relecture envoie à Claude les fichiers que tu as produits pour ce projet, avec ton abonnement.</p>
+            <p className={muted}>La relecture envoie à Claude, avec ton abonnement, ceux de ces fichiers qui existent : {workPaths(project).join(", ")}. N’y mets ni mot de passe ni clé.</p>
           </div>
         </GlassPanel>
       )}
