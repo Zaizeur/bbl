@@ -59,6 +59,9 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
     return result.accepted;
   };
 
+  const [threadFor, setThreadFor] = useState<string | null>(null);
+  const [thread, setThread] = useState("");
+
   const relaunch = async (id: string) => {
     setMessage(await retry!(id).then(() => "Relancé.", (err: unknown) => String(err)));
     await refresh();
@@ -110,6 +113,28 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
                 {r.skill && <span className="text-sm">Compétence : {r.skill}</span>}
                 {r.summary && <span className="text-sm">{r.summary}</span>}
                 {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
+                {r.threadUrl && threadFor !== r.id && (
+                  <button type="button" onClick={() => { setThreadFor(r.id); setThread(""); }} aria-label={`Coller le fil complet : ${r.title}`}
+                    className="self-start rounded-lg px-3 py-1 text-sm glass-2">
+                    Coller le fil complet
+                  </button>
+                )}
+                {r.threadUrl && threadFor === r.id && (
+                  <form className="flex flex-col gap-2" onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (thread.trim() && await send(() => submit(`${r.threadUrl}\n${thread.trim()}`))) setThreadFor(null);
+                  }}>
+                    <label htmlFor={`thread-${r.id}`} className="text-sm">
+                      Un lien X ne donne qu'un post. S'il fait partie d'un fil, colle ici tout le fil, ce post compris : il le remplacera.
+                    </label>
+                    <textarea id={`thread-${r.id}`} rows={6} value={thread} onChange={(e) => setThread(e.target.value)}
+                      className="rounded-lg bg-black/20 p-3 text-sm" />
+                    <div className="flex gap-2">
+                      <button type="submit" disabled={busy || !thread.trim()} className="rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">Remplacer le post</button>
+                      <button type="button" onClick={() => setThreadFor(null)} className="rounded-lg px-3 py-1 text-sm">Annuler</button>
+                    </div>
+                  </form>
+                )}
                 {r.retry && retry && (
                   <button type="button" onClick={() => void relaunch(r.id)} aria-label={`Relancer : ${r.title}`}
                     className="self-start rounded-lg px-3 py-1 text-sm glass-2">
@@ -126,10 +151,11 @@ export function InboxView({ load, submit, submitPdf, notice, subscribe, conflict
 }
 
 /** Message affiché après une soumission (lien mis en file ou résultat d'un import de texte). */
-export function submitMessage(kind: "queued" | "imported" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
+export function submitMessage(kind: "queued" | "imported" | "replaced" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {
   switch (kind) {
     case "queued": return "Lien ajouté : il sera téléchargé puis analysé.";
     case "imported": return "Importé : l'analyse est en file.";
+    case "replaced": return "Le fil remplace le post : l'analyse repart.";
     case "duplicate": return "Déjà connu sous une autre adresse : marqué comme doublon.";
     case "already_imported": return "Ce contenu est déjà dans ta bibliothèque.";
     default: return detail ?? "Import impossible.";

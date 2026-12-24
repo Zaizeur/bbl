@@ -89,6 +89,9 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   const run = async (input: ImportInput): Promise<Submission> => {
     const r = await importAndQueue(input, deps);
     let message = describe(r);
+    if (input.kind === "url" && r.status === "imported" && new URL(r.item.canonicalUrl!).hostname === "x.com") {
+      message = "Seul ce post a été lu. S'il fait partie d'un fil, colle tout le fil avec « Coller le fil complet ».";
+    }
     let accepted = r.status !== "error" && r.status !== "unsupported";
     if (input.kind === "url" && r.status === "error" && r.message.startsWith("Page injoignable")) {
       await queue.enqueue("import", input);
