@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { SqlDb } from "../repo";
 import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
 import { initialStatus } from "../relations/trust";
-import { checkQuotes, normalizeForQuote } from "./quotes";
+import { bareQuote, checkQuotes, normalizeForQuote } from "./quotes";
 import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./schema";
 
 type TrustLevel = Source["trustLevel"];
@@ -85,19 +85,20 @@ export async function runExtractor(
  * puis rattachement à la compétence de l'arbre. Une compétence inconnue est ajoutée à l'arbre et signalée par
  * skill.proposed. Sans affirmation, aucune compétence n'est créée.
  * Si le contenu a déjà des affirmations (fil collé sur un post), elles restent : seules les nouvelles sont
- * ajoutées, sur la même compétence. `previousText` : texte déjà analysé, dont rien n'est repris.
+ * ajoutées, sur la même compétence. `previous` : texte déjà analysé, dont rien n'est repris, et affirmations d'une analyse allée au bout.
+ * Rejouable : si l'app a été coupée avant la fin des rattachements, ceux qui manquent sont faits à la reprise.
  */
 export async function saveExtraction(
   db: SqlDb, item: KnowledgeItem, result: Extract<ExtractionResult, { ok: true }>,
   deps: { newId(): string; emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void },
-  previousText?: string,
+  previous: { text?: string; settledIds?: string[] } = {},
 ): Promise<string[]> {
   const { output, score } = result;
   const ids: string[] = [];
-  const known = (await db.all("SELECT quote FROM claim WHERE item_id = ?", [item.id])).map((r) => normalizeForQuote(r.quote as string));
-  const before = known.length > 0 && previousText ? normalizeForQuote(previousText) : "";
+  const known = (await db.all("SELECT quote FROM claim WHERE item_id = ?", [item.id])).map((r) => bareQuote(r.quote as string));
+  const before = known.length > 0 && previous.text ? normalizeForQuote(previous.text) : "";
   const claims = output.claims.filter((c) => {
-    const quote = normalizeForQuote(c.quote);
+    const quote = bareQuote(c.quote);
     // Une citation plus longue qu'une ancienne apporte la suite du fil : on la garde.
     return !before.includes(quote) && !known.some((k) => k.includes(quote));
   });
@@ -111,12 +112,20 @@ export async function saveExtraction(
     `SELECT s.slug, s.title, s.level FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id
      WHERE c.item_id = ? LIMIT 1`, [item.id]);
   const target = skill ? { ...output, skill: { ...output.skill, slug: skill.slug as string, title: skill.title as string } } : output;
-  const added = ids.length > 0 && (await attachSkill(db, target, ids, deps.newId));
+  // Les anciennes affirmations sans compétence ont pu être retirées de l'arbre par l'utilisateur : on n'y touche pas.
+  const missing = (await unattachedClaims(db, item.id)).filter((id) => !previous.settledIds?.includes(id));
+  const added = missing.length > 0 && (await attachSkill(db, target, missing, deps.newId));
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, output.relevance.why, item.id]);
   if (added) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });
   return ids;
 }
+
+/** Affirmations d'un contenu, hors écartées, qui ne sont dans aucune compétence. */
+export const unattachedClaims = async (db: SqlDb, itemId: string): Promise<string[]> =>
+  (await db.all(
+    `SELECT id FROM claim WHERE item_id = ? AND status <> 'rejected'
+       AND NOT EXISTS (SELECT 1 FROM skill_claim sc WHERE sc.claim_id = claim.id) ORDER BY rowid`, [itemId])).map((c) => c.id as string);
 
 /** Rattache les affirmations à la compétence du même slug, créée au besoin. Vrai si elle vient d'être créée. */
 export async function attachSkill(db: SqlDb, output: ExtractorOutput, claimIds: string[], newId: () => string): Promise<boolean> {

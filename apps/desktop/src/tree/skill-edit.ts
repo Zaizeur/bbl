@@ -27,6 +27,8 @@ async function leadsTo(db: Db, start: string, end: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+const LESSON_TASK = "FROM task_queue WHERE kind = 'lesson' AND json_extract(payload, '$.skillId') = ?";
+
 /**
  * Fond `from` dans `into` : affirmations, liens, cours et révisions passent à `into`.
  * La progression de `into` reste la sienne ; réussir `from` ne valide pas la compétence élargie.
@@ -39,15 +41,26 @@ export async function mergeSkill(db: Db, from: string, into: string): Promise<vo
   if ((await leadsTo(db, from, into)) || (await leadsTo(db, into, from))) {
     throw new Error("Fusion impossible : une autre compétence sépare ces deux-là dans la chaîne des prérequis.");
   }
+  // Un cours payé serait perdu : sa compétence aurait disparu au moment de l'enregistrer.
+  if ((await db.all(`SELECT 1 ${LESSON_TASK} AND status = 'running'`, [from])).length > 0) {
+    throw new Error("Un cours est en train de s'écrire pour cette compétence : réessaie quand il est prêt.");
+  }
+  // Un cours en attente suit la compétence, sauf si la destination attend déjà le sien.
+  if ((await db.all(`SELECT 1 ${LESSON_TASK} AND status IN ('queued','running','paused')`, [into])).length > 0) {
+    await db.run(`DELETE ${LESSON_TASK} AND status IN ('queued','paused')`, [from]);
+  }
+  await db.run(`UPDATE task_queue SET payload = json_set(payload, '$.skillId', ?) WHERE id IN (SELECT id ${LESSON_TASK} AND status IN ('queued','paused'))`, [into, from]);
   await db.run("INSERT OR IGNORE INTO skill_claim (skill_id, claim_id, weight) SELECT ?, claim_id, weight FROM skill_claim WHERE skill_id = ?", [into, from]);
   await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) SELECT ?, to_id, type FROM skill_edge WHERE from_id = ? AND to_id <> ?", [into, from, into]);
   await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) SELECT from_id, ?, type FROM skill_edge WHERE to_id = ? AND from_id <> ?", [into, from, into]);
   await db.run("INSERT OR IGNORE INTO mastery (skill_id, started_at) SELECT ?, started_at FROM mastery WHERE skill_id = ? AND started_at IS NOT NULL", [into, from]);
   await db.run("UPDATE review_card SET skill_id = ? WHERE skill_id = ?", [into, from]);
   // Le cours ne couvre pas les affirmations reçues : il est à régénérer.
-  // Les versions déplacées se numérotent après celles de la destination.
-  await db.run(
-    "UPDATE lesson SET version = version + (SELECT COALESCE(MAX(version), 0) FROM lesson WHERE skill_id = ?), skill_id = ?, stale = 1 WHERE skill_id = ?",
-    [into, into, from]);
+  // L'écran montre la plus haute version : celles reçues passent avant celles de la destination si elle a déjà un cours, après sinon.
+  const versions = async (id: string) => (await db.all<{ low: number | null; high: number | null; courses: number }>(
+    "SELECT MIN(version) AS low, MAX(version) AS high, COUNT(course) AS courses FROM lesson WHERE skill_id = ?", [id]))[0]!;
+  const [mine, received] = [await versions(into), await versions(from)];
+  const shift = mine.courses > 0 ? mine.low! - 1 - (received.high ?? 0) : (mine.high ?? 0);
+  await db.run("UPDATE lesson SET version = version + ?, skill_id = ?, stale = 1 WHERE skill_id = ?", [shift, into, from]);
   await retireSkill(db, from);
 }

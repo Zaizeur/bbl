@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { retireSkill } from "../tree/skill-edit";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
@@ -40,7 +41,7 @@ function setup() {
     parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
   });
   const all = (q: string) => sqlite.prepare(q).all() as Record<string, unknown>[];
-  return { all, ...classer };
+  return { all, db, ...classer };
 }
 
 test("le fil collé remplace le post : une entrée, affirmations gardées, les nouvelles ajoutées à la même compétence", async () => {
@@ -86,4 +87,17 @@ test("pas de remplacement pendant l'analyse ; ensuite une seule tâche par conte
   await api.submit(`${URL_X}\n${THREAD}`);
   await kick();
   expect(all("SELECT count(*) AS n FROM task_queue")).toEqual([{ n: 1 }]);
+});
+
+test("un fil collé pendant que le Juge reste dû ne remet pas dans l'arbre ce que l'utilisateur en a retiré", async () => {
+  const { api, kick, all, db } = setup();
+  await api.submit(URL_X);
+  await kick();
+  const [old] = all("SELECT id FROM claim");
+  await db.run("UPDATE task_queue SET status = 'failed' WHERE kind = 'classify'", []);
+  await retireSkill(db, all("SELECT id FROM skill")[0]!.id as string);
+  await api.submit(`${URL_X}\n${THREAD}`);
+  await kick();
+  expect(all("SELECT id FROM claim WHERE id NOT IN (SELECT claim_id FROM skill_claim)")).toEqual([old]);
+  expect(all("SELECT count(*) AS n FROM skill_claim")).toEqual([{ n: 1 }]);
 });

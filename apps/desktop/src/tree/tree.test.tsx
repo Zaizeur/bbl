@@ -156,6 +156,45 @@ test("les cours fusionnés gardent des versions distinctes", async () => {
   expect(rows("SELECT id, version FROM lesson ORDER BY version")).toEqual(["m 1", "l 2", "n 3"]);
 });
 
+test("après une fusion, la destination montre son cours ; sans cours, elle montre celui qu'elle reçoit", async () => {
+  const shown = async (setup: string) => {
+    const { db, rows } = twoSkills();
+    await db.run("UPDATE lesson SET course = '{}' WHERE id = 'l'", []);
+    if (setup) await db.run(setup, []);
+    await mergeSkill(db, "a", "b");
+    return rows("SELECT id FROM lesson WHERE skill_id = 'b' AND course IS NOT NULL ORDER BY version DESC LIMIT 1");
+  };
+  expect(await shown("INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model) VALUES ('m','b',1,'{}','[]','p','m')")).toEqual(["m"]);
+  expect(await shown("")).toEqual(["l"]);
+  // Une leçon sans cours écrit ne masque pas le cours reçu.
+  expect(await shown("INSERT INTO lesson (id, skill_id, version, claim_ids, prompt_version, model) VALUES ('m','b',1,'[]','p','m')")).toEqual(["l"]);
+});
+
+const task = (db: Db, id: string, skillId: string, status: string) =>
+  db.run("INSERT INTO task_queue (id, kind, payload, priority, status, created_at) VALUES (?,'lesson',?,1,?,'2026-12-24')",
+    [id, JSON.stringify({ skillId, lessonId: `cours-${id}` }), status]);
+
+test("un cours en attente suit la compétence fusionnée, sans payer deux fois", async () => {
+  const { db, rows } = twoSkills();
+  await task(db, "t1", "a", "queued");
+  await task(db, "vieux", "a", "done");
+  await mergeSkill(db, "a", "b");
+  expect(rows("SELECT json_extract(payload, '$.skillId'), json_extract(payload, '$.lessonId') FROM task_queue WHERE id = 't1'")).toEqual(["b cours-t1"]);
+
+  const both = twoSkills();
+  await task(both.db, "t1", "a", "queued");
+  await task(both.db, "t2", "b", "queued");
+  await mergeSkill(both.db, "a", "b");
+  expect(both.rows("SELECT id, status FROM task_queue ORDER BY id")).toEqual(["t2 queued"]);
+});
+
+test("une fusion attend la fin du cours en train de s'écrire", async () => {
+  const { db, rows } = twoSkills();
+  await task(db, "t1", "a", "running");
+  await expect(mergeSkill(db, "a", "b")).rejects.toThrow("en train de s'écrire");
+  expect(rows("SELECT id FROM skill ORDER BY id")).toEqual(["a", "b", "z"]);
+});
+
 test("une fusion qui bouclerait les prérequis est refusée sans rien changer", async () => {
   const { db, rows } = twoSkills();
   await db.run("INSERT INTO skill_edge VALUES ('a','z','prerequisite'), ('z','b','prerequisite')", []);
