@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
 import { createClasser } from "./runtime";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "003_practice"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 
 const URL_X = "https://x.com/ada/status/123";
