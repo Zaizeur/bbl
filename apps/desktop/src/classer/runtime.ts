@@ -99,10 +99,14 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     return { message, accepted };
   };
 
+  const retrying = new Set<string>();
   const api: Classer = {
     list: async () => [...(await listFailedLinks(platform.db)), ...(await listImports(platform.db))],
     retry: async (id) => {
-      await retryImport(platform.db, queue, id);
+      // Un double clic ne doit pas mettre deux fois le même contenu en file.
+      if (retrying.has(id)) return;
+      retrying.add(id);
+      await retryImport(platform.db, queue, id).finally(() => retrying.delete(id));
       failure = null;
       changed();
       void kick();

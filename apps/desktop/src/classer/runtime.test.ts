@@ -75,7 +75,7 @@ test("un contenu resté sans tâche peut être relancé", async () => {
   sqlite.exec("DELETE FROM task_queue");
   const [row] = await api.list();
   expect(row!.retry).toBe(true);
-  await api.retry(row!.id);
+  await Promise.all([api.retry(row!.id), api.retry(row!.id)]);
   expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "classify" }]);
 });
 

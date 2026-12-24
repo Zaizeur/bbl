@@ -34,18 +34,17 @@ export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Pro
     now: deps.now, newId: deps.newId,
   });
   if (r.status === "imported") await deps.queue.enqueue("classify", { itemId: r.item.id });
+  // Le lien a fini par passer : ses anciens abandons ne sont plus à montrer.
+  if (input.kind === "url" && !isTransient(r)) {
+    await deps.db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [input.url]);
+  }
   return r;
 }
 
 /** Enregistre les gestionnaires « import » (lien ou texte) et « classify » (Extracteur puis Juge). */
 export function registerClasser(deps: ClasserDeps): void {
   deps.queue.on("import", async (payload): Promise<HandlerResult> => {
-    const input = payload as ImportInput;
-    const r = await importAndQueue(input, deps);
-    // Le lien a fini par passer : ses anciens abandons ne sont plus à montrer.
-    if (input.kind === "url" && !isTransient(r)) {
-      await deps.db.run("DELETE FROM task_queue WHERE kind = 'import' AND status = 'failed' AND json_extract(payload, '$.url') = ?", [input.url]);
-    }
+    const r = await importAndQueue(payload as ImportInput, deps);
     return isTransient(r) && r.status === "error" ? { status: "failed", message: r.message } : { status: "done" };
   });
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
@@ -100,7 +99,7 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
 export async function listFailedLinks(db: Db): Promise<InboxRow[]> {
   const rows = await db.all<{ id: string; url: string | null; at: string }>(
     `SELECT id, json_extract(payload, '$.url') AS url, created_at AS at FROM task_queue
-     WHERE kind = 'import' AND status = 'failed' ORDER BY created_at DESC`, []);
+     WHERE kind = 'import' AND status = 'failed' GROUP BY url ORDER BY at DESC`, []);
   return rows.map((r) => ({ id: r.id, title: r.url ?? "Lien", status: "unreachable", summary: null, score: null,
     why: null, importedAt: r.at, retry: true }));
 }
