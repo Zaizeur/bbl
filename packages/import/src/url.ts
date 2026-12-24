@@ -17,6 +17,13 @@ export function canonicalUrl(raw: string): string {
   return out.replace(/\/\?/, "?").replace(/^(https:\/\/[^/?]+)\/$/, "$1");
 }
 
+const isThreadReader = (u: URL) => u.hostname.replace(/^www\./, "") === "threadreaderapp.com";
+
+/** Vrai pour un lien Thread Reader : BBL n'en lit jamais la page, leurs conditions ne le permettent pas. */
+export function isThreadReaderLink(raw: string): boolean {
+  return URL.canParse(raw.trim()) && isThreadReader(new URL(raw.trim()));
+}
+
 /** Une seule adresse par vidéo et par post, quelle que soit la forme du lien. */
 function normalizePlatform(u: URL): void {
   const host = u.hostname.replace(/^(m|mobile)\./, "");
@@ -27,6 +34,13 @@ function normalizePlatform(u: URL): void {
     u.hostname = "youtube.com";
     u.pathname = "/watch";
     u.search = new URLSearchParams({ v: id }).toString();
+  } else if (isThreadReader(u)) {
+    // Le numéro est celui d'un post X ; le compte n'est pas dans le lien, « i » en tient lieu.
+    const id = /^\/thread\/(\d+)(?:\.html)?\/?$/.exec(u.pathname)?.[1];
+    if (!id) return;
+    u.hostname = "x.com";
+    u.pathname = `/i/status/${id}`;
+    u.search = "";
   } else if (host === "x.com" || host === "twitter.com") {
     const post = /^\/([^/]+)\/status\/(\d+)/.exec(u.pathname);
     if (!post) return;

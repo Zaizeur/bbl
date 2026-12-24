@@ -11,6 +11,7 @@ import { ClaudeCodeProvider } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { PracticeView } from "./practice/PracticeView";
+import { DiagnosticPanel } from "./quiz/DiagnosticPanel";
 import { QuizPanel } from "./quiz/QuizPanel";
 import { createReviews } from "./review/review";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
@@ -101,6 +102,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           return (
             <div className="flex flex-col gap-4">
               <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill}
+                diagnostic={lessonSkill && <DiagnosticPanel key={lessonSkill} quizzes={classer.quizzes} skillId={lessonSkill} />}
                 video={lessonSkill && <VideoPanel key={lessonSkill} videos={classer.videos} skillId={lessonSkill} />} />
               {lessonSkill && <QuizPanel key={lessonSkill} quizzes={classer.quizzes} skillId={lessonSkill} />}
             </div>
