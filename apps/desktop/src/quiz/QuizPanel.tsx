@@ -39,6 +39,7 @@ function Asked({ q, answer, onAnswer }: { q: Question; answer: Answer | undefine
     <fieldset className="flex flex-col gap-3">
       <legend className="sr-only">{q.question}</legend>
       <Statement q={q} />
+      {q.kind === "order" && <p className={muted}>Les étapes sont mélangées : déplace-les avec les flèches.</p>}
       {q.kind === "order" ? <Ordering q={q} answer={Array.isArray(answer) ? answer : order} onAnswer={onAnswer} /> : order.map((i) => (
         <label key={i} className="flex cursor-pointer gap-3 rounded-lg bg-black/20 p-3 text-sm">
           <input type="radio" name={q.id} checked={answer === i} onChange={() => onAnswer(i)} />
@@ -142,7 +143,12 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
     quizzes.draft(quizId!)[q.id] = a;
     setAnswers((all) => ({ ...all, [q.id]: a }));
   };
-  const left = questions.filter((q) => answers[q.id] === undefined).length;
+  // Une remise en ordre a toujours une réponse : l’ordre affiché.
+  const given: Answers = Object.fromEntries(questions.flatMap((q) => {
+    const a = answers[q.id] ?? (q.kind === "order" ? displayOrder(q) : undefined);
+    return a === undefined ? [] : [[q.id, a]];
+  }));
+  const left = questions.filter((q) => given[q.id] === undefined).length;
   const write = () => act("Impossible de lancer le quiz", async () => {
     setOpen(false);
     await quizzes.request(skillId);
@@ -189,7 +195,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
       {ready && open && (
         <>
           {left > 0 && <p className={muted}>{left} question{left > 1 ? "s" : ""} sans réponse.</p>}
-          <button type="button" disabled={left > 0} className={buttonClass} onClick={() => void act("Impossible de corriger", () => quizzes.submit(skillId, quizId, answers))}>
+          <button type="button" disabled={left > 0} className={buttonClass} onClick={() => void act("Impossible de corriger", () => quizzes.submit(skillId, quizId, given))}>
             Voir ma correction
           </button>
         </>

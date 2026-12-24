@@ -61,6 +61,8 @@ interface Lesson {
   skillId: string;
   course: Course;
   quiz: Quiz | null;
+  /** Leçon reçue d'une compétence fusionnée : son résultat ne valide pas la compétence élargie. */
+  stale: boolean;
 }
 
 const parse = <T,>(schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }, json: string | null): T | null => {
@@ -87,10 +89,10 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
   };
 
   const latestLesson = async (skillId: string): Promise<Lesson | null> => {
-    const [row] = await db.all<{ id: string; course: string; quiz: string | null }>(
-      "SELECT id, course, quiz FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+    const [row] = await db.all<{ id: string; course: string; quiz: string | null; stale: number }>(
+      "SELECT id, course, quiz, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
     const course = parse<Course>(Course, row?.course ?? null);
-    return row && course ? { id: row.id, skillId, course, quiz: parse<Quiz>(Quiz, row.quiz) } : null;
+    return row && course ? { id: row.id, skillId, course, quiz: parse<Quiz>(Quiz, row.quiz), stale: row.stale === 1 } : null;
   };
   const attemptOf = async (quizId: string) =>
     (await db.all<{ answers: string; score: number }>("SELECT answers, score FROM quiz_attempt WHERE id = ?", [quizId]))[0];
@@ -102,6 +104,22 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       "SELECT a.answers FROM quiz_attempt a JOIN lesson l ON l.id = a.lesson_id WHERE l.skill_id = ? ORDER BY a.at DESC LIMIT 5", [skillId]))
       .flatMap((a) => JSON.parse(a.answers) as AttemptAnswer[]);
   const live = (quiz: Quiz, d: Dossier) => quiz.questions.filter((q) => !isExpired(q, d));
+
+  /**
+   * Étape validée et cartes de révision, tirées de la tentative enregistrée.
+   * Pas de transaction à travers tauri-plugin-sql : cette étape peut être rejouée, une carte déjà là est gardée.
+   */
+  const settle = async (lesson: Lesson, saved: AttemptAnswer[], score: number) => {
+    if (score >= PASS_SCORE) await markQuizPassed(db, lesson.skillId);
+    for (const a of saved) {
+      const q = lesson.quiz?.questions.find((x) => x.id === a.id);
+      if (q && !(await hasCard(lesson.skillId, q))) {
+        await addReviewCard(db, { skillId: lesson.skillId, question: JSON.stringify(q), grade: a.correct ? "good" : "again" });
+      }
+    }
+  };
+  const hasCard = async (skillId: string, q: Question) =>
+    (await db.all("SELECT 1 FROM review_card WHERE skill_id = ? AND question = ?", [skillId, JSON.stringify(q)])).length > 0;
 
   const write = async ({ lessonId, quizId }: Payload): Promise<HandlerResult> => {
     const [row] = await db.all<{ skillId: string }>("SELECT skill_id AS skillId FROM lesson WHERE id = ?", [lessonId]);
@@ -150,6 +168,11 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const attempt = lesson.quiz && (await attemptOf(lesson.quiz.id));
       const answers = attempt ? (JSON.parse(attempt.answers) as AttemptAnswer[]) : [];
       const asked = new Set(answers.map((a) => a.id));
+      // App fermée pendant l'enregistrement : la dernière carte manque, on termine.
+      const last = lesson.quiz?.questions.filter((q) => asked.has(q.id)).at(-1);
+      if (attempt && last && !lesson.stale && !(await hasCard(skillId, last))) {
+        await once(`correction ${lesson.quiz!.id}`, () => settle(lesson, answers, attempt.score));
+      }
       const questions = !lesson.quiz ? [] : attempt ? lesson.quiz.questions.filter((q) => asked.has(q.id)) : live(lesson.quiz, dossier);
       const pending = await isPending(lesson.id);
       return {
@@ -177,22 +200,16 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const lesson = await latestLesson(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson?.quiz || lesson.quiz.id !== quizId || !dossier) throw new Error("ce quiz a été remplacé.");
-      if (await attemptOf(quizId)) return;
+      const done = await attemptOf(quizId);
+      if (done) return settle(lesson, JSON.parse(done.answers) as AttemptAnswer[], done.score);
       const questions = live(lesson.quiz, dossier);
       if (questions.length < MIN_QUESTIONS) throw new Error("les sources de ce quiz ne sont plus sûres.");
-      const graded = questions.map((q) => ({ q, correct: isCorrect(q, answers[q.id]) }));
-      const score = graded.filter((g) => g.correct).length / graded.length;
-
-      // Pas de transaction à travers tauri-plugin-sql : la tentative s'écrit en dernier, et tout ce qui précède peut être rejoué.
-      for (const { q, correct } of graded) {
-        const question = JSON.stringify(q);
-        const known = await db.all("SELECT 1 FROM review_card WHERE skill_id = ? AND question = ?", [skillId, question]);
-        if (known.length === 0) await addReviewCard(db, { skillId, question, grade: correct ? "good" : "again" });
-      }
-      if (score >= PASS_SCORE) await markQuizPassed(db, skillId);
-      const saved: AttemptAnswer[] = graded.map(({ q, correct }) => ({ id: q.id, question: q.question, correct, answer: answers[q.id] ?? null }));
+      const saved = questions.map((q): AttemptAnswer =>
+        ({ id: q.id, question: q.question, correct: isCorrect(q, answers[q.id]), answer: answers[q.id] ?? null }));
+      const score = saved.filter((a) => a.correct).length / saved.length;
       await db.run("INSERT INTO quiz_attempt (id, lesson_id, answers, score, at) VALUES (?,?,?,?,?)",
         [quizId, lesson.id, JSON.stringify(saved), score, new Date().toISOString()]);
+      await settle(lesson, saved, score);
       drafts.delete(quizId);
     }),
     draft: (quizId) => {

@@ -1,7 +1,7 @@
 import { normalizeForQuote } from "@bbl/import";
 import { z } from "zod";
 import { numbersIn } from "../lesson/author";
-import { allPassages, frenchSpaces, type Course } from "../lesson/course";
+import { allPassages, frenchSpaces, type Course, type Passage } from "../lesson/course";
 import { excludedClaims, usableClaims, type Dossier } from "../lesson/dossier";
 import { isUnsafe } from "../lesson/lessons";
 
@@ -64,6 +64,8 @@ export interface PastQuestion {
   correct: boolean;
 }
 
+const fullText = (p: Passage) => (p.before ? `Avant : ${p.before} Après : ${p.text}` : p.text);
+
 export function buildQuizInput(course: Course, d: Dossier, past: PastQuestion[] = []): string {
   const claims = new Map(d.claims.map((c) => [c.id, c]));
   const excluded = excludedClaims(d);
@@ -78,7 +80,7 @@ export function buildQuizInput(course: Course, d: Dossier, past: PastQuestion[] 
     ...quizPassages(course, d).map((p, i) => {
       const cited = p.claimIds.flatMap((id) => claims.get(id) ?? []);
       const quotes = [...cited.map((c) => c.quote), ...(p.quote ? [p.quote.text] : [])];
-      return `P${i + 1}${cited.some((c) => c.status === "to_test") ? " [à tester]" : ""} ${p.before ? `Avant : ${p.before} Après : ` : ""}${line(p.text)}\n`
+      return `P${i + 1}${cited.some((c) => c.status === "to_test") ? " [à tester]" : ""} ${line(fullText(p))}\n`
         + quotes.map((q) => `   Citation : « ${line(q)} »`).join("\n");
     }),
     "## Points interdits",
@@ -142,7 +144,7 @@ export function checkQuiz(draft: QuizDraft, course: Course, d: Dossier, newId: (
     const { refs, ...rest } = draftQuestion;
     const support = [...new Set(refs.map((r) => r.trim().toUpperCase()))].flatMap((r) => {
       const p = passages.get(r);
-      return p ? [{ text: p.text, claimIds: p.claimIds, quote: p.quote }] : [];
+      return p ? [{ text: fullText(p), claimIds: p.claimIds, quote: p.quote }] : [];
     });
     const q = build({ ...rest, id: newId(), support });
     const reason = support.length === 0 ? "aucun passage du cours" : fault(q);

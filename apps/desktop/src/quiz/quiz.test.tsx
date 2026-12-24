@@ -108,6 +108,14 @@ test("garde une question juste sur un sujet débattu, et un chiffre donné par l
   expect(r.rejected).toEqual([]);
 });
 
+test("un chiffre de la partie « avant » du passage cité est une preuve", async () => {
+  const course = { ...COURSE, beforeAfter: [{ ...passage("Le début reste fixe.", ["c1"]), before: "Tu renvoies 40 pages." }] };
+  const d = (await loadDossier(database().db, "cache"))!;
+  const r = checkQuiz(draft({ choices: [...draft().choices, choice("Q5", { refs: ["P2"], explanation: "Les 40 pages sont relues." })] }), course, d, id);
+  expect(r.rejected).toEqual([]);
+  expect(r.questions[4]!.support[0]!.text).toContain("40 pages");
+});
+
 test("refuse un quiz trop court ou trop souvent faux", async () => {
   expect((await check(draft({ orders: [] }))).refusal).toContain("seulement 4 questions");
   const bad = ["a", "b", "c"].map((q) => choice(q, { refs: [] }));
@@ -168,15 +176,22 @@ test("quiz raté : pas de validation, et le suivant connaît les questions raté
   await expect(quizzes.submit("cache", s.quizId!, {})).rejects.toThrow("remplacé");
 });
 
-test("une coupure pendant l'enregistrement se rejoue sans doubler les cartes", async () => {
+test("une coupure pendant l'enregistrement garde les premières réponses et se termine sans doubler les cartes", async () => {
   const { sqlite, quizzes, kick } = setup();
   await quizzes.request("cache");
   await kick();
   const s = (await quizzes.load("cache"))!;
-  sqlite.exec("CREATE TRIGGER coupe BEFORE INSERT ON quiz_attempt BEGIN SELECT RAISE(ABORT, 'coupure'); END");
+  sqlite.exec("CREATE TRIGGER coupe BEFORE INSERT ON review_card WHEN (SELECT COUNT(*) FROM review_card) = 2 BEGIN SELECT RAISE(ABORT, 'coupure'); END");
   await expect(quizzes.submit("cache", s.quizId!, {})).rejects.toThrow("coupure");
   sqlite.exec("DROP TRIGGER coupe");
-  await quizzes.submit("cache", s.quizId!, {});
+  // Renvoyer d'autres réponses ne change pas le résultat enregistré.
+  await quizzes.submit("cache", s.quizId!, Object.fromEntries(s.questions.map((q) => [q.id, right(q)])));
+  expect((await quizzes.load("cache"))!.result).toMatchObject({ score: 0, passed: false });
+  expect(sqlite.prepare("SELECT COUNT(*) AS n FROM review_card").get()).toEqual({ n: 5 });
+  expect(sqlite.prepare("SELECT * FROM mastery WHERE quiz_passed_at IS NOT NULL").all()).toEqual([]);
+  // App relancée après une coupure : la lecture termine le travail.
+  sqlite.exec("DELETE FROM review_card WHERE rowid IN (SELECT rowid FROM review_card ORDER BY rowid DESC LIMIT 2)");
+  await quizzes.load("cache");
   expect(sqlite.prepare("SELECT COUNT(*) AS n FROM review_card").get()).toEqual({ n: 5 });
 });
 
@@ -226,13 +241,15 @@ test("l'écran fait passer le quiz, garde les réponses et explique chaque erreu
   const wrong = await screen.findAllByRole("radio", { name: "Piste deux" });
   expect(sqlite.prepare("SELECT started_at IS NOT NULL AS ok FROM mastery").get()).toEqual({ ok: 1 });
   expect(screen.queryByText("Raison de Piste deux")).toBeNull();
-  wrong.forEach((r) => fireEvent.click(r));
   const submit = () => screen.getByRole("button", { name: "Voir ma correction" }) as HTMLButtonElement;
   expect(submit().disabled).toBe(true);
+  wrong.forEach((r) => fireEvent.click(r));
   first.unmount();
 
   render(view());
   expect(((await screen.findAllByRole("radio", { name: "Piste deux" }))[0] as HTMLInputElement).checked).toBe(true);
+  // Une remise en ordre laissée telle quelle ne bloque pas la correction.
+  expect(submit().disabled).toBe(false);
   // Remet les étapes dans l'ordre avec les boutons.
   const texts = () => within(screen.getByRole("group", { name: "Remets en ordre." })).getAllByRole("listitem").map((li) => li.querySelector("span")!.textContent!.slice(3));
   for (const [at, step] of ["écrire", "relire"].entries()) {
