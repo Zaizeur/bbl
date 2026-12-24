@@ -1,0 +1,85 @@
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { Capture } from "./Capture";
+
+afterEach(cleanup);
+
+const ok = (message: string) => vi.fn(async () => ({ message, accepted: true }));
+const image = new File(["x"], "capture.png", { type: "image/png" });
+const data = (values: Record<string, string> = {}, files: File[] = []) => ({
+  getData: (type: string) => values[type] ?? "",
+  types: [...Object.keys(values), ...(files.length ? ["Files"] : [])],
+  files,
+});
+const field = () => screen.getByRole("textbox") as HTMLTextAreaElement;
+const importButton = () => screen.getByRole("button", { name: "Importer" });
+
+test("Ctrl+K ouvre la fenêtre ; « Importer » envoie, ferme et annonce le résultat", async () => {
+  const submit = ok("Lien ajouté.");
+  render(<Capture submit={submit} />);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.change(field(), { target: { value: " https://a.dev/x " } });
+  fireEvent.click(importButton());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(submit).toHaveBeenCalledWith("https://a.dev/x");
+  expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
+});
+
+test("coller hors d'un champ ouvre la fenêtre sans rien envoyer", async () => {
+  const submit = ok("");
+  const submitImage = ok("Image ajoutée.");
+  render(<Capture submit={submit} submitImage={submitImage} />);
+  fireEvent.paste(document.body, { clipboardData: data({}, [image]) });
+  expect(screen.getByRole("list", { name: "Fichiers à importer" }).textContent).toContain("capture.png");
+  expect(submitImage).not.toHaveBeenCalled();
+  fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(submitImage).toHaveBeenCalledWith("capture.png", image));
+  expect(submit).not.toHaveBeenCalled();
+});
+
+test("un collage déjà traité par l'écran, ou fait dans un champ, est laissé tranquille", () => {
+  render(<><input aria-label="ailleurs" /><Capture submit={ok("")} /></>);
+  fireEvent.paste(screen.getByLabelText("ailleurs"), { clipboardData: data({ "text/plain": "a" }) });
+  const handled = createEvent.paste(document.body, { clipboardData: data({ "text/plain": "a" }) });
+  handled.preventDefault();
+  fireEvent(document.body, handled);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("glisser-déposer un lien ou un PDF remplit la fenêtre sans envoyer", async () => {
+  const submit = ok("");
+  const submitPdf = ok("PDF importé.");
+  render(<Capture submit={submit} submitPdf={submitPdf} />);
+  fireEvent.drop(document.body, { dataTransfer: data({ "text/uri-list": "# titre\r\nhttps://a.dev/x", "text/plain": "Titre" }) });
+  expect(field().value).toBe("https://a.dev/x");
+  const pdf = new File(["%PDF"], "note.pdf", { type: "application/pdf" });
+  pdf.arrayBuffer = async () => new ArrayBuffer(4);
+  const exe = new File(["x"], "outil.exe", { type: "application/octet-stream" });
+  expect(fireEvent.drop(document.body, { dataTransfer: data({}, [pdf, exe]) })).toBe(false);
+  expect(screen.getByRole("alert").textContent).toContain("PDF");
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(importButton());
+  await waitFor(() => expect(submitPdf).toHaveBeenCalledWith("note.pdf", new Uint8Array(4)));
+});
+
+test("un texte glissé depuis la page elle-même n'est pas capturé", () => {
+  render(<Capture submit={ok("")} />);
+  fireEvent.dragStart(document.body);
+  fireEvent.drop(document.body, { dataTransfer: data({ "text/plain": "sélection" }) });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("en cas de refus la saisie est gardée ; Échap la conserve, Annuler l'efface", async () => {
+  const submit = vi.fn(async () => ({ message: "Texte trop court.", accepted: false }));
+  render(<Capture submit={submit} />);
+  fireEvent.click(screen.getByRole("button", { name: "Capturer (Ctrl+K)" }));
+  fireEvent.change(field(), { target: { value: "abc" } });
+  fireEvent.click(importButton());
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Texte trop court."));
+  fireEvent.keyDown(field(), { key: "Escape" });
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(field().value).toBe("abc");
+  fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(field().value).toBe("");
+});
