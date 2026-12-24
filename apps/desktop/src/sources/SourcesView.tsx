@@ -2,14 +2,16 @@ import { PEOPLE, PEOPLE_VERIFIED_ON, PUBLISHERS, type Person } from "@bbl/import
 import { useState } from "react";
 import type { Submission } from "../classer/InboxView";
 import { GlassPanel } from "../ui/GlassPanel";
+import { WatchPanel, type Watch } from "./WatchPanel";
 
 interface SourcesViewProps {
   /** Import d'un lien par la file ; absent tant que la base locale s'ouvre. */
   submit?(url: string): Promise<Submission>;
+  watch?: Watch;
 }
 
 /** Catalogue livré avec l'app : rien n'est importé sans un clic. */
-export function SourcesView({ submit }: SourcesViewProps) {
+export function SourcesView({ submit, watch }: SourcesViewProps) {
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
@@ -22,6 +24,7 @@ export function SourcesView({ submit }: SourcesViewProps) {
 
   return (
     <div className="flex flex-col gap-4">
+      {submit && watch && <WatchPanel watch={watch} submit={submit} />}
       <p className="px-2 text-sm text-[var(--color-text-2)]">
         Chaque import lance une analyse sur ton abonnement Claude. Seul l'éditeur d'un produit peut rendre obsolète ce
         que tu sais sur ce produit.

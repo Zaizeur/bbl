@@ -10,3 +10,4 @@ export * from "./pdf";
 export * from "./extractor";
 export * from "./relations";
 export * from "./pipeline";
+export * from "./watch";
