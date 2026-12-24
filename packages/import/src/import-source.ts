@@ -1,5 +1,6 @@
 import { KnowledgeItem, type Source } from "@bbl/contracts";
 import { publisherFor } from "./catalog";
+import { normalizeForQuote } from "./extractor/quotes";
 import { personFor, personForHandle, type Person } from "./people";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
@@ -8,7 +9,8 @@ import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, isThreadReaderLink, type UrlFormat } from "./url";
 
 export type ImportInput =
-  | { kind: "url"; url: string }
+  /** `refresh` : relire une page déjà importée, sur demande. */
+  | { kind: "url"; url: string; refresh?: boolean }
   /** `url` : lien d'une vidéo YouTube ou d'un post X dont le texte est collé. */
   | { kind: "text"; text: string; title?: string; url?: string }
   /** Texte transcrit d'une capture d'écran : traité comme un texte collé, jamais officiel ni crédible. */
@@ -21,6 +23,8 @@ export type ImportResult =
   | { status: "already_imported"; item: KnowledgeItem }
   /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText`), déjà analysé ou non (`analyzed`). */
   | { status: "replaced"; item: KnowledgeItem; previousText: string; analyzed: boolean }
+  /** Page relue : son texte n'a pas changé. */
+  | { status: "unchanged"; item: KnowledgeItem }
   | { status: "unsupported"; format: UrlFormat; message: string }
   | { status: "error"; message: string };
 
@@ -56,7 +60,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
       return { status: "error", message: "Ce lien n'est pas une adresse web valide." };
     }
     const existing = await deps.repo.findItemByUrl(url);
-    if (existing) return { status: "already_imported", item: existing };
+    if (existing) return input.refresh ? refreshPage(existing, deps) : { status: "already_imported", item: existing };
     const format = detectFormat(url);
     if (isThreadReaderLink(input.url)) return { status: "unsupported", format, message: THREAD_READER_HELP };
     if (format === "youtube") return { status: "unsupported", format, message: YOUTUBE_HELP };
@@ -127,6 +131,32 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   });
   await deps.repo.insertItem(item);
   return near ? { status: "duplicate", item, duplicateOf: near.id } : { status: "imported", item };
+}
+
+/** Une page lue par l'app : un PDF, un texte collé ou un post ne se relisent pas. */
+export const isRefreshable = (url: string): boolean => ["article", "github"].includes(detectFormat(url));
+
+/**
+ * Relit une page déjà importée. Même entrée, même source : seul son texte change, ses affirmations restent.
+ * Aucun appel à Claude ici : l'analyse ne repart que si le texte a changé.
+ */
+async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<ImportResult> {
+  const url = existing.canonicalUrl!;
+  if (!isRefreshable(url) || existing.status === "duplicate") return { status: "already_imported", item: existing };
+  const found = detectFormat(url) === "github" ? await importGithub(url, deps) : await fetchArticle(url, deps);
+  if ("unsupported" in found) return { status: "error", message: found.unsupported };
+  if ("error" in found) return { status: "error", message: found.error };
+  // Une autre adresse peut être un autre auteur : elle ne doit pas hériter de la confiance de celle-ci.
+  if (canonicalUrl(found.url) !== url) return { status: "error", message: `La page a déménagé : importe sa nouvelle adresse (${found.url}).` };
+  const text = found.extracted?.text;
+  // Page de consentement, accès payant, panne : le texte connu vaut mieux qu'un reste de page.
+  if (!text || text.length < existing.text.length / 2) {
+    return { status: "error", message: "La page lue paraît incomplète : le texte déjà importé est gardé." };
+  }
+  if (normalizeForQuote(text) === normalizeForQuote(existing.text)) return { status: "unchanged", item: existing };
+  const item: KnowledgeItem = { ...existing, text, simhash: simhash(text), status: "pending" };
+  await deps.repo.replaceItemText(existing, item);
+  return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
 }
 
 /**

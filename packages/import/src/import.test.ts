@@ -197,3 +197,42 @@ describe("importSource", () => {
     expect(pdfDate(42)).toBeNull();
   });
 });
+
+describe("page relue", () => {
+  const URL_A = "https://anthropic.com/a";
+  const setupPage = async () => {
+    const pages: Record<string, { body: string; finalUrl?: string }> = { [URL_A]: { body: page("Sous-agents", ARTICLE) } };
+    const env = setup(pages);
+    await importSource({ kind: "url", url: URL_A }, env.deps);
+    env.db.exec("UPDATE knowledge_item SET status = 'classified'");
+    const refresh = () => importSource({ kind: "url", url: URL_A, refresh: true }, env.deps);
+    const row = () => env.db.prepare("SELECT source_id, text, status FROM knowledge_item").all();
+    return { ...env, pages, refresh, row };
+  };
+
+  test("identique : rien ne change", async () => {
+    const { refresh, row } = await setupPage();
+    const before = row();
+    expect((await refresh()).status).toBe("unchanged");
+    expect(row()).toEqual(before);
+  });
+
+  test("modifiée : même entrée, même source, analyse à refaire", async () => {
+    const { pages, refresh, row, db } = await setupPage();
+    const [before] = row();
+    pages[URL_A] = { body: page("Sous-agents", `${ARTICLE}\nDepuis la version 3, un sous-agent peut aussi en lancer un autre.`) };
+    expect(await refresh()).toMatchObject({ status: "replaced", analyzed: true, previousText: before!.text });
+    expect(row()).toMatchObject([{ source_id: before!.source_id, status: "pending", text: expect.stringContaining("version 3") }]);
+    expect(db.prepare("SELECT count(*) AS n FROM knowledge_item_fts WHERE knowledge_item_fts MATCH 'version'").get()).toEqual({ n: 1 });
+  });
+
+  test("déplacée ou incomplète : le texte connu est gardé", async () => {
+    const { pages, refresh, row } = await setupPage();
+    const before = row();
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE), finalUrl: "https://exemple.org/a" };
+    expect(await refresh()).toMatchObject({ status: "error", message: expect.stringContaining("déménagé") });
+    pages[URL_A] = { body: page("Cookies", PARA) };
+    expect(await refresh()).toMatchObject({ status: "error", message: expect.stringContaining("incomplète") });
+    expect(row()).toEqual(before);
+  });
+});

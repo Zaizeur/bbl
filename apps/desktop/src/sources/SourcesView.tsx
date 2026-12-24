@@ -1,23 +1,29 @@
 import { PEOPLE, PEOPLE_VERIFIED_ON, PUBLISHERS, type Person } from "@bbl/import";
 import { useState } from "react";
-import type { Submission } from "../classer/InboxView";
+import { submitMessage, type Submission } from "../classer/InboxView";
 import { GlassPanel } from "../ui/GlassPanel";
 import { WatchPanel, type Watch } from "./WatchPanel";
 
 interface SourcesViewProps {
   /** Import d'un lien par la file ; absent tant que la base locale s'ouvre. */
   submit?(url: string): Promise<Submission>;
+  /** Relit une page déjà importée. */
+  refresh?(url: string): Promise<Submission>;
   watch?: Watch;
 }
 
 /** Catalogue livré avec l'app : rien n'est importé sans un clic. */
-export function SourcesView({ submit, watch }: SourcesViewProps) {
+export function SourcesView({ submit, refresh, watch }: SourcesViewProps) {
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
-  const importPage = async (url: string) => {
+  // Pages que l'import a dites déjà connues : on propose de les relire.
+  const [known, setKnown] = useState<ReadonlySet<string>>(new Set());
+
+  const run = async (url: string, action: (url: string) => Promise<Submission>) => {
     setBusy((b) => new Set(b).add(url));
-    const message = await submit!(url).then((r) => r.message, (e: unknown) => String(e));
+    const message = await action(url).then((r) => r.message, (e: unknown) => String(e));
+    if (message === submitMessage("already_imported")) setKnown((k) => new Set(k).add(url));
     setMessages((m) => ({ ...m, [url]: message }));
     setBusy((b) => new Set([...b].filter((u) => u !== url)));
   };
@@ -36,11 +42,18 @@ export function SourcesView({ submit, watch }: SourcesViewProps) {
           <ul className="mt-3 flex flex-col gap-3">
             {publisher.pages.map((page) => (
               <li key={page.url} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button type="button" disabled={!submit || busy.has(page.url)} onClick={() => void importPage(page.url)}
+                <button type="button" disabled={!submit || busy.has(page.url)} onClick={() => void run(page.url, submit!)}
                   aria-label={`Importer : ${publisher.name}, ${page.label}`}
                   className="rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">
                   Importer
                 </button>
+                {refresh && known.has(page.url) && (
+                  <button type="button" disabled={busy.has(page.url)} onClick={() => void run(page.url, refresh)}
+                    aria-label={`Vérifier les changements : ${publisher.name}, ${page.label}`}
+                    className="rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">
+                    Vérifier les changements
+                  </button>
+                )}
                 <span className="text-sm">{page.label}</span>
                 <span className="break-all text-xs text-[var(--color-text-2)] select-all">{page.url}</span>
                 <span role="status" className="w-full text-xs">{messages[page.url]}</span>

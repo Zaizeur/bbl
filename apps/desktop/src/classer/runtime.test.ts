@@ -156,3 +156,27 @@ test("un fichier qui n'est pas une image est refusé sans rien mettre en file", 
   expect(await api.submitImage("a.txt", new Blob())).toMatchObject({ accepted: false });
   expect(sqlite.prepare("SELECT COUNT(*) AS n FROM task_queue").get()).toEqual({ n: 0 });
 });
+
+test("page relue : rien sans changement, puis l'analyse repart sur la page modifiée", async () => {
+  let body = `<html><body><article><h1>Cache</h1><p>${TEXT}</p></article></body></html>`;
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(migration);
+  const db: Db = { all: async (q, p) => sqlite.prepare(q).all(...p) as never, run: async (q, p) => void sqlite.prepare(q).run(...p) };
+  const { api, kick } = createClasser({
+    db, provider: new FakeProvider(), settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
+    fetch: async (url) => ({ status: 200, body, finalUrl: url }),
+    parseHtml: (html, url) => new JSDOM(html, { url }).window.document,
+  });
+  await api.submit("https://blog.example.com/cache");
+  await kick();
+  // Analyse en échec (faux fournisseur vide) : la page ne se relit pas, puis elle est marquée analysée.
+  expect((await api.list())[0]).not.toHaveProperty("pageUrl");
+  sqlite.exec("UPDATE knowledge_item SET status = 'classified'; DELETE FROM task_queue");
+  const [row] = await api.list();
+  expect(row!.pageUrl).toBe("https://blog.example.com/cache");
+  expect(await api.refresh(row!.pageUrl!)).toEqual({ message: "La page n'a pas changé.", accepted: true });
+  expect(sqlite.prepare("SELECT count(*) AS n FROM task_queue").get()).toEqual({ n: 0 });
+  body = body.replace("</article>", "<p>Depuis peu, le cache reste actif une heure entière.</p></article>");
+  expect((await api.refresh(row!.pageUrl!)).message).toContain("La page a changé");
+  expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "classify" }]);
+});
