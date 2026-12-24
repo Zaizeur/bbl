@@ -119,15 +119,25 @@ test("un lien bbl:// ne retient qu'une adresse web", () => {
   }
 });
 
-test("un lien bbl:// préremplit la fenêtre sans rien importer", async () => {
-  const submit = ok("");
+test("les liens bbl:// attendent « Importer », un import chacun, y compris celui arrivé pendant l'envoi", async () => {
+  let finish!: () => void;
+  const submit = vi.fn((_: string) => new Promise<{ message: string; accepted: boolean }>((r) => (finish = () => r({ message: "ok", accepted: true }))));
   let send!: (link: string) => void;
   render(<Capture submit={submit} links={async (onLink) => ((send = onLink), () => {})} />);
-  act(() => {
-    send("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx");
-    send("bbl://ajouter?url=https%3A%2F%2Fa.dev%2Fx");
-  });
-  expect(field().value).toBe("https://a.dev/x");
+  const link = (path: string) => act(() => send(`bbl://ajouter?url=https%3A%2F%2Fa.dev%2F${path}`));
+  link("x");
+  link("x");
+  expect(screen.getByRole("list", { name: "Liens reçus" }).children).toHaveLength(1);
   expect(screen.getByRole("alert").textContent).toContain("vérifie");
   expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(importButton());
+  link("y");
+  await act(async () => finish());
+  expect(submit.mock.calls).toEqual([["https://a.dev/x"]]);
+  expect(screen.getByRole("list", { name: "Liens reçus" }).textContent).toContain("https://a.dev/y");
+  expect(screen.getByRole("alert").textContent).toContain("pendant l'envoi");
+  fireEvent.click(importButton());
+  await act(async () => finish());
+  expect(submit).toHaveBeenLastCalledWith("https://a.dev/y");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
