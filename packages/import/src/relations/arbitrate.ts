@@ -41,7 +41,7 @@ export async function listConflicts(db: SqlDb): Promise<Conflict[]> {
 }
 
 /** Une affirmation contestée sans plus aucune contradiction ouverte redevient actuelle. */
-async function settle(db: SqlDb, claimId: string, deps: StatusDeps, log: (id: string, from: ClaimStatus, to: ClaimStatus) => void) {
+export async function settle(db: SqlDb, claimId: string, deps: StatusDeps, log: (id: string, from: ClaimStatus, to: ClaimStatus) => void) {
   const status = (await db.all("SELECT status FROM claim WHERE id = ?", [claimId]))[0]?.status as ClaimStatus | undefined;
   if (status !== "contested") return;
   const open = await db.all(
