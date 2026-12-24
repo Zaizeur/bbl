@@ -28,6 +28,8 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
   const [review, setReview] = useState<Review | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Pendant l'enregistrement, la réponse affichée doit rester celle qui est notée.
+  const [saving, setSaving] = useState(false);
 
   const refresh = () => reviews.load().then(setReview, (e: unknown) => setError(`Impossible de lire les révisions : ${String(e)}`));
   useEffect(() => void refresh(), [reviews]);
@@ -39,12 +41,16 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
   const submit = async () => {
     if (!current || given === undefined) return;
     setError(null);
+    setSaving(true);
     try {
       await reviews.answer(current.cardId, current.question, given);
       const ok = isCorrect(current.question, given);
-      setSession((s) => s && !s.corrected ? { ...s, answer: given, corrected: true, right: s.right + Number(ok) } : s);
+      // La révision a pu être arrêtée et relancée entre-temps.
+      setSession((s) => s && !s.corrected && s.questions === session.questions && s.at === session.at ? { ...s, answer: given, corrected: true, right: s.right + Number(ok) } : s);
     } catch (e) {
       setError(`Réponse non enregistrée : ${String(e)}`);
+    } finally {
+      setSaving(false);
     }
   };
   const next = () => {
@@ -69,7 +75,7 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
               </ul>
               <button type="button" className={buttonClass} onClick={() => {
                 setError(null);
-                setSession({ questions: review.due, at: 0, answer: undefined, corrected: false, right: 0 });
+                setSession({ questions: [...review.due], at: 0, answer: undefined, corrected: false, right: 0 });
               }}>Réviser ({review.due.length})</button>
             </>
           )}
@@ -83,11 +89,11 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
           <p className={muted}>Question {session.at + 1} sur {session.questions.length} · {current.skillTitle}</p>
           {session.corrected
             ? <Corrected key={current.cardId} q={current.question} answer={session.answer} sources={current.sources} />
-            : <Asked key={current.cardId} q={current.question} answer={session.answer} onAnswer={(answer) => setSession({ ...session, answer })} />}
+            : <fieldset disabled={saving}><Asked key={current.cardId} q={current.question} answer={session.answer} onAnswer={(answer) => setSession({ ...session, answer })} /></fieldset>}
           <div className="flex gap-2">
             {session.corrected
               ? <button type="button" className={buttonClass} onClick={next}>{session.at + 1 < session.questions.length ? "Question suivante" : "Voir le bilan"}</button>
-              : <button type="button" className={buttonClass} disabled={given === undefined} onClick={() => void submit()}>Valider</button>}
+              : <button type="button" className={buttonClass} disabled={saving || given === undefined} onClick={() => void submit()}>Valider</button>}
             <button type="button" className={buttonClass} onClick={close}>Arrêter</button>
           </div>
         </>

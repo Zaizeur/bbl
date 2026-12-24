@@ -60,7 +60,8 @@ export async function loadReview(db: Db, now: Date = new Date()): Promise<Review
     question: { ...question, id: `${question.id}:${card.dueAt}` },
     sources: Object.fromEntries(d.items.map((i) => [i.id, [i.title, i.domain].filter(Boolean).join(" · ")])),
   }]));
-  return { due, skipped: total - due.length };
+  // Une carte illisible n'est pas posée, mais ce n'est pas un changement de source.
+  return { due, skipped: total - live.length };
 }
 
 export function createReviews(open: () => Promise<Db>, now: () => Date = () => new Date()): Reviews {

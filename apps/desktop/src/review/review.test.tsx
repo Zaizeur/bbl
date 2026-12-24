@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { addReviewCard } from "../mastery/repo";
 import type { Db } from "../queue/task-queue";
@@ -102,4 +102,22 @@ test("l'écran pose les questions une par une, les corrige et fait le bilan", as
   expect(screen.getByRole("status").textContent).toContain("0 sur 2");
   fireEvent.click(screen.getByRole("button", { name: "Fermer" }));
   expect(await screen.findByText("Rien à réviser pour l’instant.")).toBeTruthy();
+});
+
+test("pendant l'enregistrement, la réponse est figée, même après avoir relancé la révision", async () => {
+  const { db } = await setup([choice("a")]);
+  const real = createReviews(async () => db, () => LATER);
+  let release = () => {};
+  const slow = new Promise<void>((done) => (release = done));
+  render(<ReviewPanel reviews={{ load: real.load, answer: () => slow }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Réviser (1)" }));
+  fireEvent.click(screen.getByRole("radio", { name: "faux un" }));
+  fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+  expect((screen.getByRole("button", { name: "Valider" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("radio", { name: "juste" }).closest("fieldset:disabled")).not.toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Arrêter" }));
+  fireEvent.click(screen.getByRole("button", { name: "Réviser (1)" }));
+  await act(async () => release());
+  // L'ancienne réponse ne corrige pas la nouvelle révision.
+  expect(screen.queryByText("✗ Faux")).toBeNull();
 });
