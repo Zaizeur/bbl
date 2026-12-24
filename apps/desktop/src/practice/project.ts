@@ -106,6 +106,7 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
   const evidence = claims.map((c) => normalizeForQuote(`${c.text}\n${c.quote}`)).join("\n");
   const problems: string[] = [];
   const { usesTestbed, ...shape } = draft;
+  const results = Object.values(RESULT_PATH).map((p) => p.toLowerCase());
   const project: Project = {
     ...shape, testbed: usesTestbed ? "tickets" : null,
     steps: draft.steps.map(({ refs, ...s }, i) => {
@@ -114,7 +115,9 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
       // Une commande adaptée par le modèle n'est plus celle de la source : on la retire, la consigne reste.
       const wanted = normalizeForQuote(s.command ?? "");
       const command = wanted && evidence.includes(wanted) ? wanted : null;
-      return { ...s, claimIds, command };
+      // L'app vérifie déjà les deux tris : une vérification du modèle sur ces fichiers ferait doublon, sans rien prouver de plus.
+      const checks = usesTestbed ? s.checks.filter((c) => !results.includes(c.path.toLowerCase())) : s.checks;
+      return { ...s, checks, claimIds, command };
     }),
   };
   if (project.steps.filter((s) => s.claimIds.length > 0).length < 2) problems.push("Moins de deux étapes s'appuient sur le dossier.");

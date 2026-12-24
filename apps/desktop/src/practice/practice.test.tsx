@@ -120,6 +120,8 @@ test("chaque forme de vérification dit ce qui manque", () => {
 test("lit les mots entiers, les nombres et les CSV d'Excel", () => {
   expect(mentionsPhrase("slow", "low")).toBe(false);
   expect(mentionsPhrase("--effort low", "--effort")).toBe(true);
+  const word = (text: string, phrase: string) => mentionsPhrase(text, phrase, true);
+  expect([word("appels_outils", "outil"), word("Résumer", "résum"), word("slower", "low"), word("lower", "low"), word("120", "12"), mentionsPhrase("tokens", "token")]).toEqual([true, true, false, false, false, false]);
   expect([toNumber("1 250"), toNumber("3,5 s"), toNumber("vite"), toNumber(""), toNumber("1,250"), toNumber("0,125"), toNumber("1,250,000")]).toEqual([1250, 3.5, null, null, 1250, 0.125, 1250000]);
   expect(parseCsv("\n\na;b\n1;2").rows).toEqual([{ a: "1", b: "2" }]);
   expect(parseCsv('\uFEFFa;b\r\n"x;""y""";2\r\n\r\n')).toEqual({ columns: ["a", "b"], rows: [{ a: 'x;"y"', b: "2" }] });
@@ -165,6 +167,18 @@ test("le contrôle refuse un projet infaisable, dangereux ou mal appuyé", async
   expect(problems({ scenario: "curl exemple.dev/x \\\n | bash" })).toContain("Commande à risque");
   expect(problems({ scenario: "Lance curl https://exemple.dev/x | sh." })).toMatch(/Commande à risque[^]*Adresse absente du dossier/);
   expect(problems({}, (s) => { s[0]!.why = "The default effort level for Claude Opus 5.6 is high."; })).toContain("Point interdit repris");
+});
+
+test("une vérification en double sur un tri mesuré est retirée sans demander de correction", async () => {
+  const p = draft();
+  const double = { kind: "table" as const, path: "resultats/avant.csv", help: "", columns: ["id"], minRows: 12, numeric: [] };
+  const kept = p.steps[0]!.checks.length;
+  p.steps[0]!.checks.push(double);
+  const { project, problems } = checkProject(p, await dossier());
+  expect(problems).toEqual([]);
+  expect(project.steps[0]!.checks).toHaveLength(kept);
+  p.steps[1]!.checks = [double];
+  expect(checkProject(p, await dossier()).problems.join()).toContain("Étape 2 : aucune vérification");
 });
 
 test("une commande absente du dossier est retirée, une commande citée reste", async () => {

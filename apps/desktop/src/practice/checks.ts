@@ -49,13 +49,17 @@ const flat = (s: string) => normalizeForQuote(s).normalize("NFD").replace(/\p{M}
 const wordCount = (s: string) => s.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 const quote = (s: string) => `« ${s} »`;
 
-/** Mot ou expression entière, sans tenir compte des accents ni des majuscules : « low » n'est pas dans « slow ». */
-export function mentionsPhrase(text: string, phrase: string): boolean {
+/**
+ * Mot ou expression entière, sans tenir compte des accents ni des majuscules : « low » n'est pas dans « slow ».
+ * `inflected` accepte une terminaison en plus dès 4 lettres : « token » est dans « tokens », « résum » dans « résumer ».
+ */
+export function mentionsPhrase(text: string, phrase: string, inflected = false): boolean {
   const [t, p] = [flat(text), flat(phrase)];
   const isWord = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}]/u.test(c);
   if (!p) return false;
+  const openEnd = inflected && /\p{L}{4}$/u.test(p);
   for (let i = t.indexOf(p); i >= 0; i = t.indexOf(p, i + 1)) {
-    if (!(isWord(t[i - 1]) && isWord(p[0])) && !(isWord(t[i + p.length]) && isWord(p.at(-1)))) return true;
+    if (!(isWord(t[i - 1]) && isWord(p[0])) && (openEnd || !(isWord(t[i + p.length]) && isWord(p.at(-1))))) return true;
   }
   return false;
 }
@@ -118,7 +122,7 @@ function defects(c: Check, text: string): string[] {
   switch (c.kind) {
     case "text": return [
       ...(wordCount(text) < c.minWords ? [`${wordCount(text)} mots sur ${c.minWords} attendus.`] : []),
-      ...c.mentions.filter((g) => !g.some((p) => mentionsPhrase(text, p))).map((g) => `Il manque ${g.map(quote).join(" ou ")}.`),
+      ...c.mentions.filter((g) => !g.some((p) => mentionsPhrase(text, p, true))).map((g) => `Il manque ${g.map(quote).join(" ou ")}.`),
       ...c.avoids.filter((p) => mentionsPhrase(text, p)).map((p) => `${quote(p)} est encore là.`),
     ];
     case "sections": {
