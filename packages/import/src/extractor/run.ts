@@ -117,7 +117,7 @@ export async function saveExtraction(
   const missing = (await unattachedClaims(db, item.id)).filter((id) => !previous.settledIds?.includes(id));
   const added = missing.length > 0 && (await attachSkill(db, target, missing, deps.newId));
   // Les liens proposés valent pour la compétence proposée : pas pour celle que le contenu avait déjà, si elle diffère.
-  if (target.skill.slug === output.skill.slug) await linkSkill(db, output.skill.slug, output.links);
+  if (output.claims.length > 0 && target.skill.slug === output.skill.slug) await linkSkill(db, output.skill.slug, output.links);
   await db.run("UPDATE knowledge_item SET summary = ?, typology = ?, score = ?, relevance_reason = ?, status = 'classified' WHERE id = ?",
     [output.summary, output.typology, score, output.relevance.why, item.id]);
   if (added) deps.emit("skill.proposed", { itemId: item.id, slug: output.skill.slug, title: output.skill.title });

@@ -155,6 +155,16 @@ describe("enregistrement", () => {
     expect(sqlite.prepare("SELECT from_id, to_id, type FROM skill_edge").all()).toEqual([{ from_id: "sk-1", to_id: "c5", type: "prerequisite" }]);
   });
 
+  test("sans affirmation : aucun lien, même vers une compétence de l'arbre", async () => {
+    const { sqlite, sql } = db();
+    sqlite.exec("INSERT INTO skill (id, slug, title, typology, level) VALUES ('sk-2','contexte','Contexte','prompting','beginner')");
+    const out = { ...fixture.output, claims: [], links: [{ slug: "contexte", relation: "neighbor" }] };
+    const r = await runExtractor(item, "A", ctx, { provider: provider(out), route });
+    if (!r.ok) throw new Error(r.message);
+    await saveExtraction(sql, item, r, { newId: () => "c1", emit: () => {} });
+    expect(sqlite.prepare("SELECT count(*) AS n FROM skill_edge").get()).toEqual({ n: 0 });
+  });
+
   test("compétence existante : affirmations rattachées, pas de proposition", async () => {
     const { sqlite, sql } = db();
     const c2 = { ...ctx, skills: [{ slug: "sous-agents-claude-code", title: "Sous-agents" }] };
