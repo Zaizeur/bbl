@@ -34,10 +34,11 @@ export const numbersIn = (s: string): string[][] =>
  * Un autre numéro de version reste contrôlé.
  */
 export function withoutKnownVersions(text: string, titles: string[]): string {
-  const names = titles.flatMap((t) => t.match(/\p{Lu}[\p{L}-]*[ \u00a0-]\d+(?:\.\d+)*/gu) ?? []).sort((a, b) => b.length - a.length);
+  // Numéro collé par un tiret ou à point (« GPT-5 », « Opus 5.6 »), jamais suivi d'une unité : « Top 10 » ou « Save 90 % » restent des chiffres.
+  const names = titles.flatMap((t) => t.match(/(?<![\p{L}\d])\p{Lu}[\p{L}-]*(?:-\d+(?:\.\d+)*|[ \u00a0]\d+(?:\.\d+)+)(?![.,]?\d|[ \u00a0\u202f]?[%$€]|\p{L})/gu) ?? []).sort((a, b) => b.length - a.length);
   return names.reduce((s, name) => {
     const pattern = name.replace(/\./g, "\\.").replace(/[ \u00a0-](?=\d)/, "[ \\u00a0-]");
-    return s.replace(new RegExp(`(?<![\\p{L}\\d])${pattern}(?![.,]?\\d|[ \\u00a0\\u202f]\\d{3}(?!\\d))`, "giu"), " ; ");
+    return s.replace(new RegExp(`(?<![\\p{L}\\d])${pattern}(?![.,]?\\d|[ \\u00a0\\u202f]\\d{3}(?!\\d)|[ \\u00a0\\u202f]?[%$€]|\\p{L})`, "giu"), " ; ");
   }, text);
 }
 

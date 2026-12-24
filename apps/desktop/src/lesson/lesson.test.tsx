@@ -147,6 +147,8 @@ test("un nom de version lu dans un titre du dossier n'est pas un chiffre à prou
   expect(kept("GPT-5.5 accepte 90 pages")).toBe(false);
   expect(kept("Un gain de 5.5")).toBe(false);
   expect(withoutKnownVersions("GPT-5.55, GPT-5.5.1 et GPT-5 000", ["GPT-5.5", "GPT-5"])).toBe("GPT-5.55, GPT-5.5.1 et GPT-5 000");
+  for (const [text, title] of [["Top 10", "Top 10 tips"], ["save 90 %", "Save 90% on tokens"], ["Save 1.5 %", "Save 1.5% on tokens"], ["GPT-5.5 %", "Using GPT-5.5"]] as const)
+    expect(withoutKnownVersions(text, [title])).toBe(text);
 });
 
 test("pose les espaces insécables sans toucher aux exemples ni aux extraits", () => {
