@@ -1,9 +1,10 @@
-import { attachItemSkill, canonicalUrl, classifyItem, importSource, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
+import { attachItemSkill, canonicalUrl, classifyItem, goneClaims, importSource, isRefreshable, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
 import type { BblEvents, LlmImage, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
 import { resolveRoute } from "../settings/agent-settings";
 import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
+import { submitMessage } from "./InboxView";
 
 const TYPOLOGY_IDS = Object.keys(TYPOLOGIES) as [string, ...string[]];
 
@@ -33,6 +34,10 @@ export async function importAndQueue(input: ImportInput, deps: ClasserDeps): Pro
   if (input.kind === "text" && input.url && (await isAnalyzing(deps.db, input.url))) {
     return { status: "error", message: "Ce contenu est en cours d'analyse : réessaie dans un instant." };
   }
+  // Une analyse en attente lirait le nouveau texte avec ce qu'elle savait de l'ancien.
+  if (input.kind === "url" && input.refresh && (await isUnfinished(deps.db, input.url))) {
+    return { status: "error", message: "L'analyse de ce contenu n'est pas finie : réessaie quand elle l'est." };
+  }
   const r = await importSource(input, {
     repo: sqlImportRepo(deps.db), fetch: deps.fetch, parseHtml: deps.parseHtml, extractPdf: deps.extractPdf,
     now: deps.now, newId: deps.newId,
@@ -53,6 +58,26 @@ const isAnalyzing = async (db: Db, url: string): Promise<boolean> => {
      WHERE t.kind = 'classify' AND t.status = 'running' AND k.canonical_url = ?`, [canonicalUrl(url)]);
   return rows.length > 0;
 };
+
+const isUnfinished = async (db: Db, url: string): Promise<boolean> => {
+  if (!URL.canParse(url)) return false;
+  const rows = await db.all(
+    `SELECT 1 FROM task_queue t JOIN knowledge_item k ON k.id = json_extract(t.payload, '$.itemId')
+     WHERE t.kind = 'classify' AND t.status IN ('queued','running','paused') AND k.canonical_url = ?`, [canonicalUrl(url)]);
+  return rows.length > 0;
+};
+
+/** Relit une page déjà importée ; rend le message à afficher. */
+export async function refreshImport(url: string, deps: ClasserDeps): Promise<{ message: string; accepted: boolean }> {
+  const r = await importAndQueue({ kind: "url", url, refresh: true }, deps);
+  if (r.status === "unchanged") return { message: submitMessage("unchanged"), accepted: true };
+  if (r.status === "error" || r.status === "unsupported") return { message: r.message, accepted: false };
+  if (r.status !== "replaced") return { message: "Ce contenu ne peut pas être relu.", accepted: false };
+  const gone = (await goneClaims(deps.db, r.item.id)).length;
+  const kept = gone === 0 ? "" : ` ${gone > 1 ? `${gone} savoirs citent` : "1 savoir cite"} un passage qui n'y est plus : `
+    + "rien n'est effacé, et seule une contradiction changera leur état.";
+  return { message: `La page a changé : l'analyse repart sur les nouveaux passages.${kept}`, accepted: true };
+}
 
 /**
  * Relance l'analyse d'un post remplacé par son fil, avec une seule tâche. Une analyse pas encore finie
@@ -150,6 +175,8 @@ export interface InboxRow {
   why: string | null;
   /** Adresse d'un post X, sous laquelle coller le fil complet. */
   threadUrl?: string;
+  /** Adresse d'une page que l'app peut relire. */
+  pageUrl?: string;
   /** Compétence de l'arbre nourrie par ce contenu. */
   skill?: string | null;
   importedAt: string;
@@ -173,7 +200,9 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
     why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry),
-    ...(isXPost(r.canonical_url as string | null) ? { threadUrl: r.canonical_url as string } : {}) }));
+    ...(isXPost(r.canonical_url as string | null) ? { threadUrl: r.canonical_url as string } : {}),
+    ...(r.canonical_url && isRefreshable(r.canonical_url as string) && (r.status === "classified" || r.status === "error")
+      ? { pageUrl: r.canonical_url as string } : {}) }));
 }
 
 /** Liens abandonnés après trois essais : aucun contenu n'a été créé, seule la tâche en garde la trace. */

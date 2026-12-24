@@ -1,4 +1,5 @@
 import type { BblEvents, ClaimStatus, LlmRoute, Provider } from "@bbl/contracts";
+import { bareQuote, normalizeForQuote } from "../extractor/quotes";
 import type { SqlDb } from "../repo";
 import { nearbyClaims, type ClaimRef } from "./candidates";
 import { corroborate, SAME_MARK } from "./corroborate";
@@ -39,6 +40,25 @@ function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
   return a.date && b.date && a.date < b.date ? { earlier: a, later: b } : { earlier: b, later: a };
 }
 
+/** Affirmations d'un contenu dont la citation n'est plus dans son texte : la page a changé depuis leur analyse. */
+export async function goneClaims(db: SqlDb, itemId: string): Promise<string[]> {
+  const rows = await db.all("SELECT c.id, c.quote, k.text FROM claim c JOIN knowledge_item k ON k.id = c.item_id WHERE c.item_id = ?", [itemId]);
+  const text = rows[0] ? normalizeForQuote(rows[0].text as string) : "";
+  return rows.filter((r) => !text.includes(bareQuote(r.quote as string))).map((r) => r.id as string);
+}
+
+/** La nouvelle version redit l'ancienne : l'ancienne reste (cours, révisions) et prend la citation actuelle. */
+async function keepOld(db: SqlDb, oldId: string, newId: string): Promise<void> {
+  const quote = (await db.all("SELECT quote FROM claim WHERE id = ?", [newId]))[0]?.quote as string | undefined;
+  if (!quote) return;
+  // La nouvelle d'abord : coupé ici, il ne reste que l'ancienne avec sa citation d'avant, jamais un doublon.
+  await db.run("DELETE FROM claim_relation WHERE from_id = ? OR to_id = ?", [newId, newId]);
+  await db.run("DELETE FROM skill_claim WHERE claim_id = ?", [newId]);
+  await db.run("DELETE FROM claim_event WHERE claim_id = ?", [newId]);
+  await db.run("DELETE FROM claim WHERE id = ?", [newId]);
+  await db.run("UPDATE claim SET quote = ? WHERE id = ?", [quote, oldId]);
+}
+
 /**
  * Relations des affirmations d'un contenu avec celles déjà connues : paires proches (code),
  * Juge de relations (LLM, par paire, ancienne puis nouvelle par date de publication),
@@ -48,13 +68,19 @@ function byDate(a: Row, b: Row): { earlier: Row; later: Row } {
  */
 export async function relateItemClaims(db: SqlDb, itemId: string,
   deps: StatusDeps & { provider: Provider; route: LlmRoute }, alreadyJudged: string[] = []) {
-  const fresh = (await loadClaims(db, "c.item_id = ? AND c.status NOT IN ('rejected','obsolete')", [itemId])).filter((c) => !alreadyJudged.includes(c.id));
+  const own = await loadClaims(db, "c.item_id = ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
+  // Seules les affirmations d'une analyse précédente peuvent avoir quitté le texte (page relue).
+  const goneIds = new Set((await goneClaims(db, itemId)).filter((id) => alreadyJudged.includes(id)));
+  const gone = own.filter((c) => goneIds.has(c.id));
+  const fresh = own.filter((c) => !alreadyJudged.includes(c.id) && !goneIds.has(c.id));
   const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
-  const byId = new Map([...fresh, ...known].map((c) => [c.id, c]));
+  const byId = new Map([...fresh, ...gone, ...known].map((c) => [c.id, c]));
   const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {
     const { earlier, later } = byDate(byId.get(o.id)!, f);
     return { old: earlier, fresh: later };
   }));
+  // Page modifiée : ce qu'elle ne dit plus, comparé à ce qu'elle dit maintenant. L'ordre est certain.
+  pairs.push(...fresh.flatMap((f) => nearbyClaims({ ...f, itemId: "" }, gone).map((o) => ({ old: byId.get(o.id)!, fresh: f }))));
   // Analyse reprise (limite d'abonnement, coupure) : une paire déjà jugée garde sa relation, que l'utilisateur a pu arbitrer depuis.
   const relations = await db.all("SELECT from_id, to_id, type, evidence FROM claim_relation", []);
   const stored = new Map(relations.map((r) => [`${r.from_id} ${r.to_id}`, { relation: r.type as Judgement["relation"], evidence: (r.evidence as string) ?? "" }]));
@@ -62,13 +88,25 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
   const again = pairs.filter(isStored).map((p) => ({ newId: p.fresh.id, oldId: p.old.id, judgement: stored.get(`${p.fresh.id} ${p.old.id}`)! }));
   const { judged, failed, usage, rateLimited } = await judgePairs(pairs.filter((p) => !isStored(p)), deps);
   let changes = 0;
-  for (const { newId, oldId, judgement } of [...again, ...judged]) {
+  const results = [...again, ...judged];
+  // Les redites d'abord : la nouvelle affirmation disparaît, avec ses autres paires.
+  const merged = new Set<string>();
+  for (const { newId, oldId, judgement } of results) {
+    if (judgement.relation !== "same" || !goneIds.has(oldId) || merged.has(newId)) continue;
+    await keepOld(db, oldId, newId);
+    merged.add(newId);
+  }
+  for (const { newId, oldId, judgement } of results) {
+    if (merged.has(newId)) continue;
     const n = byId.get(newId)!;
     const o = byId.get(oldId)!;
     // Audit B10 : sans les deux dates de publication, on ne sait pas laquelle est la plus récente ;
     // l'éditeur peut alors contester, pas rendre obsolète.
-    const laterTrust = n.trust === "A" && !(n.published && o.published) ? "B" : n.trust;
+    // Entre deux versions d'une même page, l'ordre est connu sans dates, et seule l'ancienne version est mise en cause.
+    const revision = goneIds.has(oldId) && n.itemId === o.itemId;
+    const laterTrust = !revision && n.trust === "A" && !(n.published && o.published) ? "B" : n.trust;
     const d = decide(judgement.relation, laterTrust, o.trust);
+    if (revision) delete d.newStatus;
     if (!d.stored) continue;
     // L'utilisateur a pu supprimer un des deux contenus pendant l'appel : les autres paires, déjà payées, restent à enregistrer.
     if ((await db.all("SELECT id FROM claim WHERE id IN (?, ?)", [newId, oldId])).length < 2) continue;
@@ -86,7 +124,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
       changes++;
     }
   }
-  changes += await corroborate(db, fresh.map((c) => c.id), deps);
+  changes += await corroborate(db, fresh.filter((c) => !merged.has(c.id)).map((c) => c.id), deps);
   return { pairs: pairs.length, judged: again.length + judged.length, failed, changes, usage, rateLimited };
 }
 

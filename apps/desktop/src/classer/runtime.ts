@@ -10,7 +10,7 @@ import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-q
 import { loadSettings } from "../settings/agent-settings";
 import { createVideos, type Videos } from "../video/videos";
 import { readImage } from "../images/tiles";
-import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, refreshImport, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { deleteImport } from "./delete";
 import { submitMessage, type Submission } from "./InboxView";
 
@@ -20,6 +20,8 @@ export interface Classer {
   /** Lien ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
+  /** Relit une page déjà importée. */
+  refresh(url: string): Promise<Submission>;
   /** Nouveautés des sources choisies ; rien n'est importé ni analysé. */
   watch(sources: readonly WatchSource[]): Promise<WatchResult>;
   /** Capture d'écran : découpée ici, transcrite par la file, puis importée comme un texte. */
@@ -174,6 +176,12 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     conflicts: () => listConflicts(platform.db),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),
     submit: (value) => run(toInput(value)),
+    refresh: async (url) => {
+      const result = await refreshImport(url, deps);
+      changed();
+      void kick();
+      return result;
+    },
     watch: (sources) => runWatch(sources, {
       fetch: platform.fetch, now: deps.now,
       parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),

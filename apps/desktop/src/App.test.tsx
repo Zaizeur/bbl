@@ -48,7 +48,7 @@ test("la boîte de réception affiche les imports de la chaîne", async () => {
     lessons, practices, quizzes: { load: async () => null, request: async () => {}, start: async () => {}, submit: async () => {}, draft: () => ({}), subscribe: () => () => {} },
     videos: { load: async () => null, request: async () => {}, subscribe: () => () => {} },
     list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, why: "Tu veux réduire tes coûts.", importedAt: "2026-12-23T10:00:00Z" }],
-    retry: async () => {}, remove: async () => {}, unattached: async () => 0, attach: async () => {},
+    retry: async () => {}, remove: async () => {}, refresh: async () => ({ message: "", accepted: true }), unattached: async () => 0, attach: async () => {},
     submit: async () => ({ message: "Texte trop court.", accepted: false }), submitPdf: async () => ({ message: "", accepted: true }), submitImage: async () => ({ message: "", accepted: true }), watch: async () => ({ items: [], errors: [] }), notice: () => null, subscribe: () => () => {},
     conflicts: async () => [{
       old: { id: "o", text: "Le contexte est de 200 000 tokens", quote: "q", status: "contested" as const, title: "A", domain: "a.dev", publishedAt: null },

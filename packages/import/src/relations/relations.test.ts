@@ -176,3 +176,42 @@ describe("Juge de relations et journal des statuts", () => {
     expect(deps.provider.calls).toHaveLength(0);
   });
 });
+
+describe("page relue : ce qu'elle ne dit plus face à ce qu'elle dit", () => {
+  const BEFORE = "La fenêtre de contexte de Claude Sonnet est de 200 000 tokens";
+  const AFTER = "La fenêtre de contexte de Claude Sonnet passe à un million de tokens";
+
+  async function revise(trust: "A" | "C", relation: Judgement["relation"]) {
+    const sqlite = new DatabaseSync(":memory:");
+    sqlite.exec(migration);
+    // Sans date de publication : l'ordre des deux versions d'une même page est tout de même connu.
+    sqlite.exec(`INSERT INTO source (id, kind, product, trust_level) VALUES ('s','manual','Claude','${trust}');
+      INSERT INTO knowledge_item (id, source_id, title, imported_at, text, status) VALUES ('i','s','a','2026-01-01T00:00:00Z','${AFTER}.','classified');
+      INSERT INTO claim (id, item_id, text, quote, sort, product) VALUES ('c-old','i','${BEFORE}','${BEFORE}','fact','Claude'), ('c-new','i','${AFTER}','${AFTER}','fact','Claude');
+      INSERT INTO skill (id, slug, title, typology, level) VALUES ('k','k','K','agents','beginner');
+      INSERT INTO skill_claim (skill_id, claim_id, weight) VALUES ('k','c-old',1), ('k','c-new',1);`);
+    const provider = new FakeProvider([{ agent: "relation_judge", promptVersion: JUDGE_PROMPT_VERSION,
+      input: judgeInput({ id: "c-old", text: BEFORE, date: "2026-01-01T00:00:00Z" }, { id: "c-new", text: AFTER, date: "2026-01-01T00:00:00Z" }),
+      output: { relation, evidence: "Raison." } }]);
+    let n = 0;
+    const sql = { run: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => sqlite.prepare(q).all(...p) as Record<string, unknown>[] };
+    const result = await relateItemClaims(sql, "i", { provider, route, newId: () => `e${++n}`, now: () => "2026-12-21T18:00:00Z", emit: () => {} }, ["c-old"]);
+    const claims = sqlite.prepare("SELECT id, status, quote, superseded_by AS by FROM claim ORDER BY rowid").all();
+    return { result, claims, sqlite };
+  }
+
+  test("éditeur du produit : l'ancienne devient obsolète", async () => {
+    expect((await revise("A", "replaces")).claims).toMatchObject([{ id: "c-old", status: "obsolete", by: "c-new" }, { id: "c-new", status: "current" }]);
+  });
+
+  test("autre source : l'ancienne est seulement contestée", async () => {
+    expect((await revise("C", "contradicts")).claims).toMatchObject([{ id: "c-old", status: "contested", by: null }, { id: "c-new", status: "current" }]);
+  });
+
+  test("redite : l'ancienne reste avec la citation actuelle, sans doublon", async () => {
+    const { claims, sqlite } = await revise("A", "same");
+    expect(claims).toMatchObject([{ id: "c-old", status: "current", quote: AFTER }]);
+    expect(claims).toHaveLength(1);
+    expect(sqlite.prepare("SELECT claim_id FROM skill_claim").all()).toEqual([{ claim_id: "c-old" }]);
+  });
+});
