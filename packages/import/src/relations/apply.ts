@@ -48,15 +48,18 @@ export async function goneClaims(db: SqlDb, itemId: string): Promise<string[]> {
 }
 
 /** La nouvelle version redit l'ancienne : l'ancienne reste (cours, révisions) et prend la citation actuelle. */
-async function keepOld(db: SqlDb, oldId: string, newId: string): Promise<void> {
+async function keepOld(db: SqlDb, oldId: string, newId: string): Promise<boolean> {
+  // Déjà reliée à d'autres (analyse reprise) : la retirer déferait ces liens, on la garde.
+  const linked = await db.all("SELECT 1 FROM claim_relation WHERE from_id = ? OR to_id = ? UNION ALL SELECT 1 FROM claim WHERE superseded_by = ?", [newId, newId, newId]);
+  if (linked.length > 0) return false;
   const quote = (await db.all("SELECT quote FROM claim WHERE id = ?", [newId]))[0]?.quote as string | undefined;
-  if (!quote) return;
+  if (!quote) return false;
   // La nouvelle d'abord : coupé ici, il ne reste que l'ancienne avec sa citation d'avant, jamais un doublon.
-  await db.run("DELETE FROM claim_relation WHERE from_id = ? OR to_id = ?", [newId, newId]);
   await db.run("DELETE FROM skill_claim WHERE claim_id = ?", [newId]);
   await db.run("DELETE FROM claim_event WHERE claim_id = ?", [newId]);
   await db.run("DELETE FROM claim WHERE id = ?", [newId]);
   await db.run("UPDATE claim SET quote = ? WHERE id = ?", [quote, oldId]);
+  return true;
 }
 
 /**
@@ -69,35 +72,46 @@ async function keepOld(db: SqlDb, oldId: string, newId: string): Promise<void> {
 export async function relateItemClaims(db: SqlDb, itemId: string,
   deps: StatusDeps & { provider: Provider; route: LlmRoute }, alreadyJudged: string[] = []) {
   const own = await loadClaims(db, "c.item_id = ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
-  // Seules les affirmations d'une analyse précédente peuvent avoir quitté le texte (page relue).
-  const goneIds = new Set((await goneClaims(db, itemId)).filter((id) => alreadyJudged.includes(id)));
+  const goneIds = new Set(await goneClaims(db, itemId));
   const gone = own.filter((c) => goneIds.has(c.id));
   const fresh = own.filter((c) => !alreadyJudged.includes(c.id) && !goneIds.has(c.id));
   const known = await loadClaims(db, "c.item_id <> ? AND c.status NOT IN ('rejected','obsolete')", [itemId]);
   const byId = new Map([...fresh, ...gone, ...known].map((c) => [c.id, c]));
-  const pairs = fresh.flatMap((f) => nearbyClaims(f, known).map((o) => {
-    const { earlier, later } = byDate(byId.get(o.id)!, f);
-    return { old: earlier, fresh: later };
-  }));
-  // Page modifiée : ce qu'elle ne dit plus, comparé à ce qu'elle dit maintenant. L'ordre est certain.
-  pairs.push(...fresh.flatMap((f) => nearbyClaims({ ...f, itemId: "" }, gone).map((o) => ({ old: byId.get(o.id)!, fresh: f }))));
   // Analyse reprise (limite d'abonnement, coupure) : une paire déjà jugée garde sa relation, que l'utilisateur a pu arbitrer depuis.
   const relations = await db.all("SELECT from_id, to_id, type, evidence FROM claim_relation", []);
   const stored = new Map(relations.map((r) => [`${r.from_id} ${r.to_id}`, { relation: r.type as Judgement["relation"], evidence: (r.evidence as string) ?? "" }]));
-  const isStored = (p: (typeof pairs)[number]) => stored.has(`${p.fresh.id} ${p.old.id}`);
-  const again = pairs.filter(isStored).map((p) => ({ newId: p.fresh.id, oldId: p.old.id, judgement: stored.get(`${p.fresh.id} ${p.old.id}`)! }));
-  const { judged, failed, usage, rateLimited } = await judgePairs(pairs.filter((p) => !isStored(p)), deps);
-  let changes = 0;
-  const results = [...again, ...judged];
-  // Les redites d'abord : la nouvelle affirmation disparaît, avec ses autres paires.
+  type Pair = { old: Row; fresh: Row };
+  const isStored = (p: Pair) => stored.has(`${p.fresh.id} ${p.old.id}`);
+  const judge = (list: Pair[]) => judgePairs(list.filter((p) => !isStored(p)), deps);
+
+  // Page modifiée : ce qu'elle ne dit plus, comparé à ce qu'elle dit maintenant (l'ordre est certain). Jugé en premier :
+  // une redite est fusionnée avant que la nouvelle affirmation ait la moindre autre relation.
+  const revisions = fresh.flatMap((f) => nearbyClaims({ ...f, itemId: "" }, gone).map((o) => ({ old: byId.get(o.id)!, fresh: f })));
+  const first = await judge(revisions);
   const merged = new Set<string>();
-  for (const { newId, oldId, judgement } of results) {
-    if (judgement.relation !== "same" || !goneIds.has(oldId) || merged.has(newId)) continue;
-    await keepOld(db, oldId, newId);
+  const kept = new Set<string>();
+  for (const { newId, oldId, judgement } of first.judged) {
+    if (judgement.relation !== "same" || merged.has(newId)) continue;
+    if (!(await keepOld(db, oldId, newId))) continue;
     merged.add(newId);
+    kept.add(oldId);
   }
-  for (const { newId, oldId, judgement } of results) {
-    if (merged.has(newId)) continue;
+
+  const others: Pair[] = fresh.filter((f) => !merged.has(f.id)).flatMap((f) => nearbyClaims(f, known).map((o) => {
+    const { earlier, later } = byDate(byId.get(o.id)!, f);
+    return { old: earlier, fresh: later };
+  }));
+  const second = first.rateLimited ? { judged: [], failed: [], usage: [], rateLimited: first.rateLimited } : await judge(others);
+  const pairs = [...revisions, ...others];
+  const again = pairs.filter(isStored).map((p) => ({ newId: p.fresh.id, oldId: p.old.id, judgement: stored.get(`${p.fresh.id} ${p.old.id}`)! }));
+  const judged = [...first.judged, ...second.judged];
+  const failed = [...first.failed, ...second.failed];
+  const usage = [...first.usage, ...second.usage];
+  const { rateLimited } = second;
+  let changes = 0;
+  for (const { newId, oldId, judgement } of [...again, ...judged]) {
+    // Fusionnée, ou ancienne dont la page dit toujours la même chose : rien à mettre en cause.
+    if (merged.has(newId) || (kept.has(oldId) && byId.get(newId)!.itemId === itemId)) continue;
     const n = byId.get(newId)!;
     const o = byId.get(oldId)!;
     // Audit B10 : sans les deux dates de publication, on ne sait pas laquelle est la plus récente ;

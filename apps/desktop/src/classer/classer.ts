@@ -73,7 +73,9 @@ export async function refreshImport(url: string, deps: ClasserDeps): Promise<{ m
   if (r.status === "unchanged") return { message: submitMessage("unchanged"), accepted: true };
   if (r.status === "error" || r.status === "unsupported") return { message: r.message, accepted: false };
   if (r.status !== "replaced") return { message: "Ce contenu ne peut pas être relu.", accepted: false };
-  const gone = (await goneClaims(deps.db, r.item.id)).length;
+  // Ce qui est déjà écarté ne compte pas.
+  const dead = new Set((await deps.db.all<{ id: string }>("SELECT id FROM claim WHERE item_id = ? AND status IN ('rejected','obsolete')", [r.item.id])).map((c) => c.id));
+  const gone = (await goneClaims(deps.db, r.item.id)).filter((id) => !dead.has(id)).length;
   const kept = gone === 0 ? "" : ` ${gone > 1 ? `${gone} savoirs citent` : "1 savoir cite"} un passage qui n'y est plus : `
     + "rien n'est effacé, et seule une contradiction changera leur état.";
   return { message: `La page a changé : l'analyse repart sur les nouveaux passages.${kept}`, accepted: true };
