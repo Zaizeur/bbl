@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from "react";
+import type { Submission } from "../classer/InboxView";
+
+export interface CaptureProps {
+  submit?(value: string): Promise<Submission>;
+  submitImage?(fileName: string, file: Blob): Promise<Submission>;
+  submitPdf?(fileName: string, data: Uint8Array): Promise<Submission>;
+}
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
+const supported = (f: File) => IMAGE_TYPES.includes(f.type) || isPdf(f);
+
+const isEditable = (target: EventTarget | null) =>
+  target instanceof HTMLElement && Boolean(target.closest("textarea, input, select, [contenteditable]:not([contenteditable='false'])"));
+
+/** Texte d'un glisser-déposer ou d'un collage : le lien d'abord (lignes « # » de text/uri-list ignorées). */
+function droppedText(data: DataTransfer): string {
+  const link = data.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
+  return (link ?? data.getData("text/plain")).trim();
+}
+
+/**
+ * Capture en un geste : Ctrl+K, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
+ * Rien n'est enregistré ni analysé avant « Importer » ; le presse-papiers n'est lu qu'au collage.
+ */
+export function Capture({ submit, submitImage, submitPdf }: CaptureProps) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const sending = useRef(false);
+  const ready = Boolean(submit);
+
+  /** Ajoute à la saisie en cours, sans rien écraser. */
+  const add = (more: string, added: File[]) => {
+    setOpen(true);
+    // Pendant un envoi, la saisie est sur le point d'être vidée : on n'y ajoute rien (la source reste disponible).
+    if (sending.current) {
+      if (more || added.length) setMessage("Import en cours : recommence dans un instant.");
+      return;
+    }
+    const kept = added.filter(supported);
+    setMessage(kept.length < added.length ? "Seuls les images (PNG, JPEG, WebP, GIF) et les PDF sont pris en charge." : null);
+    if (more) setText((t) => (t.trim() ? `${t.trimEnd()}\n${more}` : more));
+    if (kept.length) setFiles((f) => [...f, ...kept]);
+  };
+
+  useEffect(() => {
+    // Un glisser parti de la page elle-même (texte sélectionné) n'est pas une capture.
+    let internal = false;
+    const onDragStart = () => void (internal = true);
+    const onDragEnd = () => void (internal = false);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        add("", []);
+        field.current?.focus();
+      }
+    };
+    // Sur `window` : un écran qui traite déjà le collage (Boîte de réception) passe avant et l'emporte.
+    const onPaste = (e: ClipboardEvent) => {
+      const data = e.clipboardData;
+      if (!data || e.defaultPrevented || isEditable(e.target)) return;
+      const pasted = data.getData("text/plain").trim();
+      const images = pasted ? [] : [...data.files];
+      if (!pasted && images.length === 0) return;
+      e.preventDefault();
+      add(pasted, images);
+    };
+    const relevant = (e: DragEvent) => {
+      const types = [...(e.dataTransfer?.types ?? [])];
+      if (types.includes("Files")) return true;
+      return !internal && !isEditable(e.target) && (types.includes("text/uri-list") || types.includes("text/plain"));
+    };
+    const onDragOver = (e: DragEvent) => {
+      // Sans cela, déposer un fichier ferait quitter l'app pour l'afficher.
+      if (relevant(e)) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!relevant(e)) return;
+      e.preventDefault();
+      const data = e.dataTransfer!;
+      const dropped = [...data.files];
+      const value = dropped.length ? "" : droppedText(data);
+      if (value || dropped.length) add(value, dropped);
+    };
+    const listeners = [["dragstart", onDragStart], ["dragend", onDragEnd], ["keydown", onKey], ["paste", onPaste], ["dragover", onDragOver], ["drop", onDrop]] as [string, EventListener][];
+    for (const [type, l] of listeners) window.addEventListener(type, l);
+    return () => {
+      for (const [type, l] of listeners) window.removeEventListener(type, l);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (open) field.current?.focus();
+  }, [open]);
+
+  const cancel = () => {
+    setOpen(false);
+    setText("");
+    setFiles([]);
+    setMessage(null);
+  };
+
+  const send = async () => {
+    if (!ready || sending.current || (!text.trim() && files.length === 0)) return;
+    sending.current = true;
+    setBusy(true);
+    // Ce qui est accepté quitte la fenêtre ; le reste y reste pour réessayer.
+    let done = "";
+    let failed: string | null = null;
+    const attempt = async (action: () => Promise<Submission>) => {
+      const result = await action().catch((err: unknown) => ({ message: err instanceof Error ? err.message : String(err), accepted: false }));
+      if (result.accepted) done = result.message;
+      else failed ??= result.message;
+      return result.accepted;
+    };
+    const value = text.trim();
+    if (value && (await attempt(() => submit!(value)))) setText("");
+    for (const file of files) {
+      const ok = await attempt(async () => {
+        const name = file.name || "Image collée";
+        if (isPdf(file)) return submitPdf!(name, new Uint8Array(await file.arrayBuffer()));
+        return submitImage!(name, file);
+      });
+      if (ok) setFiles((f) => f.filter((other) => other !== file));
+    }
+    sending.current = false;
+    setBusy(false);
+    setMessage(failed ?? done);
+    if (failed === null) setOpen(false);
+  };
+
+  if (!open) {
+    return (
+      <div className="fixed right-4 bottom-4 flex max-w-md flex-col items-end gap-2">
+        {message && <p role="status" className="glass-2 rounded-lg px-3 py-2 text-sm">{message}</p>}
+        <button type="button" aria-keyshortcuts="Control+K" onClick={() => add("", [])} className="glass-2 rounded-full px-4 py-2 text-sm">
+          Capturer (Ctrl+K)
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--veil)] p-4 pt-24">
+      <form role="dialog" aria-modal="true" aria-labelledby="capture-title" className="flex w-full max-w-xl flex-col gap-3 rounded-2xl border border-white/10 bg-[var(--color-bg-1)] p-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+        onKeyDown={(e) => {
+          // Échap ferme en gardant la saisie ; « Annuler » l'efface.
+          if (e.key === "Escape") setOpen(false);
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            void send();
+          }
+        }}>
+        <h2 id="capture-title" className="text-base font-semibold">Capturer</h2>
+        <label htmlFor="capture-input" className="text-sm">Lien ou texte (tu peux aussi coller une capture ici)</label>
+        <textarea id="capture-input" ref={field} rows={5} value={text} disabled={busy} onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const images = [...e.clipboardData.files];
+            if (e.clipboardData.getData("text/plain") || images.length === 0) return;
+            e.preventDefault();
+            add("", images);
+          }}
+          className="rounded-lg bg-black/20 p-3 text-sm" />
+        {files.length > 0 && (
+          <ul aria-label="Fichiers à importer" className="flex flex-col gap-1">
+            {files.map((file, i) => (
+              <li key={i} className="flex items-center justify-between gap-3 text-sm">
+                <span>{file.name || "Image collée"}</span>
+                <button type="button" disabled={busy} onClick={() => setFiles((f) => f.filter((other) => other !== file))}
+                  aria-label={`Retirer : ${file.name || "Image collée"}`} className="rounded-lg px-2 py-1">Retirer</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-[var(--color-text-2)]">
+          Rien n'est envoyé avant « Importer ». L'analyse utilise ensuite ton abonnement Claude.
+        </p>
+        {message && <p role="alert" className="text-sm">{message}</p>}
+        {!ready && <p role="status" className="text-sm">La base locale n'est pas encore ouverte.</p>}
+        <div className="flex gap-2">
+          <button type="submit" disabled={busy || !ready || (!text.trim() && files.length === 0)} className="glass-2 rounded-lg px-4 py-2 text-sm disabled:opacity-50">
+            Importer
+          </button>
+          <button type="button" disabled={busy} onClick={cancel} className="rounded-lg px-4 py-2 text-sm">Annuler</button>
+        </div>
+      </form>
+    </div>
+  );
+}
