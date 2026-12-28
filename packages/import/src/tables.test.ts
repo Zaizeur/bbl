@@ -40,5 +40,8 @@ test("une case fusionnée sur plusieurs rangées est recopiée sur chacune", () 
   for (const line of ["Sonnet | low | 3 $", "Sonnet | medium | 3 $", "Sonnet | high | 5 $", "Haiku | sans effort"]) expect(lines).toContain(line);
   const page = extractArticle(new JSDOM(`<article><h1>Titre</h1>${prose}${table}${prose}</article>`).window.document)!;
   expect(page.unrepeated).toContain("\nmedium\n");
+  const mixed = textOf(`<table><tbody><tr><td rowspan="2">Sonnet</td><td>low</td></tr>
+    <tr><td><ul><li>note</li></ul></td></tr><tr><td>Haiku</td><td>1 $</td></tr></tbody></table>`);
+  expect(mixed.split("\n")).toContain("Haiku | 1 $");
   expect(textOf("<table><tr><td>a</td><td>b</td></tr></table>")).toContain("a | b");
 });

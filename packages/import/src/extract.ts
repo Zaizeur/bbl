@@ -57,8 +57,9 @@ function flattenRows(box: Element, repeat: boolean): boolean {
   let repeated = false;
   box.querySelectorAll("tr").forEach((row) => {
     const cells = Array.from(row.children).filter((c) => /^t[dh]$/i.test(c.tagName));
-    if (row.querySelector(LAYOUT)) return;
-    row.querySelectorAll("p, div, br").forEach((el) => el.append(" "));
+    // Une rangée de mise en page garde son texte, mais compte dans les cases qui descendent.
+    const layout = row.querySelector(LAYOUT) !== null;
+    if (!layout) row.querySelectorAll("p, div, br").forEach((el) => el.append(" "));
     const down = open.get(row.parentElement) ?? new Map<number, { text: string; left: number; width: number }>();
     open.set(row.parentElement, down);
     const line: string[] = [];
@@ -77,12 +78,13 @@ function flattenRows(box: Element, repeat: boolean): boolean {
       const width = Number(cell.getAttribute("colspan")) || 1;
       // « 0 » : jusqu'au bout du groupe.
       const rows = cell.getAttribute("rowspan") === "0" ? Infinity : Number(cell.getAttribute("rowspan")) || 1;
-      if (repeat && rows > 1) down.set(column, { text, left: rows - 1, width });
+      // Une liste ou un bloc de code n'est pas recopié.
+      if (repeat && rows > 1) down.set(column, { text: cell.querySelector(LAYOUT) ? "" : text, left: rows - 1, width });
       line.push(text);
       column += width;
     }
     for (const at of [...down.keys()].filter((k) => k >= column).sort((a, b) => a - b)) carry(at);
-    if (line.length < 2) return;
+    if (layout || line.length < 2) return;
     repeated ||= carried;
     row.textContent = line.join(" | ");
   });
