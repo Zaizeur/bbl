@@ -14,18 +14,18 @@ afterEach(() => {
 const backend = (over: Partial<UpdateBackend> = {}) => ({
   version: async () => "0.1.0",
   configured: async () => true,
-  check: vi.fn(async () => ({ version: "0.1.9", install: vi.fn(async () => {}) })),
+  check: vi.fn(async () => ({ version: "0.1.9", download: async () => {}, install: vi.fn(async () => {}) })),
   ...over,
 });
 
 test("une nouvelle version s’annonce, et s’installe seulement au clic", async () => {
   start();
   const install = vi.fn(async () => {});
-  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", download: async () => {}, install })) })} />);
   const go = await screen.findByRole("button", { name: "Mettre à jour" });
   expect(install).not.toHaveBeenCalled();
   fireEvent.click(go);
-  expect(install).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
 });
 
 test("Claude au travail : la mise à jour, qui fermerait l’app, attend qu’il ait fini", async () => {
@@ -34,29 +34,47 @@ test("Claude au travail : la mise à jour, qui fermerait l’app, attend qu’il
   let finish = () => {};
   const provider = new ClaudeCodeProvider((() => new Promise((done) => (finish = () => done({ error: "cancelled" })))) as never, { record: () => {} });
   const call = provider.call({ agent: "author", promptVersion: "p", route: { model: "sonnet", effort: "low", enabled: true }, systemPrompt: "s", input: "i", schema: z.object({}) });
-  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", download: async () => {}, install })) })} />);
   fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour" }));
   expect(await screen.findByText(/Claude travaille encore/)).toBeTruthy();
   expect(install).not.toHaveBeenCalled();
   finish();
   await call;
   fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
-  expect(install).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(install).toHaveBeenCalledOnce());
+});
+
+test("Claude se remet au travail pendant le téléchargement : l’installeur, qui ferme l’app, n’est pas lancé", async () => {
+  start();
+  const install = vi.fn(async () => {});
+  let finish = () => {};
+  let call: Promise<unknown> = Promise.resolve();
+  const provider = new ClaudeCodeProvider((() => new Promise((done) => (finish = () => done({ error: "cancelled" })))) as never, { record: () => {} });
+  const download = vi.fn(async () => {
+    call = provider.call({ agent: "author", promptVersion: "p", route: { model: "sonnet", effort: "low", enabled: true }, systemPrompt: "s", input: "i", schema: z.object({}) });
+  });
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", download, install })) })} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour" }));
+  expect(await screen.findByText(/Claude travaille encore/)).toBeTruthy();
+  expect(download).toHaveBeenCalledOnce();
+  expect(install).not.toHaveBeenCalled();
+  finish();
+  await call;
 });
 
 test("installation ratée : le bandeau reste, avec l’erreur et un nouvel essai", async () => {
   start();
   const install = vi.fn(async () => Promise.reject(new Error("signature")));
-  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", download: async () => {}, install })) })} />);
   fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour" }));
   expect((await screen.findByText(/Mise à jour impossible/)).textContent).toContain("signature");
   fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
-  expect(install).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(install).toHaveBeenCalledTimes(2));
 });
 
 test("vérification coupée : aucun appel au démarrage, le bouton reste disponible", async () => {
   start();
-  const check = vi.fn(async () => ({ version: "0.1.9", install: async () => {} }));
+  const check = vi.fn(async () => ({ version: "0.1.9", download: async () => {}, install: async () => {} }));
   const b = backend({ check });
   const first = render(<App updates={b} />);
   fireEvent.click(screen.getByRole("button", { name: "Réglages" }));

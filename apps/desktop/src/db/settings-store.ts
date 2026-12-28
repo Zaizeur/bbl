@@ -22,8 +22,8 @@ async function save(db: Db, key: string, value: string) {
 const warn = (e: unknown) => console.warn("Réglage non enregistré dans la base :", e);
 
 /**
- * À appeler avant le premier rendu : charge les réglages de la base et y reprend,
- * ceux qui n'existent encore que dans le localStorage ou dont l'écriture n'a pas abouti.
+ * À appeler avant le premier rendu : charge les réglages de la base et y reprend
+ * ceux d'avant leur arrivée en base, ou dont l'écriture n'a pas abouti.
  * Sans base (navigateur, base illisible), le localStorage continue de servir.
  */
 export async function hydrateSettings(open: () => Promise<Db>): Promise<void> {
@@ -32,9 +32,14 @@ export async function hydrateSettings(open: () => Promise<Db>): Promise<void> {
     const db = await open();
     const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM app_setting", []);
     const loaded = new Map(rows.map((r) => [r.key, r.value]));
+    // Base sans aucun réglage : elle date d'avant leur arrivée en base, tout est à reprendre (même en plusieurs lancements).
+    // Sinon, un réglage absent l'est pour de bon : le reprendre déferait la restauration d'une sauvegarde.
+    if (!SETTING_KEYS.some((key) => loaded.has(key))) {
+      for (const key of SETTING_KEYS) if (localStorage.getItem(key) !== null) localStorage.setItem(unsaved(key), "1");
+    }
     for (const key of SETTING_KEYS) {
       const old = localStorage.getItem(key);
-      if (old === null || (loaded.has(key) && !localStorage.getItem(unsaved(key)))) continue;
+      if (old === null || !localStorage.getItem(unsaved(key))) continue;
       await save(db, key, old);
       loaded.set(key, old);
     }

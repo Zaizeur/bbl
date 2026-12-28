@@ -12,8 +12,10 @@ export const saveAutoCheck = (on: boolean) => settingsStore.setItem(AUTO_KEY, on
 
 export interface AvailableUpdate {
   version: string;
-  /** Télécharge puis lance l'installeur ; sous Windows l'app se ferme et se rouvre. `percent` : null si la taille est inconnue. */
-  install: (onProgress: (percent: number | null) => void) => Promise<void>;
+  /** Sans effet si c'est déjà fait. `percent` : null si la taille est inconnue. */
+  download: (onProgress: (percent: number | null) => void) => Promise<void>;
+  /** Lance l'installeur téléchargé ; sous Windows l'app se ferme aussitôt, puis se rouvre. */
+  install: () => Promise<void>;
 }
 
 export interface UpdateBackend {
@@ -29,16 +31,20 @@ export const tauriUpdates: UpdateBackend = {
   check: async () => {
     const update = await check({ timeout: 30_000 });
     if (!update) return null;
+    let downloaded = false;
     return {
       version: update.version,
-      install: async (onProgress) => {
+      install: () => update.install(),
+      download: async (onProgress) => {
+        if (downloaded) return;
         let total = 0;
         let done = 0;
-        await update.downloadAndInstall((e) => {
+        await update.download((e) => {
           if (e.event === "Started") total = e.data.contentLength ?? 0;
           if (e.event === "Progress") done += e.data.chunkLength;
           onProgress(total ? Math.min(100, Math.round((done / total) * 100)) : null);
         });
+        downloaded = true;
       },
     };
   },
@@ -82,13 +88,17 @@ export function useUpdates(backend: UpdateBackend) {
     const update = found.current;
     if (!update) return;
     // L'installation ferme l'app sans prévenir : le travail en cours serait perdu.
-    if (claudeBusy()) {
-      setStatus({ kind: "error", message: "Claude travaille encore : installe la mise à jour quand il aura fini.", retry: update.version });
-      return;
-    }
+    const wait = () => {
+      if (claudeBusy()) setStatus({ kind: "error", message: "Claude travaille encore : installe la mise à jour quand il aura fini.", retry: update.version });
+      return claudeBusy();
+    };
+    if (wait()) return;
     setStatus({ kind: "installing", percent: null });
     try {
-      await update.install((percent) => setStatus({ kind: "installing", percent }));
+      await update.download((percent) => setStatus({ kind: "installing", percent }));
+      // Le téléchargement a duré : Claude a pu se remettre au travail.
+      if (wait()) return;
+      await update.install();
     } catch (e) {
       setStatus({ kind: "error", message: `Mise à jour impossible : ${String(e)}`, retry: update.version });
     }
