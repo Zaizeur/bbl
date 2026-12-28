@@ -68,7 +68,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
     <a key={n} href={`#preuve-${n}`} aria-label={`Source ${n}`} className="ml-1 align-super text-xs text-[var(--color-diode-blue)]">{n}</a>
   ));
   const passage = (p: Passage, i: number) => (
-    <div key={i} className="flex flex-col gap-2">
+    <div key={i} data-passage={p.text} className="flex flex-col gap-2">
       {p.before && <p className="text-[var(--color-text-2)]"><span className="font-semibold">Avant : </span>{p.before}</p>}
       <p>
         {p.before && <span className="font-semibold">Après : </span>}
@@ -118,12 +118,12 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
             </>
           );
           return known.includes(c.heading) ? (
-            <details key={c.heading}>
+            <details key={c.heading} data-passage={c.heading}>
               <summary className="cursor-pointer text-sm"><span className="font-semibold">Déjà su</span> d’après ton diagnostic : {c.heading}</summary>
               <div className="mt-4 flex flex-col gap-4">{body}</div>
             </details>
           ) : (
-            <div key={c.heading} className="mb-4 flex flex-col gap-4">
+            <div key={c.heading} data-passage={c.heading} className="mb-4 flex flex-col gap-4">
               <h3 className="font-semibold">{c.heading}</h3>
               {body}
             </div>
@@ -170,10 +170,13 @@ export interface LessonViewProps {
   diagnostic?: ReactNode;
   /** Vidéo de la compétence, entre le choix et le cours. */
   video?: ReactNode;
+  /** Passage à montrer, choisi dans la recherche. */
+  focus?: { anchor: string } | null;
+  onFocused?(): void;
 }
 
 /** Écran Leçon : choix de la compétence, puis son cours écrit. */
-export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: LessonViewProps) {
+export function LessonView({ lessons, skillId, onSelect, diagnostic, video, focus, onFocused }: LessonViewProps) {
   const [skills, setSkills] = useState<SkillChoice[] | null>(null);
   const [state, setState] = useState<LessonState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +201,20 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: Le
       stop();
     };
   }, [lessons, skillId]);
+
+  useEffect(() => {
+    if (!focus || !state?.course || state.dossier.skill.id !== skillId) return;
+    const found = [...document.querySelectorAll<HTMLElement>("[data-passage]")].find((e) => e.dataset.passage === focus.anchor);
+    if (found) {
+      // Une partie « déjà su » est repliée.
+      const folded = found.closest("details");
+      if (folded) folded.open = true;
+      found.tabIndex = -1;
+      found.scrollIntoView?.({ block: "center" });
+      found.focus({ preventScroll: true });
+    }
+    onFocused?.();
+  }, [focus, state]);
 
   const request = async (id: string) => {
     setState((s) => s && { ...s, pending: true, notice: null });

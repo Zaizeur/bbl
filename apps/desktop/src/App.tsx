@@ -16,6 +16,8 @@ import { PracticeView } from "./practice/PracticeView";
 import { DiagnosticPanel } from "./quiz/DiagnosticPanel";
 import { QuizPanel } from "./quiz/QuizPanel";
 import { createReviews } from "./review/review";
+import { Search } from "./search/Search";
+import { loadIndex } from "./search/search";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { BackupNotice, BackupSettings } from "./settings/BackupSettings";
 import { ProfileSettings } from "./settings/ProfileSettings";
@@ -55,6 +57,7 @@ const linkFinder = createLinkFinder(async () => {
 });
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
+const defaultSearch = async () => loadIndex(await openAppDb());
 const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);
 
 interface AppProps {
@@ -64,14 +67,18 @@ interface AppProps {
   checkClaude?: ClaudeCheck;
   classer?: typeof startClasser;
   saveProfile?: typeof defaultSaveProfile;
+  search?: typeof defaultSearch;
 }
 
-export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome, updates: updateBackend = tauriUpdates, saveProfile = defaultSaveProfile }: AppProps) {
+export function App({ checkClaude = defaultCheck, classer: start = startClasser, tree = defaultTree, home = defaultHome, updates: updateBackend = tauriUpdates, saveProfile = defaultSaveProfile, search = defaultSearch }: AppProps) {
   const updates = useUpdates(updateBackend);
   const [onboarding, setOnboarding] = useState(loadOnboarding);
   const [classer, setClasser] = useState<Classer | null>(null);
   const [lessonSkill, setLessonSkill] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Destination choisie dans la recherche : un nouvel objet à chaque fois, pour y retourner aussi.
+  const [treeFocus, setTreeFocus] = useState<{ id: string } | null>(null);
+  const [passage, setPassage] = useState<{ anchor: string } | null>(null);
   // La file reprend dès l'ouverture de l'app, même sans passer par la boîte de réception.
   useEffect(() => {
     if (onboarding.done) start(onboarding.profile).then(setClasser, (e: unknown) => setError(String(e)));
@@ -91,6 +98,18 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
     <>
     <AppShell
       banner={<><BackupNotice /><UpdateNotice updates={updates} /></>}
+      tools={(go) => (
+        <Search load={search}
+          openSkill={(skillId) => {
+            setTreeFocus({ id: skillId });
+            go("tree");
+          }}
+          openPassage={(skillId, anchor) => {
+            setLessonSkill(skillId);
+            setPassage({ anchor });
+            go("lesson");
+          }} />
+      )}
       render={(id, go) => {
         if (id === "settings") {
           return (
@@ -118,7 +137,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           }} />;
         }
         if (id === "tree") {
-          return <TreeView load={tree} edit={treeEdit} finder={linkFinder} onOpenCourse={(skillId) => {
+          return <TreeView load={tree} focus={treeFocus} onFocused={() => setTreeFocus(null)} edit={treeEdit} finder={linkFinder} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);
             go("lesson");
           }} onOpenProject={(skillId) => {
@@ -130,7 +149,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">
-              <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill}
+              <LessonView lessons={classer.lessons} skillId={lessonSkill} focus={passage} onFocused={() => setPassage(null)} onSelect={setLessonSkill}
                 diagnostic={lessonSkill && <DiagnosticPanel key={`DiagnosticPanel-${lessonSkill}`} quizzes={classer.quizzes} skillId={lessonSkill} />}
                 video={lessonSkill && <VideoPanel key={`VideoPanel-${lessonSkill}`} videos={classer.videos} skillId={lessonSkill} />} />
               {lessonSkill && <QuizPanel key={`QuizPanel-${lessonSkill}`} quizzes={classer.quizzes} skillId={lessonSkill} />}

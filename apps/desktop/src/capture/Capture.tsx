@@ -24,7 +24,7 @@ function droppedText(data: DataTransfer): string {
 }
 
 /** Fenêtre modale : Tab et Maj+Tab tournent entre ses champs, sans passer dans l'écran derrière. */
-function keepFocusInside(e: KeyboardEvent, dialog: HTMLElement) {
+export function keepFocusInside(e: KeyboardEvent, dialog: HTMLElement) {
   const items = dialog.querySelectorAll<HTMLElement>("textarea:not(:disabled), input:not(:disabled), button:not(:disabled)");
   const edge = items[e.shiftKey ? 0 : items.length - 1];
   // Focus retombé sur la page (clic sur un texte, bouton désactivé pendant l'envoi) : on le ramène.
@@ -34,7 +34,7 @@ function keepFocusInside(e: KeyboardEvent, dialog: HTMLElement) {
 }
 
 /**
- * Capture en un geste : Ctrl+K, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
+ * Capture en un geste : Ctrl+I, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
  * Rien n'est enregistré ni analysé avant « Importer » ; le presse-papiers n'est lu qu'au collage.
  */
 export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps) {
@@ -82,8 +82,10 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     const onKey = (e: KeyboardEvent) => {
       // Sur `window` et non sur la fenêtre : la touche arrive même quand le focus n'y est plus.
       if (e.key === "Tab" && dialog.current) keepFocusInside(e, dialog.current);
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "i") {
         e.preventDefault();
+        // La recherche est ouverte : on n'empile pas deux fenêtres.
+        if (!dialog.current && document.querySelector('[aria-modal="true"]')) return;
         add("", []);
         field.current?.focus();
       }
@@ -199,8 +201,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     return (
       <div className="fixed right-4 bottom-4 flex max-w-md flex-col items-end gap-2">
         {message && <p role="status" className="glass-2 rounded-lg px-3 py-2 text-sm">{message}</p>}
-        <button ref={trigger} type="button" aria-keyshortcuts="Control+K" onClick={() => add("", [])} className="glass-2 rounded-full px-4 py-2 text-sm">
-          Capturer (Ctrl+K)
+        <button ref={trigger} type="button" aria-keyshortcuts="Control+I" onClick={() => add("", [])} className="glass-2 rounded-full px-4 py-2 text-sm">
+          Capturer (Ctrl+I)
         </button>
       </div>
     );
