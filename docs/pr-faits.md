@@ -10,5 +10,18 @@ But : l'analyse d'une source perdait une partie de ses faits (73 % retrouvés le
 - Cours et projets : les 60 affirmations transmises sont partagées entre les sources, chacune prise du début à la fin.
   Avant, une ou deux longues docs récentes auraient pris toute la place.
 - Fichiers : extractor/prompt.ts, extractor/schema.ts, apps/desktop/src/lesson/dossier.ts. Ni contrat ni migration.
-- Mesure : 8 sources neuves, seuils fixés avant les appels. EN ATTENTE ; ne pas fusionner avant.
+- Fidélité : l'extrait est écrit avant l'affirmation, qui ne dit rien de plus que lui. Un premier essai (`extractor@5`, jamais fusionné)
+  ajoutait trop souvent une date ou une cause prise dans une phrase voisine.
+- Mesure (Sonnet 5.6 medium, juge Opus 5.6 à l'aveugle, 105 appels, seuils écrits avant les appels), `extractor@4` puis `extractor@6` :
+
+| Sur 8 sources, 156 faits attendus | @4 | @6 |
+| --- | --- | --- |
+| Faits retrouvés | 52 % | 84 % |
+| Erreurs plantées relevées | 5 sur 16 | 16 sur 16 |
+| Citations exactes | 100 % | 100 % |
+| Affirmations fidèles à leur extrait (4 sources jamais vues) | 77 % (76 %) | 97 % (95 %) |
+| Coût moyen par import | 0,034 $ | 0,051 $ |
+
+- À savoir : sur des billets d'opinion, environ une affirmation sur sept est une anecdote sans grand intérêt (2 % sur les 8 autres sources).
+  Les 8 sources avaient déjà servi à juger `extractor@5` : le rappel de @6 confirme le sien (82 %), il ne le prouve pas à neuf.
 - Limite : au-delà de 60 000 caractères, un texte est toujours coupé.
