@@ -70,6 +70,7 @@ test("plusieurs liens, un par ligne, sont importés un par un", async () => {
   await api.submit(`${X}\n${X} `);
   expect(sqlite.prepare("SELECT count(*) AS n FROM knowledge_item").get()).toEqual({ n: 0 });
   expect(await api.submit("https://blog.example.com/c\nhttps://youtu.be/abc")).toMatchObject({ accepted: false, message: expect.stringContaining("https://youtu.be/abc : ") });
+  expect(await api.submit(" \n ")).toMatchObject({ accepted: false });
 });
 
 test("un import prévient les écrans tout de suite, sans attendre la fin de l'analyse", async () => {

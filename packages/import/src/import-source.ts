@@ -162,7 +162,9 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   // Les nouveaux passages ne datent pas de la première version : sans date plus récente sur la page, elle devient inconnue (et le reste),
   // sinon une affirmation plus ancienne qu'eux pourrait les rendre obsolètes.
   const date = found.extracted?.publishedAt ?? null;
-  const publishedAt = date && existing.publishedAt && date > existing.publishedAt ? date : null;
+  // Un dépôt GitHub donne la date du dernier changement de son README : après une lecture manquée, elle peut revenir.
+  const since = existing.publishedAt ?? (/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(url) ? existing.importedAt : null);
+  const publishedAt = date && since && date > since ? date : null;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };

@@ -152,7 +152,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
 
   const submit = async (value: string): Promise<Submission> => {
     const urls = [...new Set(value.trim().split(/\s*\n\s*/).filter(Boolean))];
-    if (!urls.every((u) => /^https?:\/\/\S+$/i.test(u))) return run(toInput(value));
+    if (!urls.length || !urls.every((u) => /^https?:\/\/\S+$/i.test(u))) return run(toInput(value));
     if (urls.length === 1) return run({ kind: "url", url: urls[0]! });
     let failed: string | null = null;
     for (const url of urls) {
