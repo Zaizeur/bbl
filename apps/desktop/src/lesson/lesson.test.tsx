@@ -315,6 +315,17 @@ test("le Vérificateur reçoit chaque élément numéroté, avec ses preuves et 
   expect(input).toContain("[S1] Schéma « Un préfixe réutilisé »");
 });
 
+test("une affirmation citée reste une preuve quand le dossier grossit après l'écriture", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const { course } = checkCourse(draft(), d);
+  const extra = (n: number, name: string) => Array.from({ length: n }, (_, i) => ({ ...d.claims[0]!, id: `${name}${i}`, text: `Autre fait ${name}${i}.` }));
+  const grown = { ...d, claims: [...extra(4, "avant"), ...d.claims, ...extra(70, "apres")] };
+  expect(usableClaims(grown).some((c) => c.id === "c1")).toBe(false);
+  const input = buildVerifierInput(course, grown);
+  expect(input).toContain("A61 Le cache réutilise un préfixe.");
+  expect(input).toContain("[P2] Le début du prompt est réutilisé. Exemple : Consignes d'abord (preuves : A61)");
+});
+
 test("retire un point interdit, marque un passage non confirmé et l'écarte du quiz", async () => {
   const d = (await loadDossier(database().db, "cache"))!;
   const base = checkCourse(draft(), d).course;

@@ -61,7 +61,7 @@ const Side = ({ claim }: { claim: ConflictSide }) => (
 
 function CourseText({ course, dossier: d, known }: { course: Course; dossier: Dossier; known: string[] }) {
   const refs = references(course, d);
-  const toTest = new Set(usableClaims(d).filter((c) => c.status === "to_test").map((c) => c.id));
+  const toTest = new Set(d.claims.filter((c) => c.status === "to_test").map((c) => c.id));
   const obsolete = d.claims.filter((c) => c.status === "obsolete");
 
   const links = (p: Proof) => refs.of(p).map((n) => (

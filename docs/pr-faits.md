@@ -9,7 +9,8 @@ But : l'analyse d'une source perdait une partie de ses faits (73 % retrouvés le
 - Schéma de sortie : 40 au plus, pour qu'un léger dépassement ne fasse pas tout perdre.
 - Cours et projets : les 60 affirmations transmises sont partagées entre les sources, chacune prise du début à la fin.
   Avant, une ou deux longues docs récentes auraient pris toute la place.
-- Fichiers : extractor/prompt.ts, extractor/schema.ts, apps/desktop/src/lesson/dossier.ts. Ni contrat ni migration.
+- Un cours déjà écrit se juge sur le statut de ses affirmations, plus sur ce choix de 60, qui bouge avec le dossier.
+- Fichiers : extractor/prompt.ts, extractor/schema.ts ; dossier.ts, verify.ts, LessonView.tsx, quiz.ts. Ni contrat ni migration.
 - Fidélité : l'extrait est écrit avant l'affirmation, qui ne dit rien de plus que lui. Un premier essai (`extractor@5`, jamais fusionné)
   ajoutait trop souvent une date ou une cause prise dans une phrase voisine.
 - Mesure (Sonnet 5.6 medium, juge Opus 5.6 à l'aveugle, 105 appels, seuils écrits avant les appels), `extractor@4` puis `extractor@6` :

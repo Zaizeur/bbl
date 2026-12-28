@@ -37,8 +37,9 @@ const MAX_CLAIMS = 60;
 
 export const isUsable = (c: DossierClaim) => c.status === "current" || c.status === "to_test";
 /**
- * Affirmations que le cours peut enseigner, les plus récentes d'abord. Au-delà du plafond, la place est partagée entre
- * les sources et chacune est échantillonnée du début à la fin : une longue doc récente n'efface pas les autres.
+ * Affirmations transmises pour écrire un cours ou un projet, les plus récentes d'abord. Au-delà du plafond, la place est
+ * partagée entre les sources et chacune est échantillonnée du début à la fin : une longue doc récente n'efface pas les autres.
+ * Le choix change avec le dossier : pour un contenu déjà écrit, se fier au statut (`isUsable`), pas à cette liste.
  */
 export function usableClaims(d: Dossier): DossierClaim[] {
   const usable = d.claims.filter(isUsable);
@@ -150,4 +151,4 @@ export function overlaps(a: string, b: string): boolean {
 
 /** Un extrait qui recoupe un point à ne pas affirmer, sans qu'une affirmation sûre couvre le même endroit. */
 export const isBlockedQuote = (quote: string, d: Dossier) =>
-  excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !usableClaims(d).some((c) => overlaps(quote, c.quote));
+  excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !d.claims.some((c) => isUsable(c) && overlaps(quote, c.quote));
