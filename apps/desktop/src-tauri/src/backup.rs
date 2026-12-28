@@ -57,8 +57,9 @@ async fn horodatage(format: &'static str) -> Result<String, String> {
 async fn copier(source: &Path, cible: &Path) -> Result<(), String> {
     let mut db = ouvrir(source).await?;
     let target = cible.to_str().ok_or("Chemin illisible.")?;
-    sqlx::query("VACUUM INTO ?").bind(target).execute(&mut db).await.map_err(erreur)?;
-    db.close().await.map_err(erreur)
+    let copie = sqlx::query("VACUUM INTO ?").bind(target).execute(&mut db).await.map_err(erreur);
+    db.close().await.map_err(erreur)?;
+    copie.map(|_| ())
 }
 
 /// Ne garde que les plus récentes (le nom porte la date).
@@ -88,8 +89,9 @@ async fn avant_mise_a_jour(dir: &Path, connues: usize) -> Result<(), String> {
         return Ok(());
     }
     let mut db = ouvrir(&base).await?;
-    let appliquees = versions_appliquees(&mut db).await?.len();
+    let lues = versions_appliquees(&mut db).await;
     db.close().await.map_err(erreur)?;
+    let appliquees = lues?.len();
     if appliquees == 0 || appliquees >= connues {
         return Ok(());
     }
@@ -144,13 +146,24 @@ async fn contenu(db: &mut SqliteConnection) -> Result<Contenu, String> {
 
 /// Intègre, faite par cette version de BBL ou une plus ancienne, et sans rien d'ajouté au schéma.
 async fn verifier(fichier: &Path, migrations: &[(i64, &'static str)]) -> Result<Contenu, String> {
+    let mut db = ouvrir(fichier).await.map_err(|_| ILLISIBLE.to_string())?;
+    let resultat = inspecter(&mut db, migrations).await;
+    // Fermée dans tous les cas : sous Windows, un fichier encore ouvert ne peut être ni effacé ni renommé.
+    db.close().await.map_err(erreur)?;
+    let resume = resultat?;
+    // Même mode que la base créée par l'app ; la fermeture vide le journal dans le fichier.
+    let options = SqliteConnectOptions::new().filename(fichier).journal_mode(SqliteJournalMode::Wal);
+    SqliteConnection::connect_with(&options).await.map_err(erreur)?.close().await.map_err(erreur)?;
+    Ok(resume)
+}
+
+async fn inspecter(db: &mut SqliteConnection, migrations: &[(i64, &'static str)]) -> Result<Contenu, String> {
     let illisible = |_| ILLISIBLE.to_string();
-    let mut db = ouvrir(fichier).await.map_err(illisible)?;
-    let sain: String = sqlx::query_scalar("PRAGMA quick_check(1)").fetch_one(&mut db).await.map_err(|_| ILLISIBLE.to_string())?;
+    let sain: String = sqlx::query_scalar("PRAGMA quick_check(1)").fetch_one(&mut *db).await.map_err(|_| ILLISIBLE.to_string())?;
     if sain != "ok" {
         return Err(ILLISIBLE.into());
     }
-    let appliquees = versions_appliquees(&mut db).await.map_err(illisible)?;
+    let appliquees = versions_appliquees(db).await.map_err(illisible)?;
     if appliquees.len() > migrations.len() {
         return Err("Cette sauvegarde vient d'une version plus récente de BBL. Mets BBL à jour, puis réessaie.".into());
     }
@@ -162,15 +175,10 @@ async fn verifier(fichier: &Path, migrations: &[(i64, &'static str)]) -> Result<
         }
         sqlx::raw_sql(AssertSqlSafe(*sql)).execute(&mut reference).await.map_err(erreur)?;
     }
-    if appliquees.is_empty() || schema(&mut db).await.map_err(illisible)? != schema(&mut reference).await? {
+    if appliquees.is_empty() || schema(db).await.map_err(illisible)? != schema(&mut reference).await? {
         return Err(ILLISIBLE.into());
     }
-    let resume = contenu(&mut db).await.map_err(illisible)?;
-    // Même mode que la base créée par l'app ; la fermeture vide le journal dans le fichier.
-    let options = SqliteConnectOptions::new().filename(fichier).journal_mode(SqliteJournalMode::Wal);
-    db.close().await.map_err(erreur)?;
-    SqliteConnection::connect_with(&options).await.map_err(erreur)?.close().await.map_err(erreur)?;
-    Ok(resume)
+    contenu(db).await.map_err(illisible)
 }
 
 /// Copie le fichier choisi à côté de la base et vérifie la copie : c'est elle, et elle seule, qui sera installée.
