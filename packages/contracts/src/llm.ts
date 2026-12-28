@@ -26,7 +26,7 @@ export type Preset = z.infer<typeof Preset>;
 
 const r = (model: Model, effort: Effort, enabled = true): LlmRoute => ({ model, effort, enabled });
 
-/** Préréglages Économe / Équilibré (défaut) / Qualité max, repris du tableau de la spec. Auteur Équilibré : medium, mesuré le 24 déc. 2026 (docs/pr-auteur.md). */
+/** Préréglages Économe / Équilibré (défaut) / Qualité max, repris du tableau de la spec. Auteur Équilibré : medium, mesuré le 24 déc. 2026 (docs/pr-auteur.md). Correcteur Équilibré : Sonnet, mesuré le 28 déc. 2026 (docs/pr-correcteur-sonnet.md). */
 export const PRESETS: Record<Preset, Record<AgentId, LlmRoute>> = {
   economy: {
     extractor: r("haiku", "medium"),
@@ -44,7 +44,7 @@ export const PRESETS: Record<Preset, Record<AgentId, LlmRoute>> = {
     web_verifier: r("sonnet", "low"),
     author: r("sonnet", "medium"),
     pedagogy_verifier: r("sonnet", "low"),
-    grader: r("haiku", "low"),
+    grader: r("sonnet", "low"),
     designer: r("sonnet", "high"),
     reviewer: r("sonnet", "medium"),
   },
