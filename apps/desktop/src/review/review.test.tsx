@@ -108,7 +108,7 @@ test("pendant l'enregistrement, la réponse est figée, même après avoir relan
   const { db } = await setup([choice("a")]);
   const real = createReviews(async () => db, () => LATER);
   let release = () => {};
-  const slow = new Promise<void>((done) => (release = done));
+  const slow = new Promise<undefined>((done) => (release = () => done(undefined)));
   render(<ReviewPanel reviews={{ load: real.load, answer: () => slow }} />);
   fireEvent.click(await screen.findByRole("button", { name: "Réviser (1)" }));
   fireEvent.click(screen.getByRole("radio", { name: "faux un" }));
@@ -142,4 +142,32 @@ test("réponse écrite en révision : sans appel, la personne voit la réponse a
   fireEvent.click(screen.getByRole("button", { name: "J’avais faux" }));
   expect(await screen.findByText(/0 sur 1 juste/)).toBeTruthy();
   expect(cards(sqlite)[0]).toMatchObject({ lapses: 1 });
+});
+
+test("difficile ou facile : la même révision est replanifiée plus tôt ou plus tard, comptée une fois", async () => {
+  const { sqlite, db } = await setup([choice("a"), choice("b"), choice("c")]);
+  const reviews = createReviews(async () => db, () => LATER);
+  const due = (await reviews.load()).due;
+  const regrade = await Promise.all(due.map((d) => reviews.answer(d.cardId, d.question, 0)));
+  await regrade[0]!("hard");
+  await regrade[2]!("easy");
+  const [hard, good, easy] = cards(sqlite).map((c) => Date.parse(c.dueAt));
+  expect(hard).toBeLessThan(good!);
+  expect(good).toBeLessThan(easy!);
+  expect(cards(sqlite).map((c) => c.lapses)).toEqual([0, 0, 0]);
+});
+
+test("à l'écran, une bonne réponse peut être dite facile ; une fausse non", async () => {
+  const { sqlite, db } = await setup([choice("a"), choice("b")]);
+  render(<ReviewPanel reviews={createReviews(async () => db, () => LATER)} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Réviser (2)" }));
+  fireEvent.click(screen.getByRole("radio", { name: "juste" }));
+  fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+  const before = await screen.findByRole("button", { name: "C’était facile" }).then((b) => [b, cards(sqlite)[0]!.dueAt] as const);
+  await act(async () => fireEvent.click(before[0]));
+  expect(Date.parse(cards(sqlite)[0]!.dueAt)).toBeGreaterThan(Date.parse(before[1]));
+  fireEvent.click(screen.getByRole("radio", { name: "faux un" }));
+  fireEvent.click(screen.getByRole("button", { name: "Valider" }));
+  expect(await screen.findByText("✗ Faux")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "C’était facile" })).toBeNull();
 });

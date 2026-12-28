@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { displayOrder, isCorrect, type Answer } from "../quiz/quiz";
 import { Asked, Corrected } from "../quiz/QuizPanel";
+import type { Grade } from "../mastery/schedule";
 import { GlassPanel } from "../ui/GlassPanel";
-import type { DueQuestion, Review, Reviews } from "./review";
+import type { DueQuestion, Regrade, Review, Reviews } from "./review";
 
 const buttonClass = "self-start rounded-lg px-4 py-2 text-sm glass-2 disabled:opacity-50";
 const muted = "text-sm text-[var(--color-text-2)]";
@@ -14,6 +15,8 @@ interface Session {
   answer: Answer | undefined;
   corrected: boolean;
   right: number;
+  /** Présent après une bonne réponse choisie ou ordonnée : la dire difficile ou facile. */
+  regrade?: Regrade;
 }
 
 /** Questions dues par compétence, la plus en retard d'abord. */
@@ -41,13 +44,13 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
   const short = current?.question.kind === "short";
   // Une réponse écrite s'affiche à côté de la réponse attendue avant d'être notée par la personne.
   const reveal = () => setSession((s) => s && { ...s, corrected: true });
-  const selfGrade = async (ok: boolean) => {
+  const selfGrade = async (grade: Grade) => {
     if (!current || given === undefined) return;
     setError(null);
     setSaving(true);
     try {
-      await reviews.answer(current.cardId, current.question, given, ok);
-      setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, right: s.right + Number(ok) } : s);
+      await reviews.answer(current.cardId, current.question, given, grade);
+      setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, right: s.right + Number(grade !== "again") } : s);
       if (session.at + 1 === session.questions.length) void refresh();
     } catch (e) {
       setError(`Réponse non enregistrée : ${String(e)}`);
@@ -60,10 +63,10 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
     setError(null);
     setSaving(true);
     try {
-      await reviews.answer(current.cardId, current.question, given);
+      const regrade = await reviews.answer(current.cardId, current.question, given);
       const ok = isCorrect(current.question, given);
       // La révision a pu être arrêtée et relancée entre-temps.
-      setSession((s) => s && !s.corrected && s.questions === session.questions && s.at === session.at ? { ...s, answer: given, corrected: true, right: s.right + Number(ok) } : s);
+      setSession((s) => s && !s.corrected && s.questions === session.questions && s.at === session.at ? { ...s, answer: given, corrected: true, right: s.right + Number(ok), regrade } : s);
     } catch (e) {
       setError(`Réponse non enregistrée : ${String(e)}`);
     } finally {
@@ -71,8 +74,23 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
     }
   };
   const next = () => {
-    setSession((s) => s && { ...s, at: s.at + 1, answer: undefined, corrected: false });
+    setSession((s) => s && { ...s, at: s.at + 1, answer: undefined, corrected: false, regrade: undefined });
     if (session && session.at + 1 === session.questions.length) void refresh();
+  };
+  const nextAs = async (grade: "hard" | "easy") => {
+    if (!session?.regrade) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await session.regrade(grade);
+      // La révision a pu être arrêtée et relancée entre-temps.
+      setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, regrade: undefined } : s);
+      if (session.at + 1 === session.questions.length) void refresh();
+    } catch (e) {
+      setError(`Note non enregistrée : ${String(e)}`);
+    } finally {
+      setSaving(false);
+    }
   };
   const close = () => {
     setSession(null);
@@ -107,16 +125,31 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
           {session.corrected
             ? <Corrected key={current.cardId} q={current.question} answer={session.answer} sources={current.sources} />
             : <fieldset disabled={saving}><Asked key={current.cardId} q={current.question} answer={session.answer} onAnswer={(answer) => setSession({ ...session, answer })} /></fieldset>}
-          <div className="flex gap-2">
+          {session.corrected && (short || session.regrade) && (
+            <p className={muted}>Plus c’était facile, plus la question reviendra tard.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
             {short && session.corrected ? (
               <>
-                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade(true)}>J’avais juste</button>
-                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade(false)}>J’avais faux</button>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade("good")}>J’avais juste</button>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade("hard")}>Juste, avec peine</button>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade("easy")}>Juste et facile</button>
+                <button type="button" className={buttonClass} disabled={saving} onClick={() => void selfGrade("again")}>J’avais faux</button>
               </>
             ) : short ? (
               <button type="button" className={buttonClass} disabled={typeof given !== "string" || !given.trim()} onClick={reveal}>Voir la réponse attendue</button>
             ) : session.corrected
-              ? <button type="button" className={buttonClass} onClick={next}>{session.at + 1 < session.questions.length ? "Question suivante" : "Voir le bilan"}</button>
+              ? (
+                <>
+                  <button type="button" className={buttonClass} disabled={saving} onClick={next}>{session.at + 1 < session.questions.length ? "Question suivante" : "Voir le bilan"}</button>
+                  {session.regrade && (
+                    <>
+                      <button type="button" className={buttonClass} disabled={saving} onClick={() => void nextAs("hard")}>C’était difficile</button>
+                      <button type="button" className={buttonClass} disabled={saving} onClick={() => void nextAs("easy")}>C’était facile</button>
+                    </>
+                  )}
+                </>
+              )
               : <button type="button" className={buttonClass} disabled={saving || given === undefined} onClick={() => void submit()}>Valider</button>}
             <button type="button" className={buttonClass} onClick={close}>Arrêter</button>
           </div>
