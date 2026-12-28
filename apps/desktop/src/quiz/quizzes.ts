@@ -318,9 +318,10 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       input: buildGradeInput(items, explain), schema: GradeDraft,
     });
     if (!res.ok) {
+      // Limite d'abonnement et panne comprises : sans réponse écrite, le score est déjà connu.
+      if (items.length === 0) return withoutNotes();
       if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
-      if (res.error === "cli_error") return { status: "failed", message: res.message };
-      return items.length === 0 ? withoutNotes() : giveUp(res.message);
+      return res.error === "cli_error" ? { status: "failed", message: res.message } : giveUp(res.message);
     }
     const grades = toGrades(res.value, items);
     if (!grades) return giveUp("Correction incomplète : renvoie tes réponses.");

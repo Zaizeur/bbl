@@ -365,6 +365,14 @@ test("sans erreur raisonnée, aucun appel ; et une panne du Correcteur ne retien
   await failing.kick();
   expect(failing.calls).toHaveLength(2);
   expect((await failing.quizzes.load("cache"))!.result).toMatchObject({ score: 0, notes: {} });
+
+  const limited = setup([OK(draft()), { ok: false, error: "rate_limited", message: "", resumeAt: "2999-01-01T05:00:00Z" }]);
+  await limited.quizzes.request("cache");
+  await limited.kick();
+  const d = (await limited.quizzes.load("cache"))!;
+  await limited.quizzes.submit("cache", d.quizId!, { [d.questions[0]!.id]: 1 }, { [d.questions[0]!.id]: "Parce que." });
+  await limited.kick();
+  expect((await limited.quizzes.load("cache"))!).toMatchObject({ grading: false, result: { score: 0 } });
 });
 
 test.each([[true, 1], [false, 5 / 6]])("note contestée (%s) : une relecture, une seule fois, score et carte suivent", async (accepted, score) => {
