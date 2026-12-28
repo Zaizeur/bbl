@@ -213,7 +213,7 @@ test("un contenu long est lu en plusieurs fois, puis sa suite à la demande", as
   provider.call = (async (req: { agent: string; input: string }) => {
     if (req.agent !== "extractor") throw new Error("inattendu");
     calls++;
-    const quote = /Le réglage numéro \d+ vaut \d+ jetons\./.exec(req.input.slice(req.input.lastIndexOf("<contenu>")))![0];
+    const quote = /Le réglage numéro \d+ vaut \d+ jetons\./.exec(req.input.slice(req.input.lastIndexOf("Auteur :")))![0];
     return { ok: true, attempts: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, durationMs: 0 }, value: {
       summary: "Résumé", claims: [{ quote, text: quote, sort: "fact", product: null }], typology: "agents_tools", links: [],
       skill: { existing: false, slug: "reglages", title: "Réglages", level: "beginner" }, relevance: { profile: 3, actionability: 3, why: "Utile" } } };
