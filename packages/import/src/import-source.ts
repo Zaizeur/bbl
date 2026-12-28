@@ -168,7 +168,8 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   const since = existing.publishedAt ?? (/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(url) ? existing.importedAt : null);
   const newer = date && since && date > since ? date : null;
   // Même page, tableaux mieux lus qu'à l'import (cases séparées) : sa date reste bonne.
-  const publishedAt = sameWords(text, existing.text) ? existing.publishedAt ?? newer : newer;
+  const layoutOnly = [text, found.extracted?.unrepeated].some((t) => t !== undefined && sameWords(t, existing.text));
+  const publishedAt = layoutOnly ? existing.publishedAt ?? newer : newer;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   const previousText = await deps.repo.readText(existing);
   await deps.repo.replaceItemText(existing, item);

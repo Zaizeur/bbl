@@ -219,6 +219,9 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
       {state.grading && <p role="status" className="text-sm">Correction en cours : Claude lit tes réponses. Tu peux changer d’écran.</p>}
       {(error ?? state.notice) && <p role="alert" className="text-sm">{error ?? state.notice}</p>}
       {state.expired && !state.pending && <p className="text-sm">Les sources de ce quiz ont changé : il en faut un autre.</p>}
+      {state.updated > 0 && !state.expired && !state.pending && (
+        <p className="text-sm">{state.updated > 1 ? `${state.updated} passages du cours ont été mis à jour` : "Un passage du cours a été mis à jour"} depuis ce quiz : il ne porte pas dessus.{result?.passed ? " Ta réussite reste acquise." : ""}</p>
+      )}
       {result && (
         <p role="status">
           {percent(result.score)} de bonnes réponses. {result.passed
@@ -226,7 +229,7 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
             : `Il faut ${percent(PASS_SCORE)}. Lis les explications, puis passe un autre quiz : il insistera sur ce que tu as raté.`}
         </p>
       )}
-      {!ready && (
+      {(!ready || (state.updated > 0 && !open)) && (
         <button type="button" disabled={state.pending} className={buttonClass} onClick={() => void write()}>
           {quizId === null ? "Préparer le quiz" : "Préparer un autre quiz"}
         </button>

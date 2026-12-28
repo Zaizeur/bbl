@@ -230,6 +230,7 @@ export function PracticeView({ practices, skillId, onSelect }: PracticeViewProps
               {state.folder ? "Ouvrir le dossier" : "Choisir l’emplacement du dossier"}
             </button>
             <p className={muted}>BBL lit tes fichiers mais n’exécute jamais rien. Ce que tu lances toi-même s’exécute avec tes droits : relis une commande avant de la taper.</p>
+            {project.testbed && <p className={muted}>Le fichier regles.md arrive dans le dossier une fois ton « avant » enregistré, puis « Vérifier » : la première mesure reste honnête.</p>}
           </div>
           <Steps project={project} results={steps} />
           <div className="flex flex-col gap-2">

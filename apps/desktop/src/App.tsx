@@ -22,6 +22,7 @@ import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { SourcesView } from "./sources/SourcesView";
 import { openAppDb } from "./db/app-db";
+import { DatabaseNotice } from "./db/DatabaseNotice";
 import { createKeep, type Keep } from "./db/keep";
 import { loadSettings, resolveRoute } from "./settings/agent-settings";
 import { createLinkFinder } from "./tree/link-finder";
@@ -90,7 +91,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
   return (
     <>
     <AppShell
-      banner={<><BackupNotice /><UpdateNotice updates={updates} /></>}
+      banner={<><DatabaseNotice /><BackupNotice /><UpdateNotice updates={updates} /></>}
       render={(id, go) => {
         if (id === "settings") {
           return (
