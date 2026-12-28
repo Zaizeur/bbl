@@ -24,7 +24,7 @@ export function SkillActions({ skill, others, retire, merge, onDone }: SkillActi
       else await retire(skill.id);
       onDone(asked === "merge" ? into : null);
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
       setBusy(false);
     }
   };
