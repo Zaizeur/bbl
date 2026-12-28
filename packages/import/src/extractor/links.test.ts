@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { SqlDb } from "../repo";
-import { linkSkill } from "./links";
+import { linkSkill, setLink } from "./links";
 
 let sqlite: DatabaseSync;
 let db: SqlDb;
@@ -53,5 +53,33 @@ describe("linkSkill", () => {
   test("compétence absente : rien", async () => {
     await linkSkill(db, "inconnu", [near("a")]);
     expect(edges()).toEqual([]);
+  });
+});
+
+describe("setLink", () => {
+  test("pose, inverse, change de type et retire le lien d'une paire", async () => {
+    await setLink(db, "B", "A", "needed_first");
+    expect(edges()).toEqual(["AprerequisiteB"]);
+    await setLink(db, "B", "A", "builds_on_this");
+    expect(edges()).toEqual(["BprerequisiteA"]);
+    await setLink(db, "B", "A", "neighbor");
+    await setLink(db, "B", "A", "neighbor");
+    expect(edges()).toEqual(["BneighborA"]);
+    // Une fusion peut laisser plusieurs liens sur la même paire.
+    sqlite.exec("INSERT INTO skill_edge VALUES ('A','B','prerequisite'), ('A','B','neighbor'), ('A','B','variant_of')");
+    await setLink(db, "A", "B", "builds_on_this");
+    expect(edges()).toEqual(["AprerequisiteB", "Avariant_ofB"]);
+    await setLink(db, "A", "B", null);
+    expect(edges()).toEqual(["Avariant_ofB"]);
+  });
+
+  test("refuse la boucle, soi-même et une compétence disparue, sans rien changer", async () => {
+    await setLink(db, "B", "A", "needed_first");
+    await setLink(db, "C", "B", "needed_first");
+    await setLink(db, "A", "C", "neighbor");
+    await expect(setLink(db, "A", "C", "needed_first")).rejects.toThrow("boucle");
+    await expect(setLink(db, "A", "A", "neighbor")).rejects.toThrow("elle-même");
+    await expect(setLink(db, "A", "Z", "neighbor")).rejects.toThrow("introuvable");
+    expect(edges()).toEqual(["AneighborC", "AprerequisiteB", "BprerequisiteC"]);
   });
 });
