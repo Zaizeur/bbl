@@ -188,7 +188,8 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     for (const c of conflicts) {
       if (verifications.has(pairKey(c))) continue;
       const saved = await keep.read<{ at: number; result: Verification }>(verifKey(c));
-      if (saved && clock.now() - saved.at < WEB_ANSWER_MS) verifications.set(pairKey(c), saved.result);
+      // Une demande lancée pendant la lecture l'emporte.
+      if (saved && clock.now() - saved.at < WEB_ANSWER_MS && !verifications.has(pairKey(c))) verifications.set(pairKey(c), saved.result);
     }
     return conflicts;
   };

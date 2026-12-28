@@ -22,11 +22,21 @@ export function createLinkFinder(
   propose: () => Promise<LinkProposals>, refuse: (one: string, other: string) => Promise<void>, store?: LinkStore,
 ): LinkFinder {
   let current: LinkProposals | Promise<LinkProposals> | null = null;
-  const drop = (one: string, other: string) => {
+  const restore = async () => {
+    const saved = current ? null : await store?.read();
+    // Un appel lancé pendant la lecture l'emporte.
+    if (saved && !current) current = saved;
+  };
+  const forget = (one: string, other: string) => {
     if (!current || current instanceof Promise || current.status !== "done") return;
     const same = (p: LinkProposal) => (p.fromId === one && p.toId === other) || (p.fromId === other && p.toId === one);
     current = { ...current, proposals: current.proposals.filter((p) => !same(p)) };
     store?.write(current);
+  };
+  /** Avant la fin de la reprise, la paire est retirée des propositions gardées. */
+  const drop = (one: string, other: string) => {
+    if (current || !store) return forget(one, other);
+    void restore().then(() => forget(one, other), () => {});
   };
   return {
     current: () => current,
@@ -43,11 +53,7 @@ export function createLinkFinder(
       current = call;
       return call;
     },
-    restore: async () => {
-      const saved = current ? null : await store?.read();
-      // Un appel lancé pendant la lecture l'emporte.
-      if (saved && !current) current = saved;
-    },
+    restore,
     ignore: async (p) => {
       await refuse(p.fromId, p.toId);
       drop(p.fromId, p.toId);
