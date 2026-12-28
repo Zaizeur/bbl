@@ -135,7 +135,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
             ))}
           </p>
           {edit && finder && !tree.demo && tree.skills.length > 1 && (
-            <LinkProposalsPanel tree={tree} finder={finder} link={edit.link} onLinked={reload} />
+            <LinkProposalsPanel tree={tree} finder={finder} link={edit.link} reload={reload} />
           )}
         </GlassPanel>
         <GlassPanel className="!p-4" aria-label="Compétence choisie">

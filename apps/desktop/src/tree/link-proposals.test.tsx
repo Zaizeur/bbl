@@ -19,7 +19,7 @@ function setup(propose: () => Promise<LinkProposals>) {
   });
   const finder = createLinkFinder(propose);
   const show = () => render(<TreeView load={async () => ({ ...tree })} Graph={() => null} finder={finder} edit={{ retire: async () => {}, merge: async () => {}, link }} />);
-  return { link, finder, show };
+  return { tree, link, finder, show };
 }
 const panel = () => screen.findByRole("region", { name: "Liens proposés" });
 
@@ -34,7 +34,7 @@ test("rien sans clic ; ajouter pose le lien dans le bon sens, ignorer n'écrit r
   expect(link).not.toHaveBeenCalled();
   fireEvent.click(p.getByRole("button", { name: "Ajouter le lien entre Alpha et Beta" }));
   await vi.waitFor(() => expect(p.getAllByRole("listitem")).toHaveLength(1));
-  expect(link.mock.calls).toEqual([["b", "a", "needed_first"]]);
+  expect(link.mock.calls).toEqual([["b", "a", "needed_first", false]]);
   fireEvent.click(p.getByRole("button", { name: "Ignorer le lien entre Beta et Gamma" }));
   expect(p.queryAllByRole("listitem")).toHaveLength(0);
   // Une proposition ignorée ne revient pas à la recherche suivante.
@@ -68,6 +68,17 @@ test("« Tout ajouter » continue après un refus et le signale", async () => {
   fireEvent.click(await p.findByRole("button", { name: "Tout ajouter" }));
   expect((await p.findByRole("alert")).textContent).toBe("« Alpha » et « Beta » : cela ferait une boucle.");
   expect(p.getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("une compétence ajoutée par un import pendant que l'écran est ouvert compte dans les propositions", async () => {
+  const { tree, show } = setup(async () => {
+    tree.skills = [...tree.skills, skill("d", "Delta")];
+    return done({ ...need, toId: "d" });
+  });
+  show();
+  const p = within(await panel());
+  fireEvent.click(p.getByRole("button", { name: "Proposer les liens manquants" }));
+  expect((await p.findByRole("listitem")).textContent).toContain("Alpha à savoir avant Delta");
 });
 
 test("dit pourquoi Claude n'a pas répondu", async () => {

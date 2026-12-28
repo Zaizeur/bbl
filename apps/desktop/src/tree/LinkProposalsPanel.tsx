@@ -9,8 +9,8 @@ export interface LinkProposalsPanelProps {
   tree: Tree;
   finder: LinkFinder;
   link: SkillLinksProps["link"];
-  /** Relit l'arbre après un ajout. */
-  onLinked(): Promise<void>;
+  /** Relit l'arbre : un import a pu le changer pendant que l'écran était ouvert. */
+  reload(): Promise<void>;
 }
 
 const problem = (r: LinkProposals): string | null =>
@@ -19,7 +19,7 @@ const problem = (r: LinkProposals): string | null =>
       : r.status === "error" ? `Claude n’a pas pu répondre : ${r.message}` : null;
 
 /** Liens proposés par Claude à la demande ; aucun n'est posé sans un clic. */
-export function LinkProposalsPanel({ tree, finder, link, onLinked }: LinkProposalsPanelProps) {
+export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposalsPanelProps) {
   const known = finder.current();
   const [result, setResult] = useState(known instanceof Promise ? null : known);
   const [searching, setSearching] = useState(known instanceof Promise);
@@ -30,6 +30,8 @@ export function LinkProposalsPanel({ tree, finder, link, onLinked }: LinkProposa
     setSearching(true);
     setError(null);
     const r = await finder.find();
+    // Claude a vu l'arbre du moment, peut-être plus récent que celui de l'écran.
+    await reload();
     if (!shown.current) return;
     setResult(r);
     setSearching(false);
@@ -53,12 +55,12 @@ export function LinkProposalsPanel({ tree, finder, link, onLinked }: LinkProposa
     const failed: string[] = [];
     for (const p of list) {
       try {
-        await link(p.toId, p.fromId, p.type === "prerequisite" ? "needed_first" : "neighbor");
+        await link(p.toId, p.fromId, p.type === "prerequisite" ? "needed_first" : "neighbor", false);
       } catch (e) {
         failed.push(`« ${title.get(p.fromId)} » et « ${title.get(p.toId)} » : ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    await onLinked();
+    await reload();
     if (!shown.current) return;
     setError(failed.length > 0 ? failed.join(" ") : null);
     setAdding(false);

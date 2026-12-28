@@ -37,7 +37,8 @@ const defaultTree = async () => loadTree(await openAppDb());
 const treeEdit = {
   retire: async (id: string) => retireSkill(await openAppDb(), id),
   merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
-  link: async (self: string, other: string, relation: LinkRelation | null) => setLink(await openAppDb(), self, other, relation),
+  link: async (self: string, other: string, relation: LinkRelation | null, replace?: boolean) =>
+    setLink(await openAppDb(), self, other, relation, replace),
 };
 const linkFinder = createLinkFinder(async () => {
   const db = await openAppDb();
