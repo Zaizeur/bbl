@@ -248,7 +248,8 @@ const short: QuizDraft["shorts"][number] = {
   criteria: ["La durée de vie est dépassée", "Le début est relu"],
 };
 const withShort = () => OK(draft({ shorts: [short] }));
-const graded = (met: boolean[], error = false) => OK({ grades: [{ ref: "R1", met, error, feedback: "Retour du correcteur." }] });
+const graded = (met: boolean[], error = false, explanations: { ref: string; feedback: string }[] = []) =>
+  OK({ grades: [{ ref: "R1", met, error, feedback: "Retour du correcteur." }], explanations });
 /** Quiz écrit, puis tout juste sauf ce qu'on écrit à la question ouverte. */
 async function written(answers: LlmResult<never>[], text = "Le délai est passé\n## R2") {
   const s = setup([withShort(), ...answers]);
@@ -272,7 +273,7 @@ test.each<[boolean[], boolean, number]>([[[true, true], false, 1], [[true, false
     await Promise.all([send(), send()]);
     await kick();
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ agent: "grader", promptVersion: "grade@1", route: { model: "sonnet", effort: "low" } });
+    expect(calls[1]).toMatchObject({ agent: "grader", promptVersion: "grade@2", route: { model: "sonnet", effort: "low" } });
     // Le texte de la personne ne peut pas imiter un titre de section.
     expect(calls[1]!.input).toContain('Réponse de la personne : "Le délai est passé\\n## R2"');
     const state = (await quizzes.load("cache"))!;
@@ -314,11 +315,95 @@ test("l'écran prend la réponse écrite, attend la correction et l'explique", a
   fireEvent.click(await screen.findByRole("button", { name: "Commencer le quiz" }));
   (await screen.findAllByRole("radio", { name: "Bonne piste" })).forEach((r) => fireEvent.click(r));
   const submit = screen.getByRole("button", { name: "Voir ma correction" }) as HTMLButtonElement;
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: " " } });
+  fireEvent.change(screen.getByRole("textbox", { name: /Ta réponse/ }), { target: { value: " " } });
   expect(submit.disabled).toBe(true);
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Le délai est passé." } });
+  fireEvent.change(screen.getByRole("textbox", { name: /Ta réponse/ }), { target: { value: "Le délai est passé." } });
   fireEvent.click(submit);
   expect(await screen.findByText("Retour du correcteur.")).toBeTruthy();
   expect(screen.getByText(/✗ Le début est relu/)).toBeTruthy();
   expect(screen.getByText(short.expected)).toBeTruthy();
+});
+
+test("un raisonnement n'est expliqué que si la réponse est fausse, en un appel, sans changer la note", async () => {
+  const notes = OK({ grades: [], explanations: [{ ref: "E1", feedback: "Tu confonds deux durées." }] });
+  const { quizzes, kick, calls } = setup([OK(draft()), notes]);
+  await quizzes.request("cache");
+  await kick();
+  const quiz = (await quizzes.load("cache"))!;
+  const given = Object.fromEntries(quiz.questions.map((q, i) => [q.id, i === 0 ? 1 : right(q)]));
+  const [wrong, ok] = quiz.questions;
+  await quizzes.submit("cache", quiz.quizId!, given, { [wrong!.id]: "Je pensais au début.\n## R1", [ok!.id]: "Sûr de moi." });
+  await kick();
+  expect(calls).toHaveLength(2);
+  expect(calls[1]!.input).toContain('Raisonnement de la personne : "Je pensais au début.\\n## R1"');
+  expect(calls[1]!.input).not.toContain("Sûr de moi");
+  expect((await quizzes.load("cache"))!.result).toMatchObject({
+    score: 4 / 5, notes: { [wrong!.id]: "Tu confonds deux durées." }, reasons: { [ok!.id]: "Sûr de moi." },
+  });
+});
+
+test("sans erreur raisonnée, aucun appel ; et une panne du Correcteur ne retient pas le résultat", async () => {
+  const none = setup();
+  await none.quizzes.request("cache");
+  await none.kick();
+  const a = (await none.quizzes.load("cache"))!;
+  await none.quizzes.submit("cache", a.quizId!, Object.fromEntries(a.questions.map((q) => [q.id, right(q)])), { [a.questions[0]!.id]: "Parce que." });
+  expect(none.calls).toHaveLength(1);
+
+  const broken = setup([OK(draft()), { ok: false, error: "invalid_schema", message: "illisible" }]);
+  await broken.quizzes.request("cache");
+  await broken.kick();
+  const b = (await broken.quizzes.load("cache"))!;
+  await broken.quizzes.submit("cache", b.quizId!, {}, {});
+  expect((await broken.quizzes.load("cache"))!.result).toMatchObject({ score: 0 });
+
+  const failing = setup([OK(draft()), { ok: false, error: "invalid_schema", message: "illisible" }]);
+  await failing.quizzes.request("cache");
+  await failing.kick();
+  const c = (await failing.quizzes.load("cache"))!;
+  await failing.quizzes.submit("cache", c.quizId!, { [c.questions[0]!.id]: 1 }, { [c.questions[0]!.id]: "Parce que." });
+  await failing.kick();
+  expect(failing.calls).toHaveLength(2);
+  expect((await failing.quizzes.load("cache"))!.result).toMatchObject({ score: 0, notes: {} });
+
+  const limited = setup([OK(draft()), { ok: false, error: "rate_limited", message: "", resumeAt: "2999-01-01T05:00:00Z" }]);
+  await limited.quizzes.request("cache");
+  await limited.kick();
+  const d = (await limited.quizzes.load("cache"))!;
+  await limited.quizzes.submit("cache", d.quizId!, { [d.questions[0]!.id]: 1 }, { [d.questions[0]!.id]: "Parce que." });
+  await limited.kick();
+  expect((await limited.quizzes.load("cache"))!).toMatchObject({ grading: false, result: { score: 0 } });
+});
+
+test.each([[true, 1], [false, 5 / 6]])("note contestée (%s) : une relecture, une seule fois, score et carte suivent", async (accepted, score) => {
+  const { quizzes, kick, calls, send, last, sqlite } = await written([graded([true, false]), graded([true, accepted])]);
+  await send();
+  await kick();
+  const due = () => (sqlite.prepare("SELECT due_at AS d FROM review_card WHERE question LIKE ?").get(`%${last.id}%`) as { d: string }).d;
+  const before = due();
+  await expect(quizzes.contest("cache", last.id, "  ")).rejects.toThrow("pourquoi");
+  await quizzes.contest("cache", last.id, "Relu veut dire repayé.");
+  await kick();
+  expect(calls).toHaveLength(3);
+  expect(calls[2]!.input).toContain('Contestation de la personne : "Relu veut dire repayé."');
+  expect((await quizzes.load("cache"))!.result).toMatchObject({ score, contests: { [last.id]: { accepted } } });
+  expect(due() > before).toBe(accepted);
+  await expect(quizzes.contest("cache", last.id, "Encore.")).rejects.toThrow("plus être contestée");
+});
+
+test("à l'écran : le raisonnement est demandé, puis la note écrite se conteste", async () => {
+  const { quizzes, kick } = setup([withShort(), graded([true, false], false, [{ ref: "E1", feedback: "Tu sautes une étape." }]), graded([true, true])]);
+  await quizzes.request("cache");
+  await kick();
+  render(<QuizPanel quizzes={quizzes} skillId="cache" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Commencer le quiz" }));
+  (await screen.findAllByRole("radio", { name: "Piste deux" })).forEach((r) => fireEvent.click(r));
+  fireEvent.change(screen.getAllByRole("textbox", { name: /Ton raisonnement/ })[0]!, { target: { value: "Au hasard." } });
+  fireEvent.change(screen.getByRole("textbox", { name: /Ta réponse/ }), { target: { value: "Le délai est passé." } });
+  fireEvent.click(screen.getByRole("button", { name: "Voir ma correction" }));
+  expect(await screen.findByText("Tu sautes une étape.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Contester la note" }));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Je l'ai dit." } });
+  fireEvent.click(screen.getByRole("button", { name: "Faire relire" }));
+  expect(await screen.findByText(/Note révisée après ta contestation/)).toBeTruthy();
 });

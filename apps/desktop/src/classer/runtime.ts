@@ -27,7 +27,7 @@ export interface Trust {
 export interface Classer {
   list(): Promise<InboxRow[]>;
   trust: Trust;
-  /** Lien ou texte collé. */
+  /** Lien, plusieurs liens (un par ligne) ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
   /** Relit une page déjà importée. */
@@ -144,8 +144,22 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       message = submitMessage("queued");
       accepted = true;
     }
+    // L'analyse peut durer plusieurs minutes : l'écran montre le contenu sans l'attendre.
+    changed();
     void kick();
     return { message, accepted };
+  };
+
+  const submit = async (value: string): Promise<Submission> => {
+    const urls = [...new Set(value.trim().split(/\s*\n\s*/).filter(Boolean))];
+    if (!urls.length || !urls.every((u) => /^https?:\/\/\S+$/i.test(u))) return run(toInput(value));
+    if (urls.length === 1) return run({ kind: "url", url: urls[0]! });
+    let failed: string | null = null;
+    for (const url of urls) {
+      const result = await run({ kind: "url", url });
+      if (!result.accepted) failed ??= `${url} : ${result.message}`;
+    }
+    return failed ? { message: failed, accepted: false } : { message: `${urls.length} liens envoyés : la Boîte de réception montre où ils en sont.`, accepted: true };
   };
 
   const subscribe = (l: () => void) => {
@@ -229,7 +243,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       const choice = r.verdict === "old" ? "keep_old" : r.verdict === "new" ? "adopt_new" : "both";
       return arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps, { url: r.url, quote: r.quote });
     },
-    submit: (value) => run(toInput(value)),
+    submit,
     refresh: async (url) => {
       const result = await refreshImport(url, deps);
       changed();

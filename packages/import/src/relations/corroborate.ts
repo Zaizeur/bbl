@@ -1,4 +1,5 @@
 import type { ClaimStatus } from "@bbl/contracts";
+import { bareQuote, normalizeForQuote } from "../extractor/quotes";
 import { PERSON_SOURCE, type SqlDb } from "../repo";
 import { setStatus, type StatusDeps } from "./apply";
 import { effectiveTrust, type Trust } from "./trust";
@@ -16,6 +17,8 @@ interface Node {
   url: string | null;
   text: string;
   published: string | null;
+  /** La page la dit encore : sinon la date de la page, relue depuis, n'est pas la sienne. */
+  stated: boolean;
 }
 
 /** X ne donne que des liens raccourcis : un post qui en contient un cite peut-être l'autre post. */
@@ -38,7 +41,7 @@ function isStrong(side: Node[]): boolean {
 /** Affirmations vivantes, leurs contradictions et les « côtés » qui disent la même chose. */
 async function graph(db: SqlDb) {
   const rows = await db.all(
-    `SELECT c.id, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
+    `SELECT c.id, c.quote, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id
      WHERE c.status NOT IN ('rejected','obsolete')`, []);
   const nodes = new Map<string, Node>(rows.map((r) => [r.id as string, {
@@ -46,6 +49,7 @@ async function graph(db: SqlDb) {
     // Les adresses d'une même source de l'utilisateur (avant « # ») comptent pour une seule personne.
     person: (r.source_url as string | null)?.startsWith(PERSON_SOURCE) ? (r.source_url as string).split("#")[0]! : null, url: (r.canonical_url as string) ?? null,
     text: r.text as string, published: (r.published_at as string) ?? null,
+    stated: normalizeForQuote(r.text as string).includes(bareQuote(r.quote as string)),
     trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }]));
   const rels = (await db.all("SELECT from_id, to_id, type, evidence FROM claim_relation", []))
@@ -97,7 +101,7 @@ export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDep
       if (lost.status !== "contested" && nodes.get(winnerId)!.status !== "contested") continue;
       if (winner.includes(lost) || !wins(winner)) continue;
       for (const n of winner) if (n.status === "contested") await set(n, "current");
-      const official = winner.find((n) => n.trust === "A" && n.published && lost.published && n.published > lost.published);
+      const official = winner.find((n) => n.trust === "A" && n.stated && n.published && lost.published && n.published > lost.published);
       if (official && lost.status === "contested") {
         await set(lost, "obsolete");
         await db.run("UPDATE claim SET superseded_by = ? WHERE id = ?", [official.id, lost.id]);

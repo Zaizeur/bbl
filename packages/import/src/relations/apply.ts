@@ -118,7 +118,9 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     // l'éditeur peut alors contester, pas rendre obsolète.
     // Entre deux versions d'une même page, l'ordre est connu sans dates, et seule l'ancienne version est mise en cause.
     const revision = goneIds.has(oldId) && n.itemId === o.itemId;
-    const laterTrust = !revision && n.trust === "A" && !(n.published && o.published) ? "B" : n.trust;
+    // De même quand la page de la plus récente ne la dit plus : la date de la page est celle de sa dernière version, pas de cette affirmation.
+    const dated = n.published && o.published && !(n.trust === "A" && n.itemId !== itemId && (await goneClaims(db, n.itemId)).includes(n.id));
+    const laterTrust = !revision && n.trust === "A" && !dated ? "B" : n.trust;
     const d = decide(judgement.relation, laterTrust, o.trust);
     if (revision) delete d.newStatus;
     if (!d.stored) continue;

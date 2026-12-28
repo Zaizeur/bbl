@@ -52,6 +52,13 @@ test("tout juste : compétence bleue et non verte, quiz sans les questions posé
   await expect(quizzes.diagnose("cache", before.quizId!, {})).rejects.toThrow("plus disponible");
 });
 
+test("rien à se situer sur un cours dont plus aucune source n'est sûre", async () => {
+  const { db, quizzes } = setup([]);
+  expect((await quizzes.load("cache"))!.canDiagnose).toBe(true);
+  await db.run("UPDATE claim SET status = 'rejected'", []);
+  expect((await quizzes.load("cache"))!.canDiagnose).toBe(false);
+});
+
 test("un quiz entamé ne propose plus de diagnostic", async () => {
   const { quizzes } = await ready();
   const s = (await quizzes.load("cache"))!;

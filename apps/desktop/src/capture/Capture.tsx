@@ -23,6 +23,16 @@ function droppedText(data: DataTransfer): string {
   return (link ?? data.getData("text/plain")).trim();
 }
 
+/** Fenêtre modale : Tab et Maj+Tab tournent entre ses champs, sans passer dans l'écran derrière. */
+function keepFocusInside(e: KeyboardEvent, dialog: HTMLElement) {
+  const items = dialog.querySelectorAll<HTMLElement>("textarea:not(:disabled), input:not(:disabled), button:not(:disabled)");
+  const edge = items[e.shiftKey ? 0 : items.length - 1];
+  // Focus retombé sur la page (clic sur un texte, bouton désactivé pendant l'envoi) : on le ramène.
+  if (dialog.contains(document.activeElement) && document.activeElement !== edge) return;
+  e.preventDefault();
+  items[e.shiftKey ? items.length - 1 : 0]?.focus();
+}
+
 /**
  * Capture en un geste : Ctrl+K, Ctrl+V hors d'un champ, ou glisser-déposer, depuis n'importe quel écran.
  * Rien n'est enregistré ni analysé avant « Importer » ; le presse-papiers n'est lu qu'au collage.
@@ -37,11 +47,21 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
+  /** Élément qui avait le focus avant la fenêtre : il le retrouve à la fermeture. */
+  const opener = useRef<HTMLElement | null>(null);
   const ready = Boolean(submit);
+
+  const remember = () => {
+    const current = document.activeElement;
+    if (current instanceof HTMLElement && current !== document.body && !current.closest("[role=dialog]")) opener.current = current;
+  };
 
   /** Ajoute à la saisie en cours, sans rien écraser. */
   const add = (more: string, added: File[]) => {
+    remember();
     setOpen(true);
     // Pendant un envoi, la saisie est sur le point d'être vidée : on n'y ajoute rien (la source reste disponible).
     if (sending.current) {
@@ -60,6 +80,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     const onDragStart = () => void (internal = true);
     const onDragEnd = () => void (internal = false);
     const onKey = (e: KeyboardEvent) => {
+      // Sur `window` et non sur la fenêtre : la touche arrive même quand le focus n'y est plus.
+      if (e.key === "Tab" && dialog.current) keepFocusInside(e, dialog.current);
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         add("", []);
@@ -106,6 +128,7 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     links?.((link) => {
       const url = parseCaptureLink(link);
       if (!url || gone) return;
+      remember();
       setOpen(true);
       if (sending.current) arrived.current = true;
       // Le même lien reçu deux fois ne compte qu'une fois.
@@ -122,7 +145,11 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   }, []);
 
   useEffect(() => {
-    if (open) field.current?.focus();
+    if (open) return field.current?.focus();
+    // Le bouton « Capturer » est recréé à la fermeture : on retombe sur lui si l'ancien élément n'existe plus.
+    if (!opener.current) return;
+    (opener.current.isConnected ? opener.current : trigger.current)?.focus();
+    opener.current = null;
   }, [open]);
 
   const cancel = () => {
@@ -172,7 +199,7 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     return (
       <div className="fixed right-4 bottom-4 flex max-w-md flex-col items-end gap-2">
         {message && <p role="status" className="glass-2 rounded-lg px-3 py-2 text-sm">{message}</p>}
-        <button type="button" aria-keyshortcuts="Control+K" onClick={() => add("", [])} className="glass-2 rounded-full px-4 py-2 text-sm">
+        <button ref={trigger} type="button" aria-keyshortcuts="Control+K" onClick={() => add("", [])} className="glass-2 rounded-full px-4 py-2 text-sm">
           Capturer (Ctrl+K)
         </button>
       </div>
@@ -180,7 +207,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   }
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--veil)] p-4 pt-24">
-      <form role="dialog" aria-modal="true" aria-labelledby="capture-title" className="flex w-full max-w-xl flex-col gap-3 rounded-2xl border border-white/10 bg-[var(--color-bg-1)] p-6"
+      <div role="dialog" aria-modal="true" aria-labelledby="capture-title" className="w-full max-w-xl" ref={dialog}>
+      <form className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[var(--color-bg-1)] p-6"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
@@ -237,6 +265,7 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
           <button type="button" disabled={busy} onClick={cancel} className="rounded-lg px-4 py-2 text-sm">Annuler</button>
         </div>
       </form>
+      </div>
     </div>
   );
 }

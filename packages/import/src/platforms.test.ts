@@ -77,6 +77,19 @@ describe("GitHub", () => {
     const { url } = setup({ ...repoPages, [`${API}/commits?per_page=1&path=README.md`]: { message: "?" } });
     expect(await url("https://github.com/anthropics/outil")).toMatchObject({ status: "imported", item: { publishedAt: null } });
   });
+  test("dépôt relu : une date manquée une fois revient au changement suivant du README", async () => {
+    const pages: Record<string, unknown> = { ...repoPages };
+    const { url, run } = setup(pages);
+    await url("https://github.com/anthropics/outil");
+    const change = (line: string, date: string | null) => {
+      pages[`${API}/readme`] = { path: "README.md", content: Buffer.from(`${README}\n${line}`).toString("base64") };
+      pages[`${API}/commits?per_page=1&path=README.md`] = date ? [{ commit: { committer: { date } } }] : 403;
+      return run({ kind: "url", url: "https://github.com/anthropics/outil", refresh: true });
+    };
+    expect(await change("Nouvelle option une.", null)).toMatchObject({ status: "replaced", item: { publishedAt: null } });
+    expect(await change("Nouvelle option deux.", "2026-12-26T08:00:00Z")).toMatchObject({ status: "replaced", item: { publishedAt: "2026-12-26T08:00:00.000Z" } });
+  });
+
 
   test("notes d'une version", async () => {
     const { url } = setup({

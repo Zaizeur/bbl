@@ -1,4 +1,4 @@
-import { computeDiode, type ClaimStatus, type Diode, type SkillEdge } from "@bbl/contracts";
+import { computeDiode, type ClaimStatus, type Diode, type Mastery, type SkillEdge } from "@bbl/contracts";
 import { DEMO_EDGES, DEMO_SKILLS, TYPOLOGIES } from "@bbl/demo";
 import type { Db } from "../queue/task-queue";
 import { liveDueCards } from "../review/review";
@@ -9,6 +9,8 @@ export interface TreeSkill {
   typology: string;
   summary: string | null;
   diode: Diode;
+  /** Plus aucune affirmation : ses sources ont été supprimées ou écartées. */
+  unsourced?: boolean;
 }
 
 export interface Tree {
@@ -31,6 +33,8 @@ export function demoTree(): Tree {
     edges: DEMO_EDGES.map(([fromId, toId, type]) => ({ fromId, toId, type })),
   };
 }
+
+const acquis = (m: Mastery | null, sourced: boolean): Mastery | null => (m && !sourced ? { ...m, quizPassedAt: null } : m);
 
 export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
   const skills = await db.all<{ id: string; title: string; typology: string; summary: string | null }>(
@@ -58,8 +62,10 @@ export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
     edges,
     skills: skills.map((s) => ({
       ...s,
+      unsourced: !claimsOf.has(s.id),
       diode: computeDiode({
-        mastery: masteryOf.get(s.id) ?? null,
+        // Sans plus aucune source, rien ne dit que l'acquis est encore juste : « en cours », jusqu'au retour d'une source.
+        mastery: acquis(masteryOf.get(s.id) ?? null, claimsOf.has(s.id)),
         claims: claimsOf.get(s.id) ?? [],
         // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
         retrievability: !withCards.has(s.id) ? null : due.has(s.id) ? 0 : 1,

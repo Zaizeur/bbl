@@ -93,6 +93,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../../../../packages/contracts/migrations/004_app_setting.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 5,
+            description: "liens refuses",
+            sql: include_str!("../../../../packages/contracts/migrations/005_skill_link_refused.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

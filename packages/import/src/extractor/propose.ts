@@ -78,16 +78,18 @@ function leads(edges: readonly { fromId: string; toId: string; type: string }[],
 }
 
 /**
- * Le modèle propose, le code trie : compétences connues, paires encore libres, une seule fois chacune,
+ * Le modèle propose, le code trie : compétences connues, paires encore libres et jamais refusées, une seule fois chacune,
  * ni boucle ni prérequis déjà couvert par une chaîne, en comptant les propositions déjà retenues.
  */
-export function checkProposals(skills: readonly SkillInfo[], edges: readonly SkillEdge[], links: z.infer<typeof Answer>["links"]): LinkProposal[] {
+export function checkProposals(skills: readonly SkillInfo[], edges: readonly SkillEdge[], links: z.infer<typeof Answer>["links"],
+  refused: readonly { aId: string; bId: string }[] = []): LinkProposal[] {
   const idOf = new Map(skills.map((s) => [s.slug, s.id]));
   const kept: LinkProposal[] = [];
   for (const l of links) {
     if (kept.length === MAX_PROPOSALS) break;
     const [fromId, toId] = [idOf.get(l.from), idOf.get(l.to)];
     if (!fromId || !toId || fromId === toId) continue;
+    if (refused.some((r) => (r.aId === fromId && r.bId === toId) || (r.aId === toId && r.bId === fromId))) continue;
     const all = [...edges, ...kept];
     if (all.some((e) => (e.fromId === fromId && e.toId === toId) || (e.fromId === toId && e.toId === fromId))) continue;
     if (l.relation === "prerequisite" && (leads(all, toId, fromId) || leads(all, fromId, toId))) continue;
@@ -105,13 +107,15 @@ export async function proposeLinks(db: SqlDb, deps: { provider: Provider; route:
   const route: LlmRoute = deps.route.model === "haiku" ? { ...deps.route, model: "sonnet" } : deps.route;
   const skills = (await db.all("SELECT id, slug, title, typology, level FROM skill ORDER BY slug", [])) as unknown as SkillInfo[];
   if (skills.length < 2) return { status: "done", proposals: [] };
-  const edges = (await db.all("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", [])) as unknown as SkillEdge[];
+  const edges = async () => (await db.all("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", [])) as unknown as SkillEdge[];
   const res = await deps.provider.call({
     agent: "extractor", promptVersion: LINKS_PROMPT_VERSION, route,
-    systemPrompt: LINKS_SYSTEM_PROMPT, input: linksInput(skills, edges), schema: Answer, signal: deps.signal,
+    systemPrompt: LINKS_SYSTEM_PROMPT, input: linksInput(skills, await edges()), schema: Answer, signal: deps.signal,
   });
   if (!res.ok) {
     return res.error === "rate_limited" ? { status: "rate_limited", resumeAt: res.resumeAt } : { status: "error", message: res.message };
   }
-  return { status: "done", proposals: checkProposals(skills, edges, res.value.links) };
+  // Lus après la réponse : un lien a pu être posé ou refusé pendant que Claude cherchait.
+  const refused = (await db.all("SELECT a_id AS aId, b_id AS bId FROM skill_link_refused", [])) as unknown as { aId: string; bId: string }[];
+  return { status: "done", proposals: checkProposals(skills, await edges(), res.value.links, refused) };
 }

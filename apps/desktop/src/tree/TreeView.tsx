@@ -90,6 +90,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
     setLinkError(null);
     try {
       await edit!.link(from, other, null);
+      finder?.drop(from, other);
     } catch (e) {
       setLinkError(e instanceof Error ? e.message : String(e));
     }
@@ -146,6 +147,9 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
                 <Diode color={skill.diode} size={16} />{DIODE_META[skill.diode].label}
               </p>
               <p className="flex items-center gap-2 text-sm"><Ring color={typologyMeta(skill.typology).color} />{typologyMeta(skill.typology).label}</p>
+              {skill.unsourced && (
+                <p className="text-sm">Plus aucune source : elles ont été supprimées ou écartées. Ta progression est gardée ; importe une source sur ce sujet pour la retrouver.</p>
+              )}
               {skill.summary && <p className="text-sm text-[var(--color-text-2)]">{skill.summary}</p>}
               {onOpenCourse && !tree.demo && (
                 <button type="button" onClick={() => onOpenCourse(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le cours</button>
@@ -159,7 +163,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
                   {r.skills.map((s) => edit && !tree.demo && LINK_GROUPS.includes(r.title) ? (
                     <div key={s.id} className="flex items-center justify-between gap-2">
                       {button(s)}
-                      <button type="button" aria-label={`Retirer le lien avec ${s.title}`} title="Retirer ce lien"
+                      <button type="button" aria-label={`Retirer le lien avec ${s.title}`} title="Retirer ce lien (un import ne le remettra pas)"
                         onClick={() => void unlink(skill.id, s.id)} className="rounded-lg px-2 py-1 text-sm hover:bg-white/10">×</button>
                     </div>
                   ) : button(s))}
@@ -190,7 +194,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
             const shown = tree.skills.filter((s) => s.typology === t && (!lit || lit.has(s.id)));
             return shown.length === 0 ? null : (
               <div key={t} className="flex flex-col gap-1">
-                <h3 className="flex items-center gap-2 text-sm font-semibold"><Ring color={typologyMeta(t).color} />{typologyMeta(t).label}</h3>
+                <h2 className="flex items-center gap-2 text-sm font-semibold"><Ring color={typologyMeta(t).color} />{typologyMeta(t).label}</h2>
                 {shown.map(button)}
               </div>
             );
