@@ -2,7 +2,7 @@ import type { Provider } from "@bbl/contracts";
 import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
 import { readDiagnostic } from "../quiz/diagnostic";
 import { resolveRoute, type AgentSettings } from "../settings/agent-settings";
-import { runAuthor, type AuthorResult } from "./author";
+import { runAuthor } from "./author";
 import { Course, type Proof } from "./course";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
@@ -53,6 +53,17 @@ interface Payload {
   skillId: string;
   /** Choisi à la demande : une tâche rejouée reconnaît son cours, même renuméroté par une fusion de compétences. */
   lessonId: string;
+  /** Cours déjà payé dont la relecture reste à faire : gardé dans la tâche, l'app peut fermer. */
+  draft?: Draft;
+}
+
+interface Draft {
+  course: Course;
+  claimIds: string[];
+  model: string;
+  promptVersion: string;
+  /** Compétence pour laquelle il a été écrit : une fusion peut déplacer la tâche. */
+  skillId: string;
 }
 
 /** Une preuve du passage ou du schéma n'est plus sûre (contestée, obsolète, écartée, ou de source supprimée ou retirée de la compétence). */
@@ -76,8 +87,6 @@ export function createLessons(deps: LessonsDeps): Lessons {
   const { db } = deps;
   const failures = new Map<string, string>();
   const requesting = new Set<string>();
-  /** Cours écrits dont la relecture attend la fin d'une pause : on ne les repaie pas. */
-  const unverified = new Map<string, Extract<AuthorResult, { ok: true }> & { dossier: Dossier }>();
 
   /** Échec définitif : relancer donnerait le même résultat et coûterait un appel. */
   const giveUp = (skillId: string, message: string): HandlerResult => {
@@ -85,10 +94,10 @@ export function createLessons(deps: LessonsDeps): Lessons {
     return { status: "done" };
   };
 
-  const write = async ({ skillId, lessonId }: Payload): Promise<HandlerResult> => {
+  const write = async ({ skillId, lessonId, draft: saved }: Payload): Promise<HandlerResult> => {
     // Tâche rejouée après une coupure : le cours est déjà là.
     if ((await db.all("SELECT 1 FROM lesson WHERE id = ?", [lessonId])).length > 0) return { status: "done" };
-    let draft = unverified.get(lessonId);
+    let draft = saved && Course.safeParse(saved.course).success ? saved : null;
     if (!draft) {
       const dossier = await loadDossier(db, skillId);
       if (!dossier) return { status: "done" };
@@ -102,7 +111,10 @@ export function createLessons(deps: LessonsDeps): Lessons {
         if (res.error !== "cli_error") return giveUp(skillId, res.message);
         return { status: "failed", message: res.message };
       }
-      draft = { ...res, dossier };
+      draft = { course: res.course, model: res.model, claimIds: usableClaims(dossier).map((c) => c.id), promptVersion: AUTHOR_COURSE_PROMPT_VERSION, skillId };
+      // Avant la relecture : une pause d'abonnement ou une fermeture ne fait pas repayer l'écriture.
+      await db.run("UPDATE task_queue SET payload = json_set(payload, '$.draft', json(?)) WHERE kind = 'lesson' AND json_extract(payload, '$.lessonId') = ?",
+        [JSON.stringify(draft), lessonId]);
     }
 
     let { course } = draft;
@@ -111,29 +123,24 @@ export function createLessons(deps: LessonsDeps): Lessons {
       // Relu avec les statuts du moment : une affirmation a pu être contestée pendant une pause.
       const dossier = await loadDossier(db, skillId);
       // Compétence supprimée pendant l'écriture : ni relecture à payer, ni cours à enregistrer.
-      if (!dossier) {
-        unverified.delete(lessonId);
-        return { status: "done" };
-      }
+      if (!dossier) return { status: "done" };
       const checked = await runVerifier(course, dossier, { provider: deps.provider, route });
       if (checked.ok) {
-        if (checked.refusal) {
-          unverified.delete(lessonId);
-          return giveUp(skillId, checked.refusal);
-        }
+        if (checked.refusal) return giveUp(skillId, checked.refusal);
         course = checked.course;
       } else if (checked.error === "rate_limited" || checked.error === "cancelled") {
-        unverified.set(lessonId, draft);
         return checked.error === "rate_limited" ? { status: "rate_limited", resumeAt: checked.resumeAt } : { status: "failed", message: checked.message };
       }
       // Toute autre panne : le cours déjà payé est gardé, et annoncé comme non relu.
     }
     await db.run(
-      `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model)
-       VALUES (?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM lesson WHERE skill_id = ?), ?, ?, ?, ?)`,
-      [lessonId, skillId, skillId, JSON.stringify(course), JSON.stringify(usableClaims(draft.dossier).map((c) => c.id)),
-        AUTHOR_COURSE_PROMPT_VERSION, draft.model]);
-    unverified.delete(lessonId);
+      `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model, stale)
+       VALUES (?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM lesson WHERE skill_id = ?), ?, ?, ?, ?, ?)`,
+      [lessonId, skillId, skillId, JSON.stringify(course), JSON.stringify(draft.claimIds), draft.promptVersion, draft.model,
+        // Écrit pour une compétence fusionnée depuis : il ne couvre pas la compétence élargie.
+        draft.skillId === skillId ? 0 : 1]);
+    // Enregistré : la tâche n'a plus à porter le texte.
+    await db.run("UPDATE task_queue SET payload = json_remove(payload, '$.draft') WHERE kind = 'lesson' AND json_extract(payload, '$.lessonId') = ?", [lessonId]);
     failures.delete(skillId);
     return { status: "done" };
   };

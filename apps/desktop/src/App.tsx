@@ -1,5 +1,5 @@
 import type { UserProfile } from "@bbl/contracts";
-import { proposeLinks, refuseLink, setLink, type LinkRelation } from "@bbl/import";
+import { proposeLinks, refuseLink, setLink, type LinkProposals, type LinkRelation } from "@bbl/import";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Capture, CaptureBookmark } from "./capture/Capture";
@@ -21,6 +21,7 @@ import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { SourcesView } from "./sources/SourcesView";
 import { openAppDb } from "./db/app-db";
+import { createKeep, type Keep } from "./db/keep";
 import { loadSettings, resolveRoute } from "./settings/agent-settings";
 import { createLinkFinder } from "./tree/link-finder";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
@@ -40,11 +41,17 @@ const treeEdit = {
   link: async (self: string, other: string, relation: LinkRelation | null, replace?: boolean) =>
     setLink(await openAppDb(), self, other, relation, replace),
 };
+// Un seul : ses écritures restent dans l'ordre.
+let keeping: Promise<Keep> | null = null;
+const linkKeep = () => (keeping ??= openAppDb().then(createKeep));
 const linkFinder = createLinkFinder(async () => {
   const db = await openAppDb();
   const provider = new ClaudeCodeProvider(invoke as never, sqlTraceSink(db.run));
   return proposeLinks(db, { provider, route: resolveRoute(loadSettings(), "extractor") });
-}, async (one, other) => refuseLink(await openAppDb(), one, other));
+}, async (one, other) => refuseLink(await openAppDb(), one, other), {
+  read: async () => (await linkKeep()).read<LinkProposals>("liens"),
+  write: (result) => void linkKeep().then((keep) => keep.write("liens", result)),
+});
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
 const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);

@@ -32,6 +32,10 @@ const add = (a: LlmUsage, b: LlmUsage): LlmUsage => ({
   model: b.model ?? a.model,
 });
 
+let running = 0;
+/** Vrai tant qu'un appel à Claude attend sa réponse, quel que soit l'écran qui l'a lancé. */
+export const claudeBusy = () => running > 0;
+
 /** Fournisseur V1 : le Claude Code CLI de l'utilisateur, appelé par le cœur Rust. */
 export class ClaudeCodeProvider implements Provider {
   readonly id = "claude_code" as const;
@@ -67,6 +71,7 @@ export class ClaudeCodeProvider implements Provider {
       const callId = crypto.randomUUID();
       const onAbort = () => void this.invoke("llm_cancel", { callId }).catch(() => {});
       req.signal?.addEventListener("abort", onAbort, { once: true });
+      running++;
       const res = await this.invoke("llm_call", {
         callId,
         agent: req.agent,
@@ -76,7 +81,10 @@ export class ClaudeCodeProvider implements Provider {
         jsonSchema,
         ...(req.images ? { images: req.images } : {}),
         ...(req.web ? { webDomains: req.web.domains } : {}),
-      }).finally(() => req.signal?.removeEventListener("abort", onAbort));
+      }).finally(() => {
+        running--;
+        req.signal?.removeEventListener("abort", onAbort);
+      });
       const trace = (status: LlmTrace["status"]) =>
         this.traces.record({
           agent: req.agent,

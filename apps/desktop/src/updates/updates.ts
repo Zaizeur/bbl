@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { settingsStore } from "../db/settings-store";
+import { claudeBusy } from "../llm/claude-code-provider";
 
 const AUTO_KEY = "bbl.updates.auto";
 
@@ -80,6 +81,11 @@ export function useUpdates(backend: UpdateBackend) {
   const install = useCallback(async () => {
     const update = found.current;
     if (!update) return;
+    // L'installation ferme l'app sans prévenir : le travail en cours serait perdu.
+    if (claudeBusy()) {
+      setStatus({ kind: "error", message: "Claude travaille encore : installe la mise à jour quand il aura fini.", retry: update.version });
+      return;
+    }
     setStatus({ kind: "installing", percent: null });
     try {
       await update.install((percent) => setStatus({ kind: "installing", percent }));

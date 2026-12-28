@@ -192,10 +192,12 @@ export function QuizPanel({ quizzes, skillId }: { quizzes: Quizzes; skillId: str
   const { quizId, questions, result } = state;
   const answer = (q: Question, a: Answer) => {
     quizzes.draft(quizId!)[q.id] = a;
+    quizzes.keep(quizId!);
     setAnswers((all) => ({ ...all, [q.id]: a }));
   };
   const reason = (q: Question, text: string) => {
     quizzes.reasons(quizId!)[q.id] = text;
+    quizzes.keep(quizId!);
     setReasons((all) => ({ ...all, [q.id]: text }));
   };
   // Une remise en ordre a toujours une réponse : l’ordre affiché.

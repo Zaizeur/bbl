@@ -7,16 +7,26 @@ export interface LinkFinder {
   find(): Promise<LinkProposals>;
   /** Refuse une proposition pour de bon : ni Claude ni un import ne la referont. */
   ignore(p: LinkProposal): Promise<void>;
+  /** Reprend les propositions reçues avant la fermeture de l'app. */
+  restore(): Promise<void>;
   /** Oublie la proposition d'une paire que l'utilisateur vient de séparer. */
   drop(one: string, other: string): void;
 }
 
-export function createLinkFinder(propose: () => Promise<LinkProposals>, refuse: (one: string, other: string) => Promise<void>): LinkFinder {
+export interface LinkStore {
+  read(): Promise<LinkProposals | null>;
+  write(result: LinkProposals): void;
+}
+
+export function createLinkFinder(
+  propose: () => Promise<LinkProposals>, refuse: (one: string, other: string) => Promise<void>, store?: LinkStore,
+): LinkFinder {
   let current: LinkProposals | Promise<LinkProposals> | null = null;
   const drop = (one: string, other: string) => {
     if (!current || current instanceof Promise || current.status !== "done") return;
     const same = (p: LinkProposal) => (p.fromId === one && p.toId === other) || (p.fromId === other && p.toId === one);
     current = { ...current, proposals: current.proposals.filter((p) => !same(p)) };
+    store?.write(current);
   };
   return {
     current: () => current,
@@ -25,9 +35,18 @@ export function createLinkFinder(propose: () => Promise<LinkProposals>, refuse: 
       if (current instanceof Promise) return current;
       const call = propose()
         .catch((e: unknown): LinkProposals => ({ status: "error", message: e instanceof Error ? e.message : String(e) }))
-        .then((r) => (current = r));
+        .then((r) => {
+          // Une panne ne remplace pas des propositions déjà payées.
+          if (r.status === "done") store?.write(r);
+          return (current = r);
+        });
       current = call;
       return call;
+    },
+    restore: async () => {
+      const saved = current ? null : await store?.read();
+      // Un appel lancé pendant la lecture l'emporte.
+      if (saved && !current) current = saved;
     },
     ignore: async (p) => {
       await refuse(p.fromId, p.toId);
