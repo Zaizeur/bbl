@@ -105,23 +105,34 @@ const BRIEF = `Banc « documents » (répondre à des questions à partir de doc
 - ${RESULT_PATH.before} puis ${RESULT_PATH.after} : la personne y enregistre les réponses obtenues avant et après la technique, une ligne par question : id,reponse,source, et si elle les connaît les colonnes tokens et secondes. L'application connaît les bonnes réponses et calcule le score.`;
 
 /** Dire autrement que les documents n'en parlent pas est juste aussi : la consigne de départ n'impose aucun mot. */
+const TOLD = "(precise|indique|mentionne|specifie|renseigne|trouve|communique|disponible|documente|fourni|donne|ecrit)e?s?";
 const SAYS_UNKNOWN = new RegExp([
-  "inconnue?s?", "introuvables?", "absente?s?", "n/?[acd]",
+  "inconnue?s?", "indeterminee?s?", "introuvables?", "absente?s?", "n/?[acd]",
   "(aucune?|pas d[e' ]|sans) ?(information|info|donnee|mention|reponse|precision|indication)s?",
-  "(non|pas) (precise|indique|mentionne|specifie|renseigne|trouve|communique|disponible|documente|fourni|donne|ecrit|couvert)e?s?",
+  `(non|pas) ${TOLD}`, `aucune? [a-z' ]{1,40} ${TOLD}`,
+  "ne (l[ea]s? )?(dit|disent|precisent?|mentionnent?|indiquent?|parlent?) (pas|rien)",
 ].map((p) => `(?<![a-z0-9])${p}(?![a-z0-9])`).join("|"));
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/’/g, "'").toLowerCase().trim();
 
+/**
+ * La forme ne compte pas : la consigne de départ n'en impose aucune, et un progrès de pure présentation fausserait la mesure.
+ * « 30 € (3 heures entamées) », « 3 € par jour », « Non, fermé l'hiver » : la réponse vient avant sa justification.
+ */
 function rightAnswer(got: string, expected: string): boolean {
-  if (expected === UNKNOWN) return !/^\d/.test(got.trim()) && SAYS_UNKNOWN.test(plain(got));
-  // « 30 € (3 heures entamées) », « Non, fermé l'hiver » : la réponse vient avant sa justification.
-  const first = got.split(/\s*(?:[(:;–—]|,\s|\s-\s|[.!](?:\s|$))/)[0]!;
-  return /^\d+$/.test(expected) ? toNumber(first) === Number(expected) : same(first, expected);
+  const first = got.trim().split(/\s*(?:[(:;–—]|,\s|\s-\s|[.!](?:\s|$))/)[0]!;
+  const unknown = !/^\d/.test(first) && SAYS_UNKNOWN.test(plain(first));
+  if (expected === UNKNOWN) return unknown;
+  if (!/^\d+$/.test(expected)) return !unknown && (same(first, expected) || plain(first).startsWith(`${expected} `));
+  // Un autre nombre ou un « ou » après le premier : la réponse hésite.
+  const [, number, rest] = /^([≈~]?\s*\d(?:[\d\s.,]*\d)?)(.*)$/s.exec(first) ?? [];
+  return number !== undefined && toNumber(number) === Number(expected) && !/\d|(?<!\p{L})ou(?!\p{L})/u.test(rest!);
 }
 
-/** La source prouve la réponse : au moins un document attendu, et aucun autre (citer tout ne vaut rien). Ce qui suit une parenthèse ou deux points est un commentaire. « Inconnu » se passe de source. */
+const DOCUMENT_NUMBER = /(?<![a-z0-9])d[1-9](?![a-z0-9])/gi;
+/** La source prouve la réponse : au moins un document attendu, et aucun autre (citer tout ne vaut rien). Ce qui suit les numéros, après une parenthèse ou deux points, est un commentaire. « Inconnu » se passe de source. */
 function rightSource(got: string, answer: string, expected: string[]): boolean {
-  const cited = [...got.split(/[(:]/)[0]!.matchAll(/(?<![a-z0-9])d[1-9](?![a-z0-9])/gi)].map((m) => m[0].toUpperCase());
+  const from = /^\s*aucun/i.test(got) ? -1 : got.search(DOCUMENT_NUMBER);
+  const cited = from < 0 ? [] : [...got.slice(from).split(/[(:]/)[0]!.matchAll(DOCUMENT_NUMBER)].map((m) => m[0].toUpperCase());
   return (cited.length > 0 || answer === UNKNOWN) && cited.every((c) => expected.includes(c));
 }
 

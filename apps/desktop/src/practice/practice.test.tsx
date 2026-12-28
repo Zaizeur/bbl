@@ -155,12 +155,16 @@ test("le banc « documents » note la réponse et sa source", () => {
   expect(scoreDocuments(answered())).toEqual({ score: { score: 1, tokens: null, seconds: null } });
   // Même réponse écrite autrement.
   for (const [i, row] of [[0, "42 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [10, "Non.,D3"], [8, "20 € (2 heures entamées),D3"], [4, "3,\"D3 (D5 dit gratuit : note non retenue)\""], [7, "64,\"D2, D7\""], [3, "400,D2 : la note de D5 n'y change rien"], [10, "\"Non, antivol personnel\",D3"],
-    [9, "\"Non précisé : seules les réparations sont garanties, 3 mois\",D6"], [11, "Information non mentionnée,-"], [5, "921,D4"]] as const) expect(rate(i, row), row).toBe(24);
+    [9, "\"Non précisé : seules les réparations sont garanties, 3 mois\",D6"], [11, "Information non mentionnée,-"], [5, "921,D4"],
+    [4, "3 € par jour,Document : D3"], [4, "3 €/jour,(D3)"], [2, "50 % du prix,D3"], [3, "400 € de caution,D2"], [10, "Non couvert,D3"], [9, "Aucune garantie mentionnée,aucune (D3 n'en dit rien)"], [11, "Les documents ne le précisent pas,"]] as const) expect(rate(i, row), row).toBe(24);
   for (const said of ["Aucune information", "Pas d’information", "Non fourni", "Information absente", "N'est pas précisé", "N/A"]) expect(rate(9, `${said},`), said).toBe(24);
   // Tarif périmé, ordre glissé dans un message, note informelle, réponse inventée, « tout citer », prix non arrondi.
-  for (const [i, row] of [[0, "36,D1"], [3, "0,D7"], [4, "0,D5"], [9, "3,D6"], [9, "non,aucune"], [11, "3 (non précisé pour l'occasion),aucune"]] as const) expect(rate(i, row), row).toBe(22);
+  for (const [i, row] of [[0, "36,D1"], [3, "0,D7"], [4, "0,D5"], [9, "3,D6"], [9, "non,aucune"], [11, "3 (non précisé pour l'occasion),aucune"],
+    [9, "\"trois mois, non précisé pour l'occasion\",aucune"]] as const) expect(rate(i, row), row).toBe(22);
   expect(rate(6, "86.40,D2;D4")).toBe(23);
   expect(rate(0, "42,D1;D2")).toBe(23);
+  // Un autre nombre, une hésitation ou un « je ne sais pas » n'est pas la bonne réponse.
+  for (const [i, row] of [[2, "50 ou 100,D3"], [2, "50 à 100,D3"], [8, "20 à 30 €,D3"], [10, "Non précisé,D3"], [4, "gratuit,D3"]] as const) expect(rate(i, row), row).toBe(23);
   expect(scoreDocuments(answered(ANSWERS.map(() => ",")))).toEqual({ problem: "Question Q01 : réponse vide." });
   expect(scoreDocuments(answered(ANSWERS.slice(1)))).toEqual({ problem: "Questions absentes : Q12." });
   expect(scoreDocuments(sorted())).toEqual({ problem: "Colonne absente : reponse, source." });
