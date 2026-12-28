@@ -7,7 +7,7 @@ import { App } from "../App";
 import { Capture } from "../capture/Capture";
 import type { Db } from "../queue/task-queue";
 import { loadTree } from "../tree/tree-data";
-import { fold, loadIndex, locate, search } from "./search";
+import { fold, loadIndex, locate, search } from "./engine";
 import { Search } from "./Search";
 
 afterEach(() => {

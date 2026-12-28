@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keepFocusInside } from "../capture/Capture";
 import { Diode } from "../ui/Diode";
-import { locate, search, snippet, type Entry, type Freshness, type Index, type SourceDoc } from "./search";
+import { locate, search, snippet, type Entry, type Freshness, type Index, type SourceDoc } from "./engine";
 
 export interface SearchProps {
   load(): Promise<Index>;

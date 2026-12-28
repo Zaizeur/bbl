@@ -17,7 +17,7 @@ import { DiagnosticPanel } from "./quiz/DiagnosticPanel";
 import { QuizPanel } from "./quiz/QuizPanel";
 import { createReviews } from "./review/review";
 import { Search } from "./search/Search";
-import { loadIndex } from "./search/search";
+import { loadIndex } from "./search/engine";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
 import { BackupNotice, BackupSettings } from "./settings/BackupSettings";
 import { ProfileSettings } from "./settings/ProfileSettings";
