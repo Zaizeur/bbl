@@ -27,7 +27,7 @@ function perSkill(due: DueQuestion[]) {
 }
 
 /** Panneau « Révisions dues » : ce qui est à revoir, puis les questions une par une. */
-export function ReviewPanel({ reviews }: { reviews: Reviews }) {
+export function ReviewPanel({ reviews, onAnswered }: { reviews: Reviews; onAnswered?(): void }) {
   const [review, setReview] = useState<Review | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +50,7 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
     setSaving(true);
     try {
       await reviews.answer(current.cardId, current.question, given, grade);
+      onAnswered?.();
       setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, right: s.right + Number(grade !== "again") } : s);
       if (session.at + 1 === session.questions.length) void refresh();
     } catch (e) {
@@ -64,6 +65,7 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
     setSaving(true);
     try {
       const regrade = await reviews.answer(current.cardId, current.question, given);
+      onAnswered?.();
       const ok = isCorrect(current.question, given);
       // La révision a pu être arrêtée et relancée entre-temps.
       setSession((s) => s && !s.corrected && s.questions === session.questions && s.at === session.at ? { ...s, answer: given, corrected: true, right: s.right + Number(ok), regrade } : s);
