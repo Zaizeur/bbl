@@ -298,7 +298,8 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const diagnostic = lesson.quiz ? await offered(lesson, lesson.quiz.id, dossier) : [];
       const done = await readDiagnostic(db, skillId);
       return {
-        diagnostic, canDiagnose: await canDiagnose(lesson),
+        // Un cours dont plus rien n'est sûr est masqué : rien sur quoi se situer.
+        diagnostic, canDiagnose: quizPassages(lesson.course, dossier).length > 0 && (await canDiagnose(lesson)),
         diagnosed: done?.lessonId === lesson.id
           ? { correct: done.asked.filter((a) => a.correct).length, total: done.asked.length, known: done.known }
           : null,

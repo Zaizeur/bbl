@@ -226,6 +226,20 @@ describe("page relue", () => {
     expect(db.prepare("SELECT count(*) AS n FROM knowledge_item_fts WHERE knowledge_item_fts MATCH 'version'").get()).toEqual({ n: 1 });
   });
 
+  test("modifiée : la date suit la page, ou devient inconnue quand la page n'en donne pas de plus récente", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const dated = (extra: string, date?: string) =>
+      page("Sous-agents", `${ARTICLE}\n${extra}`).replace("</head>", `${date ? `<meta property="article:published_time" content="${date}">` : ""}</head>`);
+    const published = () => db.prepare("SELECT published_at AS at FROM knowledge_item").get();
+    db.exec("UPDATE knowledge_item SET published_at = '2026-01-10T00:00:00.000Z'");
+    pages[URL_A] = { body: dated("Depuis la version 3, un sous-agent peut aussi en lancer un autre.", "2026-11-02T00:00:00.000Z") };
+    await refresh();
+    expect(published()).toEqual({ at: "2026-11-02T00:00:00.000Z" });
+    pages[URL_A] = { body: dated("Depuis la version 4, chacun garde aussi sa propre mémoire.", "2026-11-02T00:00:00.000Z") };
+    await refresh();
+    expect(published()).toEqual({ at: null });
+  });
+
   test("déplacée ou incomplète : le texte connu est gardé", async () => {
     const { pages, refresh, row } = await setupPage();
     const before = row();

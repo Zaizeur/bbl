@@ -139,6 +139,9 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
                 <Diode color={skill.diode} size={16} />{DIODE_META[skill.diode].label}
               </p>
               <p className="flex items-center gap-2 text-sm"><Ring color={typologyMeta(skill.typology).color} />{typologyMeta(skill.typology).label}</p>
+              {skill.unsourced && (
+                <p className="text-sm">Plus aucune source : elles ont été supprimées ou écartées. Ta progression est gardée ; importe une source sur ce sujet pour la retrouver.</p>
+              )}
               {skill.summary && <p className="text-sm text-[var(--color-text-2)]">{skill.summary}</p>}
               {onOpenCourse && !tree.demo && (
                 <button type="button" onClick={() => onOpenCourse(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le cours</button>

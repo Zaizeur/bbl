@@ -58,6 +58,28 @@ test("un lien YouTube ou X suivi d'un texte garde sa source, les autres restent 
   expect(toInput("https://anthropic.com/a\nun commentaire")).toEqual({ kind: "text", text: "https://anthropic.com/a\nun commentaire" });
 });
 
+test("plusieurs liens, un par ligne, sont importés un par un", async () => {
+  const { api, sqlite } = setup();
+  const X = "https://x.com/karpathy/status/1";
+  expect(await api.submit(`${X}\nhttps://blog.example.com/a\n\nhttps://blog.example.com/b`)).toMatchObject({ accepted: true, message: expect.stringContaining("3 liens envoyés") });
+  expect(sqlite.prepare("SELECT json_extract(payload, '$.url') AS url FROM task_queue").all().map((r) => r.url))
+    .toEqual([X, "https://blog.example.com/a", "https://blog.example.com/b"]);
+  // Jamais le second lien pris pour le texte du post.
+  expect(sqlite.prepare("SELECT count(*) AS n FROM knowledge_item").get()).toEqual({ n: 0 });
+  expect(await api.submit("https://blog.example.com/c\nhttps://youtu.be/abc")).toMatchObject({ accepted: false, message: expect.stringContaining("https://youtu.be/abc : ") });
+});
+
+test("un import prévient les écrans tout de suite, sans attendre la fin de l'analyse", async () => {
+  const provider = new FakeProvider();
+  provider.call = () => new Promise(() => {});
+  const { api } = setup(provider);
+  let listed: unknown[] = [];
+  api.subscribe(() => void api.list().then((rows) => (listed = rows)));
+  await api.submit(TEXT);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(listed).toHaveLength(1);
+});
+
 test("une analyse abandonnée après trois essais se relance, sans doubler la tâche", async () => {
   const { api, kick, sqlite } = setup();
   await api.submit(TEXT);

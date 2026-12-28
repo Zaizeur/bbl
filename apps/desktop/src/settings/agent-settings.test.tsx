@@ -42,6 +42,7 @@ test("l’écran change un modèle, marque l’agent personnalisé et enregistre
 
 test("seuls les agents que l'app appelle sont réglables", () => {
   render(<AgentSettingsView />);
-  expect(screen.getAllByRole("checkbox")).toHaveLength(7);
-  expect(screen.queryByLabelText("Modèle de Vérificateur web")).toBeNull();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(8);
+  // « Vérifier sur le web » renvoie ici quand il est désactivé.
+  expect(screen.getByLabelText("Activer Vérificateur web")).toBeTruthy();
 });

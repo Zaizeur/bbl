@@ -48,9 +48,10 @@ export async function deleteImport(db: Db, id: string, deps: StatusDeps): Promis
   }
   replaced.push(...lost.values());
   for (const c of replaced) {
-    const [event] = await db.all<{ old: ClaimStatus | null }>(
-      "SELECT old_status AS old FROM claim_event WHERE claim_id = ? AND new_status = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id, c.status]);
-    await setStatus(db, c.id, c.status, event?.old ?? "current", "arbitration", deps, false);
+    const [event] = await db.all<{ old: ClaimStatus | null; cause: string }>(
+      "SELECT old_status AS old, cause FROM claim_event WHERE claim_id = ? AND new_status = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id, c.status]);
+    // Démenti par une page officielle (Vérificateur web) : cette preuve ne vient pas du contenu supprimé.
+    if (event?.cause !== "verification") await setStatus(db, c.id, c.status, event?.old ?? "current", "arbitration", deps, false);
     await db.run("UPDATE claim SET superseded_by = NULL WHERE id = ?", [c.id]);
   }
 

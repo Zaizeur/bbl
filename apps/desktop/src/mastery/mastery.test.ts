@@ -39,6 +39,10 @@ function database(): Db {
     sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", name), "utf8"));
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec("INSERT INTO skill (id, slug, title, typology, level) VALUES ('s1','s1','S','prompting','beginner')");
+  sqlite.exec(`INSERT INTO source (id, kind, trust_level) VALUES ('so','manual','C');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text) VALUES ('k','so','t','x','t');
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('c','k','c','c','fact');
+    INSERT INTO skill_claim (skill_id, claim_id) VALUES ('s1','c')`);
   return {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),

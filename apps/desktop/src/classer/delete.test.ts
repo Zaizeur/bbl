@@ -93,3 +93,17 @@ test("supprimer le contenu qui avait gagné un arbitrage rend l'affirmation éca
   await deleteImport(e.db, "k2", e.deps);
   expect(e.all("SELECT status FROM claim WHERE id = 'other'")).toEqual(["rejected"]);
 });
+
+test("ce qu'une page officielle a démenti le reste quand son contradicteur est supprimé", async () => {
+  const proof = { url: "https://claude.com/pricing", quote: "included in the Pro plan" };
+  for (const [choice, status] of [["keep_old", "rejected"], ["adopt_new", "obsolete"]] as const) {
+    const { sqlite, db, deps, all } = await setup();
+    // « other » (k1) perd contre « rival » (k2), comme nouvelle puis comme ancienne affirmation.
+    const [from, to] = choice === "keep_old" ? ["other", "rival"] : ["rival", "other"];
+    sqlite.exec(`DELETE FROM claim_relation; INSERT INTO claim_relation (from_id, to_id, type) VALUES ('${from}','${to}','contradicts')`);
+    await arbitrate(db, to!, from!, choice, deps, proof);
+    expect(all("SELECT status FROM claim WHERE id = 'other'")).toEqual([status]);
+    await deleteImport(db, "k2", deps);
+    expect(all("SELECT status, superseded_by IS NULL FROM claim WHERE id = 'other'")).toEqual([`${status} 1`]);
+  }
+});
