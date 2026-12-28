@@ -90,6 +90,17 @@ function codeText(pre: Element): string {
   return inner.every((c) => /^(div|p|li)$/i.test(c.tagName) || c.classList.contains("line")) ? lines.join("\n") : raw;
 }
 
+/** Tient la place d'une espace de retrait pendant `cleanText` : un caractère qu'aucun texte ne contient. */
+const INDENT = "\uFDD0";
+
+/** Garde le retrait des lignes (en Python, il porte le sens), moins celui que toutes partagent. */
+function markIndent(code: string): string {
+  const lines = code.replace(/\r/g, "").replace(/\t/g, "    ").replace(/\u00a0/g, " ").split("\n");
+  const depth = (l: string) => l.length - l.trimStart().length;
+  const shared = Math.min(...lines.filter((l) => l.trim()).map(depth));
+  return lines.map((l) => (l.trim() ? INDENT.repeat(depth(l) - shared) + l.trimStart() : "")).join("\n");
+}
+
 /** Contenu qui n'est pas l'habillage d'un bloc de code. */
 const PROSE = "p, ul, ol, table, blockquote, img, h1, h2, h3, h4, h5, h6";
 /** Bouton « copier », nom du langage ou du fichier : au-delà, le bloc contient autre chose que son code. */
@@ -122,7 +133,7 @@ function unwrapCode(doc: Document): string[] {
       box = up;
     }
     const clean = doc.createElement("pre");
-    clean.textContent = text;
+    clean.textContent = markIndent(text);
     box.replaceWith(clean);
     kept.push(text);
   }
@@ -145,7 +156,7 @@ export function extractArticle(doc: Document): Extracted | null {
   box.innerHTML = article.content;
   flattenRows(box);
   box.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, tr, br, div").forEach((el) => el.append("\n"));
-  const text = cleanText(box.textContent ?? "");
+  const text = cleanText(box.textContent ?? "").replaceAll(INDENT, " ");
   if (text.length < MIN_TEXT_CHARS) return null;
   return {
     title: cleanText(article.title ?? "") || "Sans titre",

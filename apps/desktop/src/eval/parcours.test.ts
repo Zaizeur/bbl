@@ -27,7 +27,7 @@ import { buildVideoInput, checkVideo, VideoDraft } from "../video/write";
 const OUT = process.env.BBL_SORTIE!, OFFLINE = !!process.env.BBL_HORS_LIGNE;
 const STAGES = (process.env.BBL_ETAPES ?? "cours,quiz,projet,video").split(",");
 const REP = process.env.BBL_ESSAI ?? "1";
-const URLS = ["https://modelcontextprotocol.io/docs/learn/server-concepts", "https://hamel.dev/blog/posts/llm-judge/",
+const URLS = process.env.BBL_URLS?.split(",") ?? ["https://modelcontextprotocol.io/docs/learn/server-concepts", "https://hamel.dev/blog/posts/llm-judge/",
   "https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/", "https://simonwillison.net/2025/Jun/13/prompt-injection-design-patterns/"];
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const LOG = path.join(OUT ?? ".", "appels.jsonl");

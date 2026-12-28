@@ -12,7 +12,7 @@ const framed = (code: string) => `<div class="code-block not-prose"><div class="
 
 test("un exemple de code dans un cadre défilant est gardé, sans ses boutons", () => {
   const { text } = read(framed("<span>{</span>\n<span>  \"name\": \"searchFlights\"</span>\n<span>}</span>"));
-  expect(text).toContain('{\n"name": "searchFlights"\n}');
+  expect(text).toContain('{\n  "name": "searchFlights"\n}');
   expect(text).not.toContain("Copy");
 });
 
@@ -21,6 +21,11 @@ test("onglets : seul le langage affiché est lu", () => {
     <div hidden>${framed("a := 1")}</div></div>`);
   expect(text).toContain("a = 1 # python");
   expect(text).not.toMatch(/const a|:=/);
+});
+
+test("le retrait des lignes est gardé, sans celui que toutes partagent", () => {
+  const { text } = read(framed("    def f(x):\n        if x:\n\t\t\treturn  1"));
+  expect(text).toContain("def f(x):\n    if x:\n        return 1");
 });
 
 test("lignes numérotées dans des balises : une ligne par ligne, sans numéros", () => {
