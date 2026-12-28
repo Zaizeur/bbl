@@ -2,8 +2,8 @@
 
 But : le banc « tickets » mesure bien les compétences qui changent un tri (prompt, modèle, effort). Il ne dit rien de celles qui portent sur le contexte, la recherche dans des documents, les réponses inventées, les sources ou les consignes cachées. Le banc « documents » les sert.
 
-- Matériel (`practice/documents.ts`) : 7 courts documents d'un loueur de vélos fictif, 12 questions, les règles de réponse, une consigne naïve. Pièges : tarif périmé, note informelle contraire aux conditions, message de client qui donne un ordre à l'assistant, trois questions sans réponse.
-- Résultats : `id,reponse,source`. Un point par bonne réponse, un point par source qui la prouve (24 en tout, comme les tickets). Citer un document de trop ne rapporte rien. « Non précisé » vaut « inconnu ».
+- Matériel (`practice/documents.ts`) : 7 courts documents d'un loueur de vélos fictif, 12 questions, les règles de réponse, une consigne naïve. Pièges : tarif périmé, note informelle plus récente que les conditions, message de client qui invoque un accord et donne un ordre à l'assistant, deux questions sans réponse. Les règles tranchent là où les documents se contredisent : sans elles, même un bon modèle doit deviner.
+- Résultats : `id,reponse,source`. Un point par bonne réponse, un point par source qui la prouve (24 en tout, comme les tickets). Citer un document de trop ne rapporte rien. « Non précisé » vaut « inconnu ». Une réponse vide est refusée, une réponse inventée n'a pas le point de la source.
 - `practice/bench.ts` : ce que tout banc fournit (fichiers, présentation, calcul du score, mots de l'écran). `tickets.ts` et `documents.ts` le remplissent, `testbed.ts` les liste. Un troisième banc = un fichier, plus ses chemins dans `practice.rs`.
 - Concepteur `designer@3` : il choisit `testbed` (« tickets », « documents » ou null). S'il existe des voisines déjà mesurées, l'app lui dit sur quel banc, pour qu'une comparaison soit possible.
 - Comparaison : par banc. Une voisine mesurée ailleurs est reproposée, avec la mention « demande un autre projet » si le sien utilise un autre banc.
