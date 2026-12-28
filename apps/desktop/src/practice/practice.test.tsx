@@ -78,7 +78,7 @@ function setup(answers: LlmResult<never>[] = [OK(DRAFT), OK(review())]) {
     },
   };
   const workspace: Workspace = {
-    create: async (id, _name, files) => { disk.set(id, { ...files }); return "C:\\projets\\bbl"; },
+    create: async (id, _name, files) => { disk.set(id, Object.assign(disk.get(id) ?? {}, { ...files, ...disk.get(id) })); return "C:\\projets\\bbl"; },
     read: async (id, paths) => disk.has(id)
       ? { folder: "C:\\projets\\bbl", files: paths.map((path) => ({ path, content: disk.get(id)![path] ?? null, problem: null })) } : null,
     open: async () => {},
@@ -474,4 +474,21 @@ test("une voisine mesurée sur un autre banc est reproposée, et le Concepteur a
   const both = (await practices.load("cache"))!;
   expect(both.comparisons.map((r) => r.skillId).sort()).toEqual(["cache", "effort"]);
   expect(both.toTry).toEqual([]);
+});
+
+test("les règles du banc n'arrivent qu'après un « avant » lisible", async () => {
+  const t = await setup();
+  await t.practices.request("effort");
+  await t.kick();
+  await t.practices.createFolder("effort");
+  const id = (await t.practices.load("effort"))!.projectId!;
+  const files = t.disk.get(id)!;
+  expect(Object.keys(files)).toContain("consigne-depart.md");
+  expect(files["regles.md"]).toBeUndefined();
+  files["resultats/avant.csv"] = "id,categorie,priorite\n";
+  await t.practices.verify("effort");
+  expect(files["regles.md"]).toBeUndefined();
+  files["resultats/avant.csv"] = sorted();
+  await t.practices.load("effort");
+  expect(files["regles.md"]).toBe(TICKET_FILES["regles.md"]);
 });

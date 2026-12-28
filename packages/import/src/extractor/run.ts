@@ -55,6 +55,9 @@ export function relevanceScore(out: Pick<ExtractorOutput, "relevance" | "skill" 
   return Math.round(s * 100) / 100;
 }
 
+/** Ce qu'un changement de confiance de la source ajoute à un score déjà calculé (tous ses termes sont au centième). */
+export const trustDelta = (from: TrustLevel, to: TrustLevel) => Math.round(0.2 * (TRUST_WEIGHT[to] - TRUST_WEIGHT[from]) * 100) / 100;
+
 export type ExtractionResult =
   | { ok: true; output: ExtractorOutput; rejected: ExtractedClaim[]; score: number; usage: LlmUsage; trust: TrustLevel }
   | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled" | "no_valid_claim"; message: string; resumeAt?: string };

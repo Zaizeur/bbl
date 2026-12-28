@@ -167,8 +167,9 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   const newer = date && since && date > since ? date : null;
   // Même page, tableaux mieux lus qu'à l'import (cases séparées) : sa date reste bonne. De même quand l'import avait perdu
   // tous ses exemples de code, sauf si la page affiche une date plus récente : l'exemple peut être un ajout.
-  const publishedAt = sameWords(text, existing.text) ? existing.publishedAt ?? newer
-    : newer ?? (sameWords(found.extracted?.prose ?? text, existing.text) ? existing.publishedAt : null);
+  const same = (t: string | undefined) => t !== undefined && sameWords(t, existing.text);
+  const publishedAt = same(text) || same(found.extracted?.unrepeated) ? existing.publishedAt ?? newer
+    : newer ?? (same(found.extracted?.prose) ? existing.publishedAt : null);
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };

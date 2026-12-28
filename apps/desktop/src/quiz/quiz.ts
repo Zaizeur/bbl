@@ -58,12 +58,18 @@ export const Question = z.discriminatedUnion("kind", [
 export type Question = z.infer<typeof Question>;
 
 /** Format JSON de la colonne lesson.quiz. */
-export const Quiz = z.object({ id: z.string(), promptVersion: z.string(), model: z.string(), questions: z.array(Question) });
+export const Quiz = z.object({ id: z.string(), promptVersion: z.string(), model: z.string(), questions: z.array(Question),
+  /** Début de l'écriture : un passage mis à jour ensuite n'y est pas interrogé. */
+  at: z.string().optional() });
 export type Quiz = z.infer<typeof Quiz>;
 
 /** Passages que le quiz peut interroger : prouvés, et dont aucune preuve n'a été contestée depuis. */
 export const quizPassages = (course: Course, d: Dossier) =>
   allPassages(course).filter((p) => (p.claimIds.length > 0 || p.quote) && !p.doubt && !isUnsafe(p, d));
+
+/** Passages mis à jour depuis l'écriture d'un quiz ou d'une vidéo, qui ne les connaît donc pas. */
+export const updatedSince = (course: Course, d: Dossier, at: string | undefined) =>
+  quizPassages(course, d).filter((p) => p.at && p.at > (at ?? "")).length;
 
 /** Une preuve de la question n'est plus sûre. */
 export const isExpired = (q: Question, d: Dossier) => q.support.some((s) => isUnsafe(s, d));

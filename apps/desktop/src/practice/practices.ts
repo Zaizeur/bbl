@@ -7,10 +7,10 @@ import { resolveRoute } from "../settings/agent-settings";
 import type { CheckResult, Files } from "./checks";
 import { courseUsage, type Usage } from "./compare";
 import { runDesigner } from "./designer";
-import { Project, runStep, startFiles, workPaths, type Measured } from "./project";
+import { Project, runStep, createdFiles, workPaths, type Measured } from "./project";
 import { DESIGNER_PROMPT_VERSION, REVIEWER_PROMPT_VERSION, REVIEWER_SYSTEM_PROMPT } from "./prompt";
 import { buildReviewInput, checkReview, ReviewDraft, type Review } from "./review";
-import { readMetrics, type Bench, type Metrics } from "./bench";
+import { HELD_FILE, readMetrics, RESULT_PATH, type Bench, type Metrics } from "./bench";
 import { BENCHES } from "./testbed";
 
 /** Dossier de travail sur le disque, tenu par Rust (`practice.rs`). */
@@ -140,11 +140,20 @@ export function createPractices(deps: PracticesDeps): Practices {
     return rows.find((t) => (JSON.parse(t.payload) as Payload).skillId === skillId)?.kind ?? null;
   };
 
+  /** Le « avant » est enregistré et lisible : les règles du banc rejoignent le dossier (sans rien écraser). */
+  const releaseRules = async (c: Current, files: Files) => {
+    const bench = c.project.testbed ? BENCHES[c.project.testbed] : null;
+    const before = files[RESULT_PATH.before];
+    if (!bench || before === undefined || "problem" in bench.score(before)) return;
+    await workspace.create(c.id, c.project.title, { [HELD_FILE]: bench.files[HELD_FILE]! });
+  };
+
   const readWork = async (c: Current) => {
     const work = await workspace.read(c.id, workPaths(c.project));
     if (!work) return null;
     const files: Files = Object.fromEntries(work.files.flatMap((f) => (f.content === null ? [] : [[f.path, f.content]])));
     const problems = Object.fromEntries(work.files.flatMap((f) => (f.problem ? [[f.path, f.problem]] : [])));
+    await releaseRules(c, files);
     return { files, results: c.project.steps.map((s) => runStep(c.project.testbed, s, files, problems)) };
   };
 
@@ -289,10 +298,13 @@ export function createPractices(deps: PracticesDeps): Practices {
       const [run] = c ? await db.all<{ review: string; score: number; passed: number; at: string }>(
         "SELECT review, score, passed, at FROM practice_run WHERE project_id = ? ORDER BY at DESC, rowid DESC LIMIT 1", [c.id]) : [];
       const pending = await pendingOf(skillId);
+      // Les règles arrivent aussi à la simple ouverture de l'écran ; un échec se reverra à « Vérifier ».
+      const folder = c ? ((await workspace.read(c.id, []))?.folder ?? null) : null;
+      if (c && folder && c.project.testbed) await readWork(c).catch(() => null);
       const comparisons = c?.project.testbed ? await compare(skillId, c.project.testbed) : [];
       return {
         projectId: c?.id ?? null, project: c?.project ?? null, pending,
-        folder: c ? ((await workspace.read(c.id, []))?.folder ?? null) : null,
+        folder,
         expired: c !== null && isExpired(c, dossier),
         run: run ? { review: JSON.parse(run.review) as Review, score: run.score, passed: run.passed === 1, at: run.at } : null,
         done: await passedSteps(db, skillId),
@@ -305,7 +317,7 @@ export function createPractices(deps: PracticesDeps): Practices {
     request: (skillId) => enqueue(skillId, "project", async () => ({ skillId, projectId: deps.newId() })),
     createFolder: (skillId) => once(`dossier ${skillId}`, false, async () => {
       const c = await need(skillId);
-      if ((await workspace.create(c.id, c.project.title, startFiles(c.project))) === null) return false;
+      if ((await workspace.create(c.id, c.project.title, createdFiles(c.project))) === null) return false;
       await markStarted(db, skillId);
       return true;
     }),

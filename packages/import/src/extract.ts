@@ -5,8 +5,10 @@ export interface Extracted {
   author: string | null;
   publishedAt: string | null;
   text: string;
-  /** Le même texte sans ses blocs de code : ce que donnaient les lectures faites avant qu'on sache les garder. */
+  /** Le même texte sans ses blocs de code : ce que donnaient les lectures faites avant qu'on sache les garder (ni les cases recopiées). */
   prose?: string;
+  /** Le même texte sans les cases recopiées, pour reconnaître une page importée avant leur recopie. */
+  unrepeated?: string;
 }
 
 /** Texte minimal pour qu'un import soit utile (en caractères). */
@@ -47,14 +49,48 @@ function ownTime(doc: Document): string | null {
 /** Contenu qui montre un tableau de mise en page (tout l'article dans une case) plutôt que de données. */
 const LAYOUT = "table, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6";
 
-/** Une ligne de tableau par ligne de texte, cases séparées par « | » : collées, un prix ou une limite ne se lit plus. */
-function flattenRows(box: Element): void {
+/**
+ * Une ligne de tableau par ligne de texte, cases séparées par « | » : collées, un prix ou une limite ne se lit plus.
+ * Avec `repeat`, une case fusionnée sur plusieurs rangées est recopiée sur chacune. Vrai si cela a servi.
+ */
+function flattenRows(box: Element, repeat: boolean): boolean {
+  // Cases qui descendent encore, par groupe de rangées (thead, tbody) puis par colonne.
+  const open = new Map<Element | null, Map<number, { text: string; left: number; width: number }>>();
+  let repeated = false;
   box.querySelectorAll("tr").forEach((row) => {
     const cells = Array.from(row.children).filter((c) => /^t[dh]$/i.test(c.tagName));
-    if (cells.length < 2 || row.querySelector(LAYOUT)) return;
-    row.querySelectorAll("p, div, br").forEach((el) => el.append(" "));
-    row.textContent = cells.map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim()).join(" | ");
+    // Une rangée de mise en page garde son texte, mais compte dans les cases qui descendent.
+    const layout = row.querySelector(LAYOUT) !== null;
+    if (!layout) row.querySelectorAll("p, div, br").forEach((el) => el.append(" "));
+    const down = open.get(row.parentElement) ?? new Map<number, { text: string; left: number; width: number }>();
+    open.set(row.parentElement, down);
+    const line: string[] = [];
+    let column = 0;
+    let carried = false;
+    const carry = (at: number) => {
+      const span = down.get(at)!;
+      line.push(span.text);
+      carried = true;
+      column = at + span.width;
+      if (--span.left === 0) down.delete(at);
+    };
+    for (const cell of cells) {
+      while (down.has(column)) carry(column);
+      const text = (cell.textContent ?? "").replace(/\s+/g, " ").trim();
+      const width = Number(cell.getAttribute("colspan")) || 1;
+      // « 0 » : jusqu'au bout du groupe.
+      const rows = cell.getAttribute("rowspan") === "0" ? Infinity : Number(cell.getAttribute("rowspan")) || 1;
+      // Une liste ou un bloc de code n'est pas recopié.
+      if (repeat && rows > 1) down.set(column, { text: cell.querySelector(LAYOUT) ? "" : text, left: rows - 1, width });
+      line.push(text);
+      column += width;
+    }
+    for (const at of [...down.keys()].filter((k) => k >= column).sort((a, b) => a - b)) carry(at);
+    if (layout || line.length < 2) return;
+    repeated ||= carried;
+    row.textContent = line.join(" | ");
   });
+  return repeated;
 }
 
 /** Vrai si seuls les espaces ou les séparateurs de cases diffèrent : la page n'a pas changé, sa mise en texte si. */
@@ -180,18 +216,27 @@ export function extractArticle(doc: Document): Extracted | null {
   unwrapCode(doc);
   const article = new Readability(doc).parse();
   if (!article?.content) return null;
-  // Un saut de ligne après chaque bloc, sinon textContent colle les paragraphes. `doc` est inerte (DOMParser).
-  const box = doc.createElement("div");
-  box.innerHTML = article.content;
-  flattenRows(box);
-  box.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, tr, br, div").forEach((el) => el.append("\n"));
-  const marked = box.textContent ?? "";
-  const text = cleanText(marked.replace(/[\uFDD1\uFDD2]/g, "")).replaceAll(INDENT, " ");
+  // `doc` est inerte (DOMParser).
+  const read = (repeat: boolean) => {
+    const box = doc.createElement("div");
+    box.innerHTML = article.content!;
+    const repeated = flattenRows(box, repeat);
+    // Un saut de ligne après chaque bloc, sinon textContent colle les paragraphes.
+    box.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, tr, br, div").forEach((el) => el.append("\n"));
+    const marked = box.textContent ?? "";
+    return {
+      text: cleanText(marked.replace(/[\uFDD1\uFDD2]/g, "")).replaceAll(INDENT, " "), repeated,
+      prose: cleanText(marked.replace(/\uFDD1[^\uFDD2]*\uFDD2/g, "")),
+    };
+  };
+  const { text, repeated, prose } = read(true);
+  const old = repeated ? read(false) : null;
   if (text.length < MIN_TEXT_CHARS) return null;
   return {
     title: cleanText(article.title ?? "") || "Sans titre",
     author: article.byline ? cleanText(article.byline) : null,
     publishedAt: isoOrNull(article.publishedTime ?? published),
-    text, prose: cleanText(marked.replace(/\uFDD1[^\uFDD2]*\uFDD2/g, "")),
+    text, prose: old?.prose ?? prose,
+    ...(old ? { unrepeated: old.text } : {}),
   };
 }

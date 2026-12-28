@@ -7,6 +7,8 @@ import { isPublisherPage } from "./catalog";
 import { COMMENTS, PEOPLE, personFor, personForHandle, type Person } from "./people";
 import { setStatus, type StatusDeps } from "./relations/apply";
 import { corroborate, uncorroborate } from "./relations/corroborate";
+import { trustDelta } from "./extractor/run";
+import { effectiveTrust } from "./relations/trust";
 import { CHOICE_SOURCE, KEY_SOURCE, MINE_SOURCE, PERSON_SOURCE, UNKEYED_SOURCE, type SqlDb } from "./repo";
 
 /** Hébergeurs où le premier élément du chemin est l'auteur. */
@@ -154,7 +156,12 @@ export async function reclassify(db: SqlDb, deps: StatusDeps): Promise<number> {
       await db.run("INSERT INTO source (id, kind, url, domain, product, trust_level, user_trusted) VALUES (?,?,?,?,?,?,?)",
         [id, "manual", to.url, item.domain as string | null, null, to.trustLevel, to.userTrusted ? 1 : 0]);
     }
-    await db.run("UPDATE knowledge_item SET source_id = ? WHERE id = ?", [id, item.id as string]);
+    const delta = trustDelta(
+      effectiveTrust(item.trust_level as "B" | "C", null, null, Boolean(item.user_trusted)),
+      effectiveTrust(to.trustLevel, null, null, to.userTrusted));
+    // Le score suit dans la même écriture, sans appel à Claude. Nul ou à 0 (rien à apprendre), il reste tel quel.
+    await db.run("UPDATE knowledge_item SET source_id = ?, score = CASE WHEN score > 0 THEN ROUND(score + ?, 2) ELSE score END WHERE id = ?",
+      [id, delta, item.id as string]);
     await db.run("DELETE FROM source WHERE id = ? AND NOT EXISTS (SELECT 1 FROM knowledge_item WHERE source_id = source.id)", [item.source_id as string]);
     moved.push(item.id as string);
   }
