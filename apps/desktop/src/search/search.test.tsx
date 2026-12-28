@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { App } from "../App";
+import { Capture } from "../capture/Capture";
 import type { Db } from "../queue/task-queue";
 import { loadTree } from "../tree/tree-data";
 import { fold, loadIndex, locate, search } from "./search";
@@ -85,6 +86,22 @@ test("Ctrl+K, clavier, fiche de la source puis compétence", async () => {
   fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
   expect(opened).toEqual(["cache"]);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("fermeture : le focus revient au bouton, la fiche est oubliée, rien ne s'empile", async () => {
+  const db = database();
+  render(<><Search load={() => loadIndex(db)} openSkill={() => {}} openPassage={() => {}} /><Capture /></>);
+  const button = screen.getByRole("button", { name: "Rechercher (Ctrl+K)" });
+  button.focus();
+  fireEvent.click(button);
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "prefixe" } });
+  fireEvent.click(await screen.findByRole("option", { name: /Le cache réutilise un préfixe/ }));
+  fireEvent.paste(document.body, { clipboardData: { getData: () => "https://exemple.dev", files: [] } });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  fireEvent.mouseDown(screen.getByRole("dialog").parentElement!);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rechercher (Ctrl+K)" }));
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(screen.getByRole("combobox")).toBeTruthy();
 });
 
 test("depuis un autre écran, ouvre la compétence dans l'arbre", async () => {

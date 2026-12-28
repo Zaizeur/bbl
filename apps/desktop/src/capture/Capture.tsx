@@ -61,6 +61,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
 
   /** Ajoute à la saisie en cours, sans rien écraser. */
   const add = (more: string, added: File[]) => {
+    // Une autre fenêtre (la recherche) est ouverte : ni Ctrl+I, ni collage, ni dépôt ne s'empilent dessus.
+    if (!dialog.current && document.querySelector('[aria-modal="true"]')) return;
     remember();
     setOpen(true);
     // Pendant un envoi, la saisie est sur le point d'être vidée : on n'y ajoute rien (la source reste disponible).
@@ -84,8 +86,6 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
       if (e.key === "Tab" && dialog.current) keepFocusInside(e, dialog.current);
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "i") {
         e.preventDefault();
-        // La recherche est ouverte : on n'empile pas deux fenêtres.
-        if (!dialog.current && document.querySelector('[aria-modal="true"]')) return;
         add("", []);
         field.current?.focus();
       }

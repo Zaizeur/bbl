@@ -29,6 +29,7 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   const show = () => {
     // Une autre fenêtre modale (Capturer) est déjà ouverte : on ne les empile pas.
@@ -45,7 +46,11 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
         show();
       }
       // Changer d'écran au clavier ferme la recherche : elle cacherait l'écran demandé.
-      if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) setOpen(false);
+      if (e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key)) {
+        opener.current = null;
+        setOpen(false);
+        setShown(null);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -68,14 +73,24 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
     if (open && !shown) field.current?.focus();
   }, [open, shown]);
 
-  const close = () => {
+  /** La prochaine ouverture repart du champ de recherche, pas de la dernière fiche. */
+  const dismiss = () => {
     setOpen(false);
-    opener.current?.focus();
+    setShown(null);
   };
+  const close = dismiss;
   const leave = (go: () => void) => {
-    setOpen(false);
+    opener.current = null;
+    dismiss();
     go();
   };
+
+  useEffect(() => {
+    if (open || !opener.current) return;
+    // Le bouton « Rechercher » est recréé à la fermeture.
+    (opener.current.isConnected ? opener.current : trigger.current)?.focus();
+    opener.current = null;
+  }, [open]);
 
   const groups = index ? search(index.entries, query) : [];
   const hits = groups.flatMap((g) => g.hits);
@@ -93,7 +108,7 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
 
   if (!open) {
     return (
-      <button type="button" aria-keyshortcuts="Control+K" onClick={show} className="glass-2 shrink-0 self-start rounded-full px-4 py-2 text-sm">
+      <button ref={trigger} type="button" aria-keyshortcuts="Control+K" onClick={show} className="glass-2 shrink-0 self-start rounded-full px-4 py-2 text-sm">
         Rechercher (Ctrl+K)
       </button>
     );
