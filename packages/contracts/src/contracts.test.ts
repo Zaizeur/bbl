@@ -81,3 +81,15 @@ test("la migration 004 s'applique après les autres et garde une valeur par rég
   db.exec(insert);
   expect(() => db.exec(insert)).toThrow(/UNIQUE/);
 });
+
+test("la migration 005 garde un refus par paire et l'efface avec sa compétence", () => {
+  const db = new DatabaseSync(":memory:");
+  for (const f of ["001_init", "002_relevance_reason", "003_practice", "004_app_setting", "005_skill_link_refused"]) db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8"));
+  db.exec("PRAGMA foreign_keys = ON; INSERT INTO skill (id, slug, title, typology, level) VALUES ('a','a','A','x','beginner'), ('b','b','B','x','beginner')");
+  const refuse = (a: string, b: string) => db.exec(`INSERT INTO skill_link_refused VALUES ('${a}','${b}','2026-12-28')`);
+  refuse("a", "b");
+  expect(() => refuse("a", "b")).toThrow(/UNIQUE/);
+  expect(() => refuse("b", "a")).toThrow(/CHECK/);
+  db.exec("DELETE FROM skill WHERE id = 'b'");
+  expect(db.prepare("SELECT count(*) AS n FROM skill_link_refused").get()).toEqual({ n: 0 });
+});

@@ -3,4 +3,4 @@ export * from "./diode";
 export * from "./llm";
 export * from "./events";
 export * from "./ipc";
-export const CONTRACTS_VERSION = "1.5.0";
+export const CONTRACTS_VERSION = "1.6.0";
