@@ -28,12 +28,14 @@ function openaiHeroDate(doc: Document): string | null {
 }
 
 /**
- * Premier `<time>` qui date la page elle-même : ni menu, ni marge, ni pied, ni carte vers un autre article
+ * Premier `<time>` qui date la page elle-même : ni menu, ni marge, ni pied du site, ni carte vers un autre article
  * (un lien qui contient autre chose que la date).
  */
 function ownTime(doc: Document): string | null {
   const own = Array.from(doc.querySelectorAll("time[datetime]")).find((t) => {
-    if (t.closest("nav, aside, footer")) return false;
+    // Le pied d'un article peut le dater ; celui du site, non.
+    const footer = t.closest("footer");
+    if (t.closest("nav, aside") || (footer && !footer.closest("article, main"))) return false;
     const link = t.closest("a[href]");
     return !link || link.textContent?.trim() === t.textContent?.trim();
   });

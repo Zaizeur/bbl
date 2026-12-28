@@ -20,6 +20,12 @@ test("le <time> de la page compte, même en lien sur lui-même et après un arti
     .toBe("2025-08-07T00:00:00.000Z");
 });
 
+test("le pied de l'article le date, pas celui du site", () => {
+  expect(dateOf("", '<footer><time datetime="2025-08-07">x</time></footer>')).toBe("2025-08-07T00:00:00.000Z");
+  const site = `<html><body><article><h1>Titre</h1>${body}</article><footer><time datetime="2026-12-22">x</time></footer></body></html>`;
+  expect(extractArticle(new JSDOM(site).window.document)!.publishedAt).toBeNull();
+});
+
 test("openai.com : la date sous le titre est lue, sans glisser d'un jour, avant les articles liés", () => {
   const hero = '<div data-article-hero-copy-region="meta"><p>August 7, 2025</p></div>';
   expect(dateOf("", hero + related)).toBe("2025-08-07T00:00:00.000Z");
