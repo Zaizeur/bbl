@@ -1,5 +1,5 @@
 import type { UserProfile } from "@bbl/contracts";
-import { setLink, type LinkRelation } from "@bbl/import";
+import { proposeLinks, setLink, type LinkRelation } from "@bbl/import";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Capture, CaptureBookmark } from "./capture/Capture";
@@ -9,7 +9,7 @@ import { syncProfile } from "./classer/classer";
 import { startClasser, type Classer } from "./classer/runtime";
 import { HomeView, loadHome } from "./home/HomeView";
 import { LessonView } from "./lesson/LessonView";
-import { ClaudeCodeProvider } from "./llm/claude-code-provider";
+import { ClaudeCodeProvider, sqlTraceSink } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { PracticeView } from "./practice/PracticeView";
@@ -21,6 +21,8 @@ import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { SourcesView } from "./sources/SourcesView";
 import { openAppDb } from "./db/app-db";
+import { loadSettings, resolveRoute } from "./settings/agent-settings";
+import { createLinkFinder } from "./tree/link-finder";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
 import { TreeView } from "./tree/TreeView";
@@ -37,6 +39,11 @@ const treeEdit = {
   merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
   link: async (self: string, other: string, relation: LinkRelation | null) => setLink(await openAppDb(), self, other, relation),
 };
+const linkFinder = createLinkFinder(async () => {
+  const db = await openAppDb();
+  const provider = new ClaudeCodeProvider(invoke as never, sqlTraceSink(db.run));
+  return proposeLinks(db, { provider, route: resolveRoute(loadSettings(), "extractor") });
+});
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
 const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);
@@ -93,7 +100,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         }
         if (id === "home") return <HomeView load={home} reviews={reviews} />;
         if (id === "tree") {
-          return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
+          return <TreeView load={tree} edit={treeEdit} finder={linkFinder} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);
             go("lesson");
           }} onOpenProject={(skillId) => {

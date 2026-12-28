@@ -3,6 +3,8 @@ import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode
 import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 import { EDGE_STYLE } from "./layout";
+import type { LinkFinder } from "./link-finder";
+import { LinkProposalsPanel } from "./LinkProposalsPanel";
 import { SkillActions, type SkillActionsProps } from "./SkillActions";
 import { LINK_GROUPS, SkillLinks, type SkillLinksProps } from "./SkillLinks";
 import type { SkillGraphProps } from "./SkillGraph";
@@ -53,9 +55,11 @@ export interface TreeViewProps {
   onOpenProject?(skillId: string): void;
   /** Liens, retrait et fusion, absents de l'arbre de démonstration. */
   edit?: Pick<SkillActionsProps, "retire" | "merge"> & Pick<SkillLinksProps, "link">;
+  /** Liens proposés par Claude à la demande, avec `edit`. */
+  finder?: LinkFinder;
 }
 
-export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenProject }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, onOpenProject }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
@@ -130,6 +134,9 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
               </span>
             ))}
           </p>
+          {edit && finder && !tree.demo && tree.skills.length > 1 && (
+            <LinkProposalsPanel tree={tree} finder={finder} link={edit.link} onLinked={reload} />
+          )}
         </GlassPanel>
         <GlassPanel className="!p-4" aria-label="Compétence choisie">
           {skill ? (
