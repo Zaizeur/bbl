@@ -4,7 +4,7 @@ export type ScreenId = "home" | "tree" | "lesson" | "workshop" | "inbox" | "sour
 
 /** Écrans qui existent ; raccourci clavier Alt+1 à Alt+7. */
 export const SCREENS: { id: ScreenId; label: string; icon: LucideIcon; hint: string }[] = [
-  { id: "home", label: "Accueil", icon: Home, hint: "Révisions dues, alertes et derniers imports." },
+  { id: "home", label: "Accueil", icon: Home, hint: "Prochaines étapes, révisions dues, alertes et derniers imports." },
   { id: "tree", label: "Arbre", icon: Network, hint: "Tes compétences et leurs diodes." },
   { id: "lesson", label: "Leçon", icon: BookOpen, hint: "Cours, vidéo et quiz." },
   { id: "workshop", label: "Atelier", icon: FlaskConical, hint: "Projets pratiques et vérifications." },
