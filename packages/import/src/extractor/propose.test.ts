@@ -39,15 +39,15 @@ test("un appel, sans rien écrire ; désactivé ou limité, il le dit", async ()
   const calls: string[] = [];
   const provider = (result: unknown) => ({
     call: async <T,>(req: LlmRequest<T>) => {
-      calls.push(`${req.agent} ${req.promptVersion}`);
+      calls.push(`${req.agent} ${req.promptVersion} ${req.route.model}`);
       return result as LlmResult<T>;
     },
   }) as Provider;
   const route = { model: "sonnet", effort: "medium", enabled: true } as const;
   const res = await proposeLinks(db, { provider: provider({ ok: true, value: { links: [need("a", "b")] } }), route });
   expect(res).toEqual({ status: "done", proposals: [{ fromId: "A", toId: "B", type: "prerequisite", why: "parce que" }] });
-  expect(await proposeLinks(db, { provider: provider({ ok: false, error: "rate_limited", message: "x", resumeAt: "t" }), route })).toEqual({ status: "rate_limited", resumeAt: "t" });
-  expect(calls).toEqual(["extractor links@1", "extractor links@1"]);
+  expect(await proposeLinks(db, { provider: provider({ ok: false, error: "rate_limited", message: "x", resumeAt: "t" }), route: { ...route, model: "haiku" } })).toEqual({ status: "rate_limited", resumeAt: "t" });
+  expect(calls).toEqual(["extractor links@1 sonnet", "extractor links@1 sonnet"]);
   expect(await proposeLinks(db, { provider: provider(null), route: { ...route, enabled: false } })).toEqual({ status: "disabled" });
   expect(calls).toHaveLength(2);
   expect(written).toEqual([]);

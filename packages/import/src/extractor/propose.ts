@@ -96,14 +96,18 @@ export function checkProposals(skills: readonly SkillInfo[], edges: readonly Ski
   return kept;
 }
 
-/** Un appel à Claude, à la demande : propose des liens entre les compétences de l'arbre. N'écrit rien. */
+/**
+ * Un appel à Claude, à la demande : propose des liens entre les compétences de l'arbre. N'écrit rien.
+ * Jamais avec Haiku, qui a manqué les seuils de la mesure (docs/pr-liens-manquants.md) : Sonnet le remplace.
+ */
 export async function proposeLinks(db: SqlDb, deps: { provider: Provider; route: LlmRoute; signal?: AbortSignal }): Promise<LinkProposals> {
   if (!deps.route.enabled) return { status: "disabled" };
+  const route: LlmRoute = deps.route.model === "haiku" ? { ...deps.route, model: "sonnet" } : deps.route;
   const skills = (await db.all("SELECT id, slug, title, typology, level FROM skill ORDER BY slug", [])) as unknown as SkillInfo[];
   if (skills.length < 2) return { status: "done", proposals: [] };
   const edges = (await db.all("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", [])) as unknown as SkillEdge[];
   const res = await deps.provider.call({
-    agent: "extractor", promptVersion: LINKS_PROMPT_VERSION, route: deps.route,
+    agent: "extractor", promptVersion: LINKS_PROMPT_VERSION, route,
     systemPrompt: LINKS_SYSTEM_PROMPT, input: linksInput(skills, edges), schema: Answer, signal: deps.signal,
   });
   if (!res.ok) {

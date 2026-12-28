@@ -79,7 +79,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
         <p role="status" className="text-sm text-[var(--color-text-2)]">
           {searching ? "Claude cherche les liens manquants…"
             : trouble ? ""
-              : !result ? "Un appel à Claude. Tu valides chaque lien avant qu’il soit posé."
+              : !result ? "Un appel à Claude (Sonnet au moins). Tu valides chaque lien avant qu’il soit posé."
                 : open.length > 0 ? `${open.length} ${open.length > 1 ? "liens proposés" : "lien proposé"}.`
                   : "Aucun lien à proposer."}
         </p>
