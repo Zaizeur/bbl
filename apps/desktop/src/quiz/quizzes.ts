@@ -10,7 +10,7 @@ import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import { GRADE_PROMPT_VERSION, GRADE_SYSTEM_PROMPT, QUIZ_PROMPT_VERSION, QUIZ_SYSTEM_PROMPT } from "./prompt";
 import {
-  buildQuizInput, checkQuiz, isCorrect, isExpired, MIN_QUESTIONS, PASS_SCORE, Quiz, QuizDraft, quizPassages,
+  buildQuizInput, checkQuiz, isCorrect, isExpired, MIN_QUESTIONS, PASS_SCORE, Quiz, QuizDraft, quizPassages, updatedSince,
   type Answer, type Answers, type PastQuestion, type Question,
 } from "./quiz";
 
@@ -42,6 +42,8 @@ export interface QuizState {
   questions: Question[];
   /** Trop de questions ont perdu leur preuve : il faut un autre quiz. */
   expired: boolean;
+  /** Passages du cours mis à jour depuis ce quiz. */
+  updated: number;
   /** Résultat, une fois le quiz passé. */
   result: QuizResult | null;
   /** Cours reçu d'une compétence fusionnée : aucun quiz avant sa mise à jour, il ne couvre pas la compétence élargie. */
@@ -342,6 +344,7 @@ export function createQuizzes(deps: LessonsDeps & { keep: Keep }): Quizzes {
   };
 
   const write = async ({ lessonId, quizId }: Payload): Promise<HandlerResult> => {
+    const at = new Date().toISOString();
     const [row] = await db.all<{ skillId: string }>("SELECT skill_id AS skillId FROM lesson WHERE id = ?", [lessonId]);
     const lesson = row ? await latestLesson(row.skillId) : null;
     // Cours retiré, réécrit ou reçu d'une fusion entre-temps, ou tâche rejouée après une coupure : rien à payer.
@@ -368,7 +371,7 @@ export function createQuizzes(deps: LessonsDeps & { keep: Keep }): Quizzes {
     if (refusal) return giveUp(refusal);
     // Le quiz remplacé emporte ses réponses en cours.
     if (lesson.quiz) deps.keep.remove(draftKey(lesson.quiz.id));
-    const quiz: Quiz = { id: quizId, promptVersion: QUIZ_PROMPT_VERSION, model: res.usage.model ?? route.model, questions };
+    const quiz: Quiz = { id: quizId, promptVersion: QUIZ_PROMPT_VERSION, model: res.usage.model ?? route.model, questions, at };
     await db.run("UPDATE lesson SET quiz = ? WHERE id = ?", [JSON.stringify(quiz), lessonId]);
     failures.delete(lessonId);
     return { status: "done" };
@@ -430,6 +433,7 @@ export function createQuizzes(deps: LessonsDeps & { keep: Keep }): Quizzes {
           : null,
         quizId: lesson.quiz?.id ?? null, questions, pending, grading, contesting: contested, stale: lesson.stale, projectDone: (await passedSteps(db, skillId)).project,
         expired: lesson.quiz !== null && !attempt && questions.length < MIN_QUESTIONS,
+        updated: lesson.quiz ? updatedSince(lesson.course, dossier, lesson.quiz.at) : 0,
         result: attempt
           ? {
             score: attempt.score, passed: attempt.score >= PASS_SCORE,

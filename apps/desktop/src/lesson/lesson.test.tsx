@@ -28,7 +28,7 @@ const Q = {
 
 function database() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const m of ["001_init.sql", "002_relevance_reason.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
+  for (const m of ["001_init.sql", "002_relevance_reason.sql", "003_practice.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
   const db: Db = {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),
@@ -203,7 +203,7 @@ test("un cours demandé est écrit une seule fois, enregistré et affichable", a
   expect(calls).toHaveLength(1);
   expect(sqlite.prepare("SELECT version, prompt_version, model, claim_ids FROM lesson").all())
     .toEqual([{ version: 1, prompt_version: "author_course@2", model: "claude-sonnet-5-6", claim_ids: '["c1","c2"]' }]);
-  expect(await lessons.load("cache")).toMatchObject({ pending: false, outdated: false, notice: null });
+  expect(await lessons.load("cache")).toMatchObject({ pending: false, changes: null, notice: null });
   // Lire un cours ne commence pas la compétence (spec : quiz ou projet entamé).
   expect(sqlite.prepare("SELECT * FROM mastery").all()).toEqual([]);
   // Une tâche rejouée après une coupure ne paie pas un second appel.
@@ -292,8 +292,10 @@ test("l'écran génère le cours, montre le débat et masque un passage devenu c
 
   sqlite.exec("UPDATE claim SET status = 'contested' WHERE id = 'c2'");
   render(view());
-  expect(await screen.findByRole("button", { name: "Mettre à jour le cours" })).toBeTruthy();
-  expect(screen.queryByText(/Attendre trop longtemps/)).toBeNull();
+  expect(await screen.findByRole("button", { name: "Réécrire le cours" })).toBeTruthy();
+  expect(screen.getByText("2 passages touchés")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Mettre à jour ces passages" })).toBeNull();
+  expect(screen.getByRole("article").textContent).not.toContain("Attendre trop longtemps");
   expect(screen.getAllByText(/Passage masqué/)).toHaveLength(2);
 });
 

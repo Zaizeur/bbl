@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { allProofs, type Course, type Passage, type Proof } from "./course";
 import { usableClaims, type Dossier } from "./dossier";
+import { ChangesPanel } from "./ChangesPanel";
 import { FigureView } from "./FigureView";
 import { isUnsafe, type Lessons, type LessonState, type SkillChoice } from "./lessons";
 
@@ -78,13 +79,18 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
         {p.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs">Non confirmé par tes sources</span>}
         {!p.doubt && refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
       </p>
+      {p.at && (
+        <p className="text-xs text-[var(--color-text-2)]">
+          Mis à jour le {date(p.at)}.{p.was && <> Avant : <s>{p.was.text}</s></>}
+        </p>
+      )}
       {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
     </div>
   );
   /** Passages encore sûrs, puis une seule ligne pour ceux qui ne le sont plus. */
   const passages = (list: Passage[]) => {
     const safe = list.filter((p) => !isUnsafe(p, d));
-    const hidden = list.length - safe.length;
+    const hidden = list.filter((p) => !p.merged).length - safe.filter((p) => !p.merged).length;
     return (
       <>
         {safe.map(passage)}
@@ -105,6 +111,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
       {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{passages(course.why)}</Section>}
       <Section title="Le concept">
         {course.concept.map((c) => {
+          if (c.passages.every((p) => p.merged && isUnsafe(p, d))) return null;
           const body = (
             <>
               {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
@@ -117,7 +124,8 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
               {passages(c.passages)}
             </>
           );
-          return known.includes(c.heading) ? (
+          // Un savoir remplacé n'est plus « déjà su ».
+          return known.includes(c.heading) && !c.passages.some((p) => p.at || (isUnsafe(p, d) && !p.merged)) ? (
             <details key={c.heading} data-passage={c.heading}>
               <summary className="cursor-pointer text-sm"><span className="font-semibold">Déjà su</span> d’après ton diagnostic : {c.heading}</summary>
               <div className="mt-4 flex flex-col gap-4">{body}</div>
@@ -216,6 +224,19 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video, focu
     onFocused?.();
   }, [focus, state]);
 
+  const [updating, setUpdating] = useState(false);
+  const amend = async (id: string, action: "update" | "dismiss") => {
+    setUpdating(true);
+    try {
+      await lessons[action](id);
+      const next = await lessons.load(id);
+      if (shown.current === id) setState(next);
+    } catch (e) {
+      if (shown.current === id) setState((s) => s && { ...s, notice: `Impossible de mettre à jour le cours : ${String(e)}` });
+    } finally {
+      setUpdating(false);
+    }
+  };
   const request = async (id: string) => {
     setState((s) => s && { ...s, pending: true, notice: null });
     try {
@@ -246,19 +267,24 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video, focu
           <>
             {state.pending && <p role="status" className="text-sm">Cours en préparation : tu peux continuer à utiliser l’app.</p>}
             {state.notice && <p role="alert" className="text-sm">{state.notice}</p>}
-            {state.outdated && <p role="status" className="text-sm">Tes sources ont changé depuis l’écriture de ce cours.</p>}
+            {state.stale && <p role="status" className="text-sm">Ce cours vient d’une compétence fusionnée : il ne couvre pas tout ce que celle-ci contient.</p>}
             {state.course && <p className="text-xs text-[var(--color-text-2)]">Cours écrit par une IA à partir de tes sources. Les numéros renvoient aux extraits d’origine.</p>}
             {state.course && !state.course.reviewed && <p className="text-xs text-[var(--color-text-2)]">Ce cours n’a pas été relu par le Vérificateur pédagogique.</p>}
             {usableClaims(state.dossier).length === 0
               ? <p className="text-sm">Aucune affirmation sûre à enseigner ici : arbitre les points contestés ou importe une autre source.</p>
               : (
                 <button type="button" disabled={state.pending} onClick={() => void request(skillId)} className={buttonClass}>
-                  {!state.course ? "Générer le cours" : state.outdated ? "Mettre à jour le cours" : "Réécrire le cours"}
+                  {!state.course ? "Générer le cours" : state.stale ? "Mettre à jour le cours" : "Réécrire le cours"}
                 </button>
               )}
+            {state.course && !state.stale && <p className="text-xs text-[var(--color-text-2)]">Réécrire repart de zéro : le quiz et la vidéo seront à refaire. Ta progression et tes révisions restent.</p>}
           </>
         )}
       </GlassPanel>
+      {skillId && state?.course && state.changes && !state.stale && (
+        <ChangesPanel key={`ChangesPanel-${skillId}`} changes={state.changes} busy={updating || state.pending}
+          onUpdate={() => void amend(skillId, "update")} onDismiss={() => void amend(skillId, "dismiss")} />
+      )}
       {state?.course && diagnostic}
       {state?.course && video}
       {state?.course && (
