@@ -133,6 +133,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../../../../packages/contracts/migrations/005_skill_link_refused.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 6,
+            description: "lecture par parties",
+            sql: include_str!("../../../../packages/contracts/migrations/006_item_part.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
