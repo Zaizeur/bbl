@@ -10,3 +10,5 @@
 Haiku : mesuré pour information ; s'il rate le seuil 2, le bouton l'annonce ou impose Sonnet.
 ## Arrêt
 +3 points de quota hebdo, 87 % de la fenêtre de 5 h (Aminophone, 28 déc. : jusqu'à 90 %), ou 100 % hebdo.
+## Précision écrite avant l'appel du juge (28 déc.)
+2 passages d'Opus 5.6 medium sur 69 liens mélangés (48 proposés, 9 inversés, 12 au hasard). Un lien est juste seulement si les deux passages disent « ok » ; « doute » compte contre. Part de liens justes pondérée par le nombre d'essais où le lien sort. Le juge n'est retenu que s'il écarte au moins 80 % des leurres.

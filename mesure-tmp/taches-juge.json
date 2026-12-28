@@ -1,0 +1,55 @@
+{
+ "version": "juge",
+ "system": "Tu es expert de l'IA générative et formateur. On te donne des liens entre compétences d'un arbre d'apprentissage. Certains sont faux. Juge chaque lien, seul, sans supposer de proportion.\n- « A est un prérequis de B » est juste si quelqu'un qui ignore tout de A serait vraiment gêné pour apprendre B, et que le sens est le bon. Il est faux si A est seulement utile, si le sens est inversé, ou si le rapport est lointain.\n- « A et B sont voisines » est juste si ce sont deux façons de traiter le même problème, entre lesquelles on hésiterait, ou deux faces d'un même mécanisme. Il est faux s'il n'y a qu'un thème commun.\nPour chaque numéro : ok (juste), doute (défendable) ou faux.",
+ "schema": {
+  "type": "object",
+  "properties": {
+   "avis": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "n": {
+       "type": "integer"
+      },
+      "avis": {
+       "type": "string",
+       "enum": [
+        "ok",
+        "doute",
+        "faux"
+       ]
+      }
+     },
+     "required": [
+      "n",
+      "avis"
+     ],
+     "additionalProperties": false
+    }
+   }
+  },
+  "required": [
+   "avis"
+  ],
+  "additionalProperties": false,
+  "$schema": "http://json-schema.org/draft-07/schema#"
+ },
+ "inputs": {
+  "liens": "1. « Cache de prompt » est un prérequis de « Appeler l’API Messages »\n2. « Utilisation d’outils » est un prérequis de « Écrire un serveur MCP »\n3. « Appeler l’API Messages » est un prérequis de « Analyser des images »\n4. « Mémoire d’un agent » et « Hooks de Claude Code » sont voisines\n5. « Appeler l’API Messages » est un prérequis de « Utilisation d’outils »\n6. « Mémoire d’un agent » et « RAG simple » sont voisines\n7. « Gérer le contexte et les tokens dans Claude Code » et « Gérer les quotas et crédits de Claude » sont voisines\n8. « Choisir entre Opus, Sonnet et Haiku » et « Gérer les quotas et crédits de Claude » sont voisines\n9. « Appeler l’API Messages » est un prérequis de « Réponses en streaming »\n10. « Gérer la fenêtre de contexte » et « Mémoire d’un agent » sont voisines\n11. « Mettre en place des évaluations pour un produit LLM » est un prérequis de « Analyser les erreurs d'un système LLM »\n12. « Gérer la fenêtre de contexte » et « Sous-agents et délégation » sont voisines\n13. « Installer Claude Code et lancer sa première tâche » est un prérequis de « Connaître les règles d'usage et d'authentification de Claude Code »\n14. « LLM comme juge » est un prérequis de « Évaluer ses prompts »\n15. « Choisir entre Opus, Sonnet et Haiku » et « Régler le niveau d'effort de Claude » sont voisines\n16. « Cache de prompt » et « Gérer la fenêtre de contexte » sont voisines\n17. « Analyser des images » est un prérequis de « Isoler l’exécution de code »\n18. « Sous-agents et délégation » et « Écrire un serveur MCP » sont voisines\n19. « Générer et retoucher des images avec Gemini » est un prérequis de « Gérer clés et secrets »\n20. « Évaluer ses prompts » et « Appeler l’API Messages » sont voisines\n21. « Raisonnement étendu » et « Choisir le bon modèle » sont voisines\n22. « Gérer la fenêtre de contexte » et « RAG simple » sont voisines\n23. « Isoler l’exécution de code » et « Se protéger de l’injection de prompt » sont voisines\n24. « Exemples few-shot » et « Sorties structurées en JSON » sont voisines\n25. « LLM comme juge » et « Revue de code assistée » sont voisines\n26. « Installer Claude Code et lancer sa première tâche » est un prérequis de « Gérer le contexte et les tokens dans Claude Code »\n27. « Sorties structurées en JSON » est un prérequis de « Sous-agents et délégation »\n28. « Construire un jeu de test » est un prérequis de « LLM comme juge »\n29. « Écrire un serveur MCP » est un prérequis de « Utilisation d’outils »\n30. « Découper des documents pour un RAG » est un prérequis de « Combiner recherche par mots et par embeddings »\n31. « Utilisation d’outils » est un prérequis de « Pilotage d’ordinateur »\n32. « Écrire un prompt système » et « Se protéger de l’injection de prompt » sont voisines\n33. « Traitement par lots » et « Cache de prompt » sont voisines\n34. « Exemples few-shot » et « Écrire un prompt système » sont voisines\n35. « Écrire un serveur MCP » et « Créer une skill » sont voisines\n36. « Utilisation d’outils » est un prérequis de « Appeler l’API Messages »\n37. « Traitement par lots » et « Analyser des images » sont voisines\n38. « Appeler l’API Messages » est un prérequis de « Cache de prompt »\n39. « Construire un jeu de test » et « LLM comme juge » sont voisines\n40. « Gérer le contexte et les tokens dans Claude Code » et « Écrire un fichier CLAUDE.md utile » sont voisines\n41. « Traitement par lots » et « Réponses en streaming » sont voisines\n42. « Installer Claude Code et lancer sa première tâche » est un prérequis de « Écrire un fichier CLAUDE.md utile »\n43. « Appeler l’API Messages » est un prérequis de « Sorties structurées en JSON »\n44. « Revue de code assistée » est un prérequis de « Isoler l’exécution de code »\n45. « Analyser les erreurs d'un système LLM » est un prérequis de « Mettre en place des évaluations pour un produit LLM »\n46. « Gérer clés et secrets » est un prérequis de « Générer et retoucher des images avec Gemini »\n47. « Écrire un fichier CLAUDE.md utile » est un prérequis de « Installer Claude Code et lancer sa première tâche »\n48. « Gérer clés et secrets » est un prérequis de « Transcrire une réunion »\n49. « Traitement par lots » est un prérequis de « Appeler l’API Messages »\n50. « Boucle d’agent » est un prérequis de « Pilotage d’ordinateur »\n51. « Analyser des images » est un prérequis de « Appeler l’API Messages »\n52. « Construire un jeu de test » est un prérequis de « Évaluer ses prompts »\n53. « Travailler avec des agents de code » est un prérequis de « Piloter des boucles d'agents de code »\n54. « Embeddings et recherche » est un prérequis de « RAG simple »\n55. « Utilisation d’outils » et « Sorties structurées en JSON » sont voisines\n56. « Construire un jeu de test » est un prérequis de « Analyser des images »\n57. « Claude Code en ligne de commande » est un prérequis de « Créer une skill »\n58. « LLM comme juge » et « Compter les tokens » sont voisines\n59. « Compter les tokens » et « Gérer la fenêtre de contexte » sont voisines\n60. « Utilisation d’outils » est un prérequis de « Boucle d’agent »\n61. « Boucle d’agent » est un prérequis de « Sous-agents et délégation »\n62. « Claude Code en ligne de commande » est un prérequis de « Hooks de Claude Code »\n63. « Installer Claude Code et lancer sa première tâche » est un prérequis de « Brancher un serveur MCP dans Claude Code »\n64. « Traitement par lots » est un prérequis de « Écrire un prompt système »\n65. « Piloter des boucles d'agents de code » et « Travailler avec des agents de code » sont voisines\n66. « Appeler l’API Messages » est un prérequis de « Traitement par lots »\n67. « Évaluer ses prompts » est un prérequis de « LLM comme juge »\n68. « Choisir le bon modèle » est un prérequis de « Sorties structurées en JSON »\n69. « Appeler l’API Messages » est un prérequis de « Raisonnement étendu »"
+ },
+ "jobs": [
+  {
+   "id": "juge.1",
+   "model": "claude-opus-5-6",
+   "effort": "medium",
+   "input": "liens"
+  },
+  {
+   "id": "juge.2",
+   "model": "claude-opus-5-6",
+   "effort": "medium",
+   "input": "liens"
+  }
+ ]
+}
