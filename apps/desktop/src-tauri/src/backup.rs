@@ -348,6 +348,8 @@ pub async fn sauvegarde_choisir(app: AppHandle) -> Result<Option<Apercu>, String
 pub async fn sauvegarde_confirmer(app: AppHandle) -> Result<(), String> {
     let dir = dossier_app(&app)?;
     confirmer(&dir)?;
+    // Redémarrer ne passe pas par la fermeture de la fenêtre : sans cela, Claude continuerait seul pour un résultat perdu.
+    crate::claude::stop_all(std::time::Duration::from_secs(3));
     app.restart()
 }
 

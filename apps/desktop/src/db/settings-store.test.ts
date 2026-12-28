@@ -58,6 +58,29 @@ test("une saisie que la base a refusée est reprise au lancement suivant", async
   expect(loadSettings().preset).toBe("max_quality");
 });
 
+test("sauvegarde restaurée : un réglage qu'elle n'avait pas ne revient pas du localStorage", async () => {
+  const db = database();
+  await hydrateSettings(async () => db);
+  settingsStore.setItem("bbl.updates.auto", "on");
+  saveSettings({ preset: "max_quality", overrides: {} });
+  await settingsSaved();
+  // La sauvegarde date d'avant le choix du préréglage.
+  await db.run("DELETE FROM app_setting WHERE key = 'bbl.agent-settings.v1'", []);
+  await hydrateSettings(async () => db);
+  expect(loadSettings().preset).toBe("balanced");
+});
+
+test("reprise des anciens réglages coupée au milieu : le lancement suivant la termine", async () => {
+  const db = database();
+  localStorage.setItem("bbl.agent-settings.v1", JSON.stringify({ preset: "economy", overrides: {} }));
+  localStorage.setItem("bbl.updates.auto", "off");
+  let left = 1;
+  await hydrateSettings(async () => ({ ...db, run: (sql, params) => (left-- > 0 ? db.run(sql, params) : Promise.reject(new Error("coupée"))) }));
+  await hydrateSettings(async () => db);
+  expect(loadSettings().preset).toBe("economy");
+  expect(settingsStore.getItem("bbl.updates.auto")).toBe("off");
+});
+
 test("sans base, le localStorage continue de servir", async () => {
   await hydrateSettings(noDatabase);
   settingsStore.setItem("bbl.updates.auto", "off");
