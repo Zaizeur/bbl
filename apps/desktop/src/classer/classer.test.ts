@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { expect, test } from "vitest";
-import { buildExtractorInput, EXTRACTOR_PROMPT_VERSION } from "@bbl/import";
+import { buildExtractorInput, EXTRACTOR_PROMPT_VERSION, trustSource } from "@bbl/import";
 import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { TaskQueue, type Db } from "../queue/task-queue";
@@ -91,4 +91,15 @@ test("le profil de l'onboarding est recopié et mis à jour dans user_profile", 
   await syncProfile(db, { typologies: ["evals", "security"], level: "advanced", tools: ["Cursor"], goal: null, language: "fr" });
   expect(sqlite.prepare("SELECT typologies, level, tools, goal FROM user_profile").get())
     .toEqual({ typologies: '["evals","security"]', level: "advanced", tools: '["Cursor"]', goal: null });
+});
+
+test("la boîte de réception propose de juger fiable une source anonyme, puis de revenir dessus", async () => {
+  const { db, deps } = setup();
+  await importAndQueue({ kind: "url", url: URL_OK }, deps);
+  await importAndQueue({ kind: "text", text: "Un texte collé sans adresse, assez long pour passer. ".repeat(20) }, deps);
+  const host = new URL(URL_OK).hostname.replace(/^www\./, "");
+  const sources = async () => (await listImports(db)).map((r) => r.source);
+  expect(await sources()).toEqual(expect.arrayContaining([{ key: host, trusted: false }, undefined]));
+  await trustSource(db, host, "", { newId: deps.newId, now: deps.now, emit: deps.emit });
+  expect(await sources()).toContainEqual({ key: host, trusted: true });
 });
