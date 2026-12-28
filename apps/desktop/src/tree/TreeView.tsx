@@ -190,7 +190,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
             const shown = tree.skills.filter((s) => s.typology === t && (!lit || lit.has(s.id)));
             return shown.length === 0 ? null : (
               <div key={t} className="flex flex-col gap-1">
-                <h3 className="flex items-center gap-2 text-sm font-semibold"><Ring color={typologyMeta(t).color} />{typologyMeta(t).label}</h3>
+                <h2 className="flex items-center gap-2 text-sm font-semibold"><Ring color={typologyMeta(t).color} />{typologyMeta(t).label}</h2>
                 {shown.map(button)}
               </div>
             );

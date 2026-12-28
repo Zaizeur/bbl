@@ -114,9 +114,9 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           return (
             <div className="flex flex-col gap-4">
               <LessonView lessons={classer.lessons} skillId={lessonSkill} onSelect={setLessonSkill}
-                diagnostic={lessonSkill && <DiagnosticPanel key={lessonSkill} quizzes={classer.quizzes} skillId={lessonSkill} />}
-                video={lessonSkill && <VideoPanel key={lessonSkill} videos={classer.videos} skillId={lessonSkill} />} />
-              {lessonSkill && <QuizPanel key={lessonSkill} quizzes={classer.quizzes} skillId={lessonSkill} />}
+                diagnostic={lessonSkill && <DiagnosticPanel key={`DiagnosticPanel-${lessonSkill}`} quizzes={classer.quizzes} skillId={lessonSkill} />}
+                video={lessonSkill && <VideoPanel key={`VideoPanel-${lessonSkill}`} videos={classer.videos} skillId={lessonSkill} />} />
+              {lessonSkill && <QuizPanel key={`QuizPanel-${lessonSkill}`} quizzes={classer.quizzes} skillId={lessonSkill} />}
             </div>
           );
         }

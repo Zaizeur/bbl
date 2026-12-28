@@ -29,7 +29,7 @@ export function Onboarding({ checkClaude, onDone }: { checkClaude: ClaudeCheck; 
   const next = () => setStep((s) => s + 1);
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-8">
+    <main className="flex min-h-screen items-center justify-center p-8">
       <GlassPanel level={2} className="w-full max-w-2xl" aria-labelledby="onb-title">
         <ol className="mb-6 flex gap-2 text-xs text-[var(--color-text-2)]" aria-label="Étapes">
           {STEPS.map((s, i) => (
@@ -87,6 +87,6 @@ export function Onboarding({ checkClaude, onDone }: { checkClaude: ClaudeCheck; 
           </div>
         )}
       </GlassPanel>
-    </div>
+    </main>
   );
 }
