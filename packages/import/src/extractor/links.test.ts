@@ -73,6 +73,12 @@ describe("setLink", () => {
     expect(edges()).toEqual(["Avariant_ofB"]);
   });
 
+  test("sans remplacement, garde le lien déjà là", async () => {
+    await setLink(db, "B", "A", "needed_first", false);
+    await expect(setLink(db, "A", "B", "neighbor", false)).rejects.toThrow("entre-temps");
+    expect(edges()).toEqual(["AprerequisiteB"]);
+  });
+
   test("refuse la boucle, soi-même et une compétence disparue, sans rien changer", async () => {
     await setLink(db, "B", "A", "needed_first");
     await setLink(db, "C", "B", "needed_first");

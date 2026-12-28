@@ -10,7 +10,8 @@ export interface SkillLinksProps {
   skill: TreeSkill;
   others: TreeSkill[];
   edges: SkillEdge[];
-  link(self: string, other: string, relation: LinkRelation | null): Promise<void>;
+  /** `replace` à faux : refuse de toucher à un lien déjà là. */
+  link(self: string, other: string, relation: LinkRelation | null, replace?: boolean): Promise<void>;
   onDone(): void;
 }
 
