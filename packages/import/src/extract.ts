@@ -42,6 +42,25 @@ function ownTime(doc: Document): string | null {
   return own?.getAttribute("datetime") ?? null;
 }
 
+/** Contenu qui montre un tableau de mise en page (tout l'article dans une case) plutôt que de données. */
+const LAYOUT = "table, pre, ul, ol, blockquote, h1, h2, h3, h4, h5, h6";
+
+/** Une ligne de tableau par ligne de texte, cases séparées par « | » : collées, un prix ou une limite ne se lit plus. */
+function flattenRows(box: Element): void {
+  box.querySelectorAll("tr").forEach((row) => {
+    const cells = Array.from(row.children).filter((c) => /^t[dh]$/i.test(c.tagName));
+    if (cells.length < 2 || row.querySelector(LAYOUT)) return;
+    row.querySelectorAll("p, div, br").forEach((el) => el.append(" "));
+    row.textContent = cells.map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim()).join(" | ");
+  });
+}
+
+/** Vrai si seuls les espaces et les séparateurs de cases diffèrent : la page n'a pas changé, sa mise en texte si. */
+export function sameWords(a: string, b: string): boolean {
+  const bare = (s: string) => s.replace(/[\s|]+/g, "");
+  return bare(a) === bare(b);
+}
+
 /**
  * Extraction locale façon « mode lecture » (Readability). `doc` vient de DOMParser dans l'app,
  * de jsdom en test ; il est modifié sur place.
@@ -55,6 +74,7 @@ export function extractArticle(doc: Document): Extracted | null {
   // Un saut de ligne après chaque bloc, sinon textContent colle les paragraphes. `doc` est inerte (DOMParser).
   const box = doc.createElement("div");
   box.innerHTML = article.content;
+  flattenRows(box);
   box.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, pre, blockquote, tr, br, div").forEach((el) => el.append("\n"));
   const text = cleanText(box.textContent ?? "");
   if (text.length < MIN_TEXT_CHARS) return null;

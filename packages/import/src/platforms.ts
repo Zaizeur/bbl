@@ -90,6 +90,7 @@ function readableMarkdown(md: string): string {
   return cleanText(md
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/<\/t[dh]>(?=\s*<t[dh]\b)/gi, " | ")
     .replace(/<\/?(a|p|div|img|br|h[1-6]|picture|source|sub|sup|details|summary|table|tr|td|th|tbody|thead|b|i|em|strong|span|center|kbd)\b[^>]*>/gi, ""));
 }
 
