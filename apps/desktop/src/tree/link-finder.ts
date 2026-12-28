@@ -36,7 +36,9 @@ export function createLinkFinder(
     store?.write(current);
   };
   /** Avant la fin de la reprise, la paire est retirée des propositions gardées. */
-  const drop = (one: string, other: string) => {
+  const drop = (one: string, other: string): void => {
+    // Recherche en cours : si elle échoue, ce sont les propositions gardées qui reviendront.
+    if (current instanceof Promise) return void current.then(() => drop(one, other));
     if (holds() || !store) return forget(one, other);
     void restore().then(() => forget(one, other), () => {});
   };
