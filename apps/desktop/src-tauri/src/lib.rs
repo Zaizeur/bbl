@@ -1,3 +1,4 @@
+mod backup;
 mod claude;
 mod fetch;
 mod practice;
@@ -102,6 +103,11 @@ fn migrations() -> Vec<Migration> {
     ]
 }
 
+/// Numéro et SQL de chaque migration, pour vérifier une sauvegarde.
+fn scripts() -> Vec<(i64, &'static str)> {
+    migrations().iter().map(|m| (m.version, m.sql)).collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -114,6 +120,8 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
+        // Avant le plugin SQL : la restauration et la copie d'avant mise à jour se font base fermée.
+        .plugin(backup::plugin(migrations().len()))
         .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
         // Utilisé par Rust seulement : aucune permission de dialogue n'est donnée à la webview.
         .plugin(tauri_plugin_dialog::init());
@@ -122,7 +130,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured, practice::practice_create, practice::practice_read, practice::practice_open])
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured, practice::practice_create, practice::practice_read, practice::practice_open, backup::sauvegarde_etat, backup::sauvegarde_exporter, backup::sauvegarde_choisir, backup::sauvegarde_confirmer])
         .run(context)
         .expect("échec du lancement de BBL");
 }
