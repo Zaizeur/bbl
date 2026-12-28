@@ -51,6 +51,22 @@ test("calcule la diode de chaque compétence de la base", async () => {
   expect(tree.edges.length).toBeGreaterThan(0);
 });
 
+test("une compétence acquise sans plus aucune source repasse « en cours », et redevient acquise avec une source", async () => {
+  const { sqlite, db } = database();
+  sqlite.exec(`INSERT INTO source (id, kind, trust_level) VALUES ('s','manual','C');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text) VALUES ('k','s','t','x','t');
+    INSERT INTO claim (id, item_id, text, quote, sort, status) VALUES ('c','k','c','c','fact','rejected');
+    INSERT INTO skill (id, slug, title, typology, level) VALUES ('a','a','A','agents','beginner');
+    INSERT INTO skill_claim (skill_id, claim_id) VALUES ('a','c');
+    INSERT INTO mastery (skill_id, started_at, quiz_passed_at, project_validated_at) VALUES ('a','x','x','x')`);
+  expect((await loadTree(db)).skills).toMatchObject([{ diode: "blue", unsourced: true }]);
+  render(<TreeView load={() => loadTree(db)} Graph={() => <div />} />);
+  fireEvent.click((await screen.findAllByRole("button", { name: /A$/ })).at(-1)!);
+  expect(screen.getByText(/Plus aucune source/)).toBeTruthy();
+  sqlite.exec("UPDATE claim SET status = 'current'");
+  expect((await loadTree(db)).skills).toMatchObject([{ diode: "green", unsourced: false }]);
+});
+
 test("la mise en page est déterministe et donne une position à chaque nœud", () => {
   const positions = () => buildGraph(demoTree()).mapNodes((_, a) => [a.x, a.y]);
   const first = positions();

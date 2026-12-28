@@ -22,7 +22,7 @@ export interface ImportRepo {
   findChoice(key: string): Promise<{ name: string; trusted: boolean } | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
-  /** Remplace texte, empreinte et statut d'un contenu ; ses affirmations restent. */
+  /** Remplace texte, empreinte, date et statut d'un contenu ; ses affirmations restent. */
   replaceItemText(previous: KnowledgeItem, next: KnowledgeItem): Promise<void>;
 }
 
@@ -81,8 +81,8 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
       await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
         [previous.text, previous.id]);
-      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, status = ?, source_id = ? WHERE id = ?",
-        [next.text, next.simhash, next.status, next.sourceId, next.id]);
+      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, published_at = ?, status = ?, source_id = ? WHERE id = ?",
+        [next.text, next.simhash, next.publishedAt, next.status, next.sourceId, next.id]);
       await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [next.id]);
     },
     async insertItem(i) {

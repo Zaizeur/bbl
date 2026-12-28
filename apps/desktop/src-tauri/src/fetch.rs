@@ -102,4 +102,19 @@ mod tests {
         let e = fetch(&client(), &addr, 1000).await.unwrap_err();
         assert!(e.contains("trop lourde"), "{e}");
     }
+
+    #[tokio::test]
+    async fn decompresse_une_page_envoyee_en_gzip() {
+        // « <rss>bonjour</rss> » compressé : des serveurs l'envoient ainsi même sans l'avoir demandé.
+        let gz: [u8; 35] = [31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 179, 41, 42, 46, 182, 75, 202, 207, 203, 202, 47, 45, 178, 209, 7, 113, 0, 58, 249, 5, 183, 18, 0, 0, 0];
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/flux.xml", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _ = s.read(&mut [0u8; 2048]);
+            let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", gz.len()).as_bytes());
+            let _ = s.write_all(&gz);
+        });
+        assert_eq!(fetch(&client(), &url, MAX_BODY).await.unwrap().body, "<rss>bonjour</rss>");
+    }
 }
