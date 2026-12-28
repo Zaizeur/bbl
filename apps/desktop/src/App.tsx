@@ -1,5 +1,5 @@
 import type { UserProfile } from "@bbl/contracts";
-import { setLink, type LinkRelation } from "@bbl/import";
+import { proposeLinks, setLink, type LinkRelation } from "@bbl/import";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Capture, CaptureBookmark } from "./capture/Capture";
@@ -9,7 +9,7 @@ import { syncProfile } from "./classer/classer";
 import { startClasser, type Classer } from "./classer/runtime";
 import { HomeView, loadHome } from "./home/HomeView";
 import { LessonView } from "./lesson/LessonView";
-import { ClaudeCodeProvider } from "./llm/claude-code-provider";
+import { ClaudeCodeProvider, sqlTraceSink } from "./llm/claude-code-provider";
 import { Onboarding, type ClaudeCheck } from "./onboarding/Onboarding";
 import { loadOnboarding, saveOnboarding } from "./onboarding/onboarding-state";
 import { PracticeView } from "./practice/PracticeView";
@@ -21,6 +21,8 @@ import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { SourcesView } from "./sources/SourcesView";
 import { openAppDb } from "./db/app-db";
+import { loadSettings, resolveRoute } from "./settings/agent-settings";
+import { createLinkFinder } from "./tree/link-finder";
 import { mergeSkill, retireSkill } from "./tree/skill-edit";
 import { loadTree } from "./tree/tree-data";
 import { TreeView } from "./tree/TreeView";
@@ -35,8 +37,14 @@ const defaultTree = async () => loadTree(await openAppDb());
 const treeEdit = {
   retire: async (id: string) => retireSkill(await openAppDb(), id),
   merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
-  link: async (self: string, other: string, relation: LinkRelation | null) => setLink(await openAppDb(), self, other, relation),
+  link: async (self: string, other: string, relation: LinkRelation | null, replace?: boolean) =>
+    setLink(await openAppDb(), self, other, relation, replace),
 };
+const linkFinder = createLinkFinder(async () => {
+  const db = await openAppDb();
+  const provider = new ClaudeCodeProvider(invoke as never, sqlTraceSink(db.run));
+  return proposeLinks(db, { provider, route: resolveRoute(loadSettings(), "extractor") });
+});
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
 const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);
@@ -93,7 +101,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
         }
         if (id === "home") return <HomeView load={home} reviews={reviews} />;
         if (id === "tree") {
-          return <TreeView load={tree} edit={treeEdit} onOpenCourse={(skillId) => {
+          return <TreeView load={tree} edit={treeEdit} finder={linkFinder} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);
             go("lesson");
           }} onOpenProject={(skillId) => {
@@ -101,7 +109,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
             go("workshop");
           }} />;
         }
-        if (id === "sources") return <SourcesView submit={classer?.submit} refresh={classer?.refresh} watch={classer?.watch} />;
+        if (id === "sources") return <SourcesView trust={classer?.trust} submit={classer?.submit} refresh={classer?.refresh} watch={classer?.watch} />;
         if (classer && id === "lesson") {
           return (
             <div className="flex flex-col gap-4">
@@ -113,7 +121,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
           );
         }
         if (classer && id === "workshop") return <PracticeView practices={classer.practices} skillId={lessonSkill} onSelect={setLessonSkill} />;
-        if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} submitImage={classer.submitImage} retry={classer.retry} refreshPage={classer.refresh} remove={classer.remove} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} web={classer} subscribe={classer.subscribe} />;
+        if (classer) return <InboxView load={classer.list} submit={classer.submit} submitPdf={classer.submitPdf} submitImage={classer.submitImage} retry={classer.retry} refreshPage={classer.refresh} remove={classer.remove} trust={classer.trust} unattached={classer.unattached} attach={classer.attach} notice={classer.notice} conflicts={classer.conflicts} arbitrate={classer.arbitrate} web={classer} subscribe={classer.subscribe} />;
         return <p className="px-2 text-sm">{error ? `Base locale indisponible : ${error}` : "Ouverture de la base locale…"}</p>;
       }}
     />

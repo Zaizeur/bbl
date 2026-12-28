@@ -1,5 +1,6 @@
 import { UserProfile } from "@bbl/contracts";
 import { z } from "zod";
+import { settingsStore } from "../db/settings-store";
 
 export const OnboardingState = z.object({
   done: z.boolean(),
@@ -12,7 +13,7 @@ export type OnboardingState = z.infer<typeof OnboardingState>;
 export const INITIAL_ONBOARDING: OnboardingState = { done: false, demoMode: false, profile: null };
 const KEY = "bbl.onboarding.v1";
 
-export function loadOnboarding(storage: Pick<Storage, "getItem"> = localStorage): OnboardingState {
+export function loadOnboarding(storage: Pick<Storage, "getItem"> = settingsStore): OnboardingState {
   try {
     const parsed = OnboardingState.safeParse(JSON.parse(storage.getItem(KEY) ?? "null"));
     return parsed.success ? parsed.data : INITIAL_ONBOARDING;
@@ -21,7 +22,7 @@ export function loadOnboarding(storage: Pick<Storage, "getItem"> = localStorage)
   }
 }
 
-export function saveOnboarding(s: OnboardingState, storage: Pick<Storage, "setItem"> = localStorage) {
+export function saveOnboarding(s: OnboardingState, storage: Pick<Storage, "setItem"> = settingsStore) {
   storage.setItem(KEY, JSON.stringify(s));
 }
 

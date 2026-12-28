@@ -14,9 +14,9 @@ test("Équilibré par défaut, avec les routes de la spec", () => {
 });
 
 test("un écart s’ajoute, et disparaît s’il revient au préréglage", () => {
-  const s = setAgent(DEFAULT_SETTINGS, "grader", { model: "sonnet" });
-  expect(s.overrides.grader).toEqual({ model: "sonnet" });
-  expect(setAgent(s, "grader", { model: "haiku" }).overrides).toEqual({});
+  const s = setAgent(DEFAULT_SETTINGS, "grader", { model: "haiku" });
+  expect(s.overrides.grader).toEqual({ model: "haiku" });
+  expect(setAgent(s, "grader", { model: "sonnet" }).overrides).toEqual({});
 });
 
 test("appliquer un préréglage efface les écarts", () => {

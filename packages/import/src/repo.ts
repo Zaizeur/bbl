@@ -2,14 +2,24 @@ import type { KnowledgeItem, Source } from "@bbl/contracts";
 
 /** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
 export const PERSON_SOURCE = "bbl:person/";
+/** Une source ajoutée par l'utilisateur compte comme une personne : `…mine:<nom>#<clé>`. */
+export const MINE_SOURCE = `${PERSON_SOURCE}mine:`;
+/** Page lue par l'app, reconnue par sa clé (voir trust-choices). */
+export const KEY_SOURCE = "bbl:key:";
+/** Texte collé ou fork : ne peut jamais être jugé fiable. */
+export const UNKEYED_SOURCE = "bbl:unkeyed";
+/** Ligne de `source` qui garde un choix de l'utilisateur ; aucun contenu n'y est rattaché. */
+export const CHOICE_SOURCE = "bbl:choice:";
 
 /** Ce dont l'import a besoin côté base (WS3 en est propriétaire). */
 export interface ImportRepo {
   findItemByUrl(canonicalUrl: string): Promise<KnowledgeItem | null>;
   /** Empreintes des contenus déjà importés (hors doublons). */
   listSimhashes(): Promise<{ id: string; simhash: string }[]>;
-  /** `personUrl` : la source d'une personne du catalogue ; sans lui, celles des personnes sont écartées. */
-  findManualSource(domain: string | null, product: string | null, personUrl: string | null): Promise<Source | null>;
+  /** `mark` : source.url exacte en `bbl:` ; sans elle, seules les sources sans marque conviennent. */
+  findManualSource(domain: string | null, product: string | null, mark: string | null): Promise<Source | null>;
+  /** Choix de l'utilisateur sur une clé : vrai = fiable, faux = retirée, null = aucun. */
+  findChoice(key: string): Promise<{ name: string; trusted: boolean } | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
   /** Remplace texte, empreinte, date et statut d'un contenu ; ses affirmations restent. */
@@ -50,11 +60,15 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       const rows = await db.all("SELECT id, simhash FROM knowledge_item WHERE simhash IS NOT NULL AND status <> 'duplicate'", []);
       return rows.map((r) => ({ id: r.id as string, simhash: r.simhash as string }));
     },
-    async findManualSource(domain, product, personUrl) {
+    async findChoice(key) {
+      const [r] = await db.all("SELECT domain, user_trusted FROM source WHERE kind = 'credible_catalog' AND url = ?", [CHOICE_SOURCE + key]);
+      return r ? { name: r.domain as string, trusted: Boolean(r.user_trusted) } : null;
+    },
+    async findManualSource(domain, product, mark) {
       const rows = await db.all(
         "SELECT id, kind, url, domain, product, trust_level, user_trusted FROM source WHERE kind = 'manual' AND domain IS ? AND product IS ? "
-        + (personUrl ? "AND url = ?" : "AND (url IS NULL OR url NOT LIKE ?)"),
-        [domain, product, personUrl ?? `${PERSON_SOURCE}%`]);
+        + (mark ? "AND url = ?" : "AND (url IS NULL OR url NOT LIKE 'bbl:%')"),
+        mark ? [domain, product, mark] : [domain, product]);
       const r = rows[0];
       return r ? { id: r.id as string, kind: "manual", url: (r.url as string) ?? null, domain: (r.domain as string) ?? null,
         product: (r.product as string) ?? null, trustLevel: r.trust_level as Source["trustLevel"], userTrusted: Boolean(r.user_trusted) } : null;

@@ -14,4 +14,4 @@ Corrigé :
 
 Tranché : une compétence acquise dont toutes les sources sont supprimées ou écartées repasse « en cours », avec l'explication dans l'arbre. Sa progression est gardée et revient avec une source (`tree-data.ts`, `TreeView.tsx`).
 
-Tests : un par bug, sauf les deux derniers réglages d'affichage, et parcours rejoué dans la vraie app (build Linux, réponses de Claude enregistrées), sur une base créée par la 0.1.133.
+Tests : un par bug, et parcours rejoué dans la vraie app (build Linux, réponses de Claude enregistrées), sur une base créée par la 0.1.133.

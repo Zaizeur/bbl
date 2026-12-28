@@ -14,9 +14,9 @@ function edgeOf(self: string, other: string, relation: LinkRelation): [from: str
 
 /**
  * Lien posé, corrigé ou retiré (`null`) à la main entre deux compétences : il remplace celui qu'elles avaient.
- * Refuse une boucle de prérequis.
+ * Refuse une boucle de prérequis. `replace` à faux : refuse aussi de toucher à un lien déjà là (posé par un import entre-temps).
  */
-export async function setLink(db: SqlDb, self: string, other: string, relation: LinkRelation | null): Promise<void> {
+export async function setLink(db: SqlDb, self: string, other: string, relation: LinkRelation | null, replace = true): Promise<void> {
   if (self === other) throw new Error("Une compétence ne se relie pas à elle-même.");
   const found = await db.all("SELECT id FROM skill WHERE id IN (?, ?)", [self, other]);
   if (found.length !== 2) throw new Error("Compétence introuvable : recharge l'arbre.");
@@ -25,6 +25,9 @@ export async function setLink(db: SqlDb, self: string, other: string, relation: 
   if (!relation) {
     await db.run(`DELETE FROM skill_edge WHERE ${pair}`, ends);
     return;
+  }
+  if (!replace && (await db.all(`SELECT 1 AS n FROM skill_edge WHERE ${pair}`, ends)).length > 0) {
+    throw new Error("Ces deux compétences ont été reliées entre-temps : lien existant gardé.");
   }
   const [from, to, type] = edgeOf(self, other, relation);
   // Le lien actuel de la paire va disparaître : il ne compte pas dans la recherche de boucle.
