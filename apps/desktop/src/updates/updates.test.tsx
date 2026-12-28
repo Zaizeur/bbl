@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { App } from "../App";
+import { ClaudeCodeProvider } from "../llm/claude-code-provider";
 import type { UpdateBackend } from "./updates";
 
 const start = () => localStorage.setItem("bbl.onboarding.v1", JSON.stringify({ done: true, demoMode: true, profile: null }));
@@ -23,6 +25,22 @@ test("une nouvelle version s’annonce, et s’installe seulement au clic", asyn
   const go = await screen.findByRole("button", { name: "Mettre à jour" });
   expect(install).not.toHaveBeenCalled();
   fireEvent.click(go);
+  expect(install).toHaveBeenCalledOnce();
+});
+
+test("Claude au travail : la mise à jour, qui fermerait l’app, attend qu’il ait fini", async () => {
+  start();
+  const install = vi.fn(async () => {});
+  let finish = () => {};
+  const provider = new ClaudeCodeProvider((() => new Promise((done) => (finish = () => done({ error: "cancelled" })))) as never, { record: () => {} });
+  const call = provider.call({ agent: "author", promptVersion: "p", route: { model: "sonnet", effort: "low", enabled: true }, systemPrompt: "s", input: "i", schema: z.object({}) });
+  render(<App updates={backend({ check: vi.fn(async () => ({ version: "0.1.9", install })) })} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Mettre à jour" }));
+  expect(await screen.findByText(/Claude travaille encore/)).toBeTruthy();
+  expect(install).not.toHaveBeenCalled();
+  finish();
+  await call;
+  fireEvent.click(screen.getByRole("button", { name: "Réessayer" }));
   expect(install).toHaveBeenCalledOnce();
 });
 

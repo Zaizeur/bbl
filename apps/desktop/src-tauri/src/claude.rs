@@ -383,9 +383,21 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
             Err(e) => return err(e),
         }
     };
+    // Inscrit avant de lancer : une fermeture voit l'appel, ou l'appel voit la fermeture.
+    let cancel = Arc::new(AtomicBool::new(false));
+    running().lock().unwrap().insert(args.call_id.clone(), cancel.clone());
+    let cancelled = || LlmCallResult::Err { error: "cancelled: appel annulé".into(), resume_at: None };
     let mut child = match base_command(&bin, &tmp.0).args(&cli_args).spawn() {
-        Ok(c) => c,
-        Err(e) => return err(e.to_string()),
+        Ok(c) if !closing() => c,
+        Ok(mut c) => {
+            stop(&mut c);
+            running().lock().unwrap().remove(&args.call_id);
+            return cancelled();
+        }
+        Err(e) => {
+            running().lock().unwrap().remove(&args.call_id);
+            return err(e.to_string());
+        }
     };
     // Dans un fil à part : une entrée lourde (images) ne doit pas bloquer la lecture des sorties ni l'annulation.
     if let Some(mut stdin) = child.stdin.take() {
@@ -393,13 +405,11 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
             let _ = stdin.write_all(stdin_data.as_bytes());
         });
     }
-    let cancel = Arc::new(AtomicBool::new(false));
-    running().lock().unwrap().insert(args.call_id.clone(), cancel.clone());
     let result = wait_with_timeout(child, CALL_TIMEOUT, &cancel);
     running().lock().unwrap().remove(&args.call_id);
     match result {
         Ok((stdout, stderr)) => parse_cli_output(if args.images.is_empty() { &stdout } else { result_line(&stdout) }, &stderr),
-        Err(Stop::Cancelled) => LlmCallResult::Err { error: "cancelled: appel annulé".into(), resume_at: None },
+        Err(Stop::Cancelled) => cancelled(),
         Err(Stop::Failed(e)) => err(e),
     }
 }
@@ -419,6 +429,46 @@ pub fn cancel(call_id: &str) -> bool {
         }
         None => false,
     }
+}
+
+/// Vrai tant qu'un appel à Claude est en cours.
+pub fn busy() -> bool {
+    !running().lock().unwrap().is_empty()
+}
+
+static CLOSING: AtomicBool = AtomicBool::new(false);
+
+/// L'app est en train de se fermer : plus aucun résultat ne doit revenir à la webview.
+pub fn closing() -> bool {
+    CLOSING.load(Ordering::SeqCst)
+}
+
+/// Fermeture : arrête tous les appels et attend (au plus `max`) que leurs processus soient tués.
+/// Sans cela, sous Windows, Claude Code continuerait seul et userait l'abonnement pour un résultat jeté.
+pub fn stop_all(max: Duration) {
+    CLOSING.store(true, Ordering::SeqCst);
+    running().lock().unwrap().values().for_each(|flag| flag.store(true, Ordering::Relaxed));
+    let deadline = Instant::now() + max;
+    while busy() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Arrête le processus et, sous Windows, ses enfants : avec une installation npm, `claude.cmd` lance node.
+fn stop(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+        let _ = Command::new(Path::new(&root).join("System32").join("taskkill.exe"))
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .creation_flags(0x0800_0000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[derive(Debug, PartialEq)]
@@ -448,13 +498,11 @@ pub fn wait_with_timeout(mut child: Child, timeout: Duration, cancel: &AtomicBoo
         match child.try_wait() {
             Ok(Some(_)) => break,
             Ok(None) if cancel.load(Ordering::Relaxed) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return Err(Stop::Cancelled);
             }
             Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 return Err(Stop::Failed(format!("délai dépassé ({} s), appel arrêté", timeout.as_secs())));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(100)),
@@ -620,6 +668,23 @@ mod tests {
         let t = Instant::now();
         assert_eq!(wait_with_timeout(child, Duration::from_secs(10), &flag), Err(Stop::Cancelled));
         assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn la_fermeture_arrete_les_appels_en_cours() {
+        let child = Command::new("sleep").arg("20").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        running().lock().unwrap().insert("fermeture".into(), flag.clone());
+        assert!(busy());
+        let call = std::thread::spawn(move || {
+            let result = wait_with_timeout(child, CALL_TIMEOUT, &flag);
+            running().lock().unwrap().remove("fermeture");
+            result
+        });
+        let start = Instant::now();
+        stop_all(Duration::from_secs(1));
+        assert_eq!(call.join().unwrap(), Err(Stop::Cancelled));
+        assert!(closing() && start.elapsed() < Duration::from_secs(10));
     }
 
     #[test]
