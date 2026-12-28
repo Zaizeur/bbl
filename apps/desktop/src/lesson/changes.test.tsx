@@ -75,7 +75,7 @@ test("remplace dans le cours en place : même leçon, quiz, progression et le re
   expect(next.concept[0]).toEqual({ ...COURSE.concept[0] });
   expect(next.concept[1]!.passages[0]).toMatchObject({ claimIds: ["c9", "c1"], example: null, was: { text: "Il expire après cinq minutes et relit un préfixe." } });
   expect(next.beforeAfter[0]).toMatchObject({ before: "Le cache dure cinq minutes.", text: "Le cache dure une heure." });
-  expect(next.pitfalls).toEqual([]);
+  expect(next.pitfalls).toMatchObject([{ merged: true, text: "Après cinq minutes, le cache est vide." }]);
   expect((await lessons.load("cache"))!.changes).toBeNull();
   expect(sqlite.prepare("SELECT id, version, json_extract(quiz, '$.id') AS quiz FROM lesson").all()).toEqual([{ id: "l", version: 1, quiz: "z" }]);
   expect(sqlite.prepare("SELECT quiz_passed_at AS at FROM mastery").all()).toEqual([{ at: "2026-12-21T00:00:00Z" }]);
@@ -98,13 +98,18 @@ test("suit une chaîne de remplacements, et attend tant que le dernier est conte
 });
 
 test("un remplacement annulé rend le texte d'origine", async () => {
-  const { sqlite, lessons, claim, replace, course } = setup(COURSE);
+  const { sqlite, lessons, claim, replace, course } = setup();
   claim("c9", "Le cache dure une heure.");
   replace("c2", "c9");
   await lessons.update("cache");
   sqlite.exec("UPDATE claim SET status = 'to_test', superseded_by = NULL WHERE id = 'c2'; UPDATE claim SET status = 'rejected' WHERE id = 'c9'");
   await lessons.update("cache");
-  expect((await course()).pitfalls[0]).toMatchObject({ text: "Après cinq minutes, le cache est vide.", claimIds: ["c2"], was: null });
+  const back = await course();
+  expect(back.concept[1]!.passages[0]).toMatchObject({ text: "Il expire après cinq minutes et relit un préfixe.", example: "sleep 300", was: null });
+  expect(back.beforeAfter[0]).toMatchObject({ before: "Laisser passer du temps.", text: "Relance avant cinq minutes." });
+  render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
+  // Un passage fondu dans un autre réapparaît lui aussi.
+  expect(await screen.findByText(/Après cinq minutes, le cache est vide/)).toBeTruthy();
 });
 
 test("une source contestée ou supprimée masque le passage sans l'effacer", async () => {
@@ -140,6 +145,11 @@ test("les révisions suivent : une carte sur la nouvelle version, due tout de su
   await lessons.update("cache");
   const { due } = await loadReview(db);
   expect(due).toHaveLength(1);
+  // Remplacé une deuxième fois : une seule carte, sur la dernière version.
+  claim("c10", "Le cache dure deux heures.");
+  replace("c9", "c10");
+  await lessons.update("cache");
+  expect((await loadReview(db)).due.map((x) => x.question.kind === "short" && x.question.expected)).toEqual(["Le cache dure deux heures."]);
   expect(due[0]!.question).toMatchObject({ kind: "short", expected: "Le cache dure une heure.", support: [{ claimIds: ["c9"] }] });
 });
 
@@ -154,4 +164,27 @@ test("l'accueil conseille d'abord le cours dépassé, puis l'écran le met à jo
   expect((await screen.findAllByText(/Mis à jour le/)).length).toBe(4);
   expect(screen.queryByRole("heading", { name: "Ce qui a changé depuis ce cours" })).toBeNull();
   expect((await loadHome(db)).steps.some((s) => s.kind === "update")).toBe(false);
+});
+
+test("un cours réécrit sans le point remplacé laisse quand même suivre les révisions", async () => {
+  const { sqlite, db, lessons, claim, replace } = setup({ ...COURSE, pitfalls: [] });
+  await addReviewCard(db, { skillId: "cache", question: JSON.stringify(question), grade: "good" });
+  claim("c9", "Le cache dure une heure.", false);
+  replace("c2", "c9");
+  expect((await lessons.load("cache"))!.changes).toMatchObject({ touched: [], cards: 1 });
+  await lessons.update("cache");
+  expect((await loadReview(db)).due).toHaveLength(1);
+  // La source du remplaçant garde son propre classement.
+  expect(sqlite.prepare("SELECT 1 FROM skill_claim WHERE claim_id = 'c9'").all()).toEqual([]);
+});
+
+test("cours d'avant, plafonné à 60 affirmations : le reste de ses sources n'est jamais annoncé comme nouveau", async () => {
+  const { sqlite, lessons, claim } = setup(COURSE);
+  for (let i = 0; i < 70; i++) claim(`x${i}`, `Fait ${i}.`);
+  sqlite.prepare("UPDATE lesson SET claim_ids = ?").run(JSON.stringify(["c1", "c2", ...Array.from({ length: 58 }, (_, i) => `x${i}`)]));
+  sqlite.exec(`INSERT INTO knowledge_item (id, source_id, title, imported_at, text, status) VALUES ('k2','s','Autre','2026-12-28T10:00:00Z','t','classified');
+    INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('y','k2','Du neuf.','q','fact'); INSERT INTO skill_claim (skill_id, claim_id) VALUES ('cache','y')`);
+  expect((await lessons.load("cache"))!.changes!.fresh.map((f) => f.id)).toEqual(["y"]);
+  await lessons.dismiss("cache");
+  expect((await lessons.load("cache"))!.changes).toBeNull();
 });

@@ -67,6 +67,16 @@ const parseList = (v: string | null | undefined): string[] => {
   }
 };
 
+/**
+ * Affirmations d'une compétence, avec celles qui en ont remplacé une. Le remplaçant n'est pas rattaché pour autant :
+ * sa source garde son propre classement, et un remplacement annulé ne laisse rien derrière lui.
+ */
+export const SKILL_CLAIMS = `WITH RECURSIVE linked(skill_id, claim_id, weight) AS (
+  SELECT skill_id, claim_id, weight FROM skill_claim
+  UNION SELECT l.skill_id, c.superseded_by, l.weight FROM linked l JOIN claim c ON c.id = l.claim_id
+    WHERE c.superseded_by IS NOT NULL AND c.status IN ('obsolete','rejected')
+), skill_facts AS (SELECT skill_id, claim_id, MAX(weight) AS weight FROM linked GROUP BY skill_id, claim_id)`;
+
 export async function loadDossier(db: Db, skillId: string): Promise<Dossier | null> {
   const [skill] = await db.all<Dossier["skill"]>("SELECT id, title, level FROM skill WHERE id = ?", [skillId]);
   if (!skill) return null;
@@ -74,15 +84,15 @@ export async function loadDossier(db: Db, skillId: string): Promise<Dossier | nu
     id: string; itemId: string; text: string; quote: string; status: ClaimStatus; product: string | null; replacedBy: string | null;
     trust: Trust; sourceProduct: string | null; userTrusted: number;
   }>(
-    `SELECT c.id, c.item_id AS itemId, c.text, c.quote, c.status, c.product, n.text AS replacedBy,
+    `${SKILL_CLAIMS} SELECT c.id, c.item_id AS itemId, c.text, c.quote, c.status, c.product, n.text AS replacedBy,
        s.trust_level AS trust, s.product AS sourceProduct, s.user_trusted AS userTrusted
-     FROM skill_claim sc JOIN claim c ON c.id = sc.claim_id JOIN knowledge_item k ON k.id = c.item_id
+     FROM skill_facts sc JOIN claim c ON c.id = sc.claim_id JOIN knowledge_item k ON k.id = c.item_id
        JOIN source s ON s.id = k.source_id LEFT JOIN claim n ON n.id = c.superseded_by
      WHERE sc.skill_id = ? ORDER BY COALESCE(k.published_at, k.imported_at) DESC, c.rowid`, [skillId]);
   const items = await db.all<DossierItem>(
-    `SELECT k.id, k.title, s.domain, k.canonical_url AS url, k.published_at AS publishedAt, k.text
+    `${SKILL_CLAIMS} SELECT k.id, k.title, s.domain, k.canonical_url AS url, k.published_at AS publishedAt, k.text
      FROM knowledge_item k JOIN source s ON s.id = k.source_id
-     WHERE k.id IN (SELECT c.item_id FROM skill_claim sc JOIN claim c ON c.id = sc.claim_id WHERE sc.skill_id = ?)
+     WHERE k.id IN (SELECT c.item_id FROM skill_facts sc JOIN claim c ON c.id = sc.claim_id WHERE sc.skill_id = ?)
      ORDER BY COALESCE(k.published_at, k.imported_at) DESC`, [skillId]);
   const [p] = await db.all<{ level: string; tools: string; goal: string | null }>("SELECT level, tools, goal FROM user_profile WHERE id = 1", []);
   const ids = new Set(rows.map((r) => r.id));

@@ -18,30 +18,34 @@ const changeQuestion = (old: DossierClaim, now: Fact): Question => ({
   support: [{ text: now.text, claimIds: [now.id], quote: null }],
 });
 
-/**
- * Une carte dont le savoir a été remplacé n'est plus posée. Pour chaque point changé, une carte sur la nouvelle version prend
- * le relais, à revoir tout de suite. L'ancienne reste de côté : elle revient si le changement est annulé. Rejouable.
- */
-export async function followCards(db: Db, d: Dossier, now: Date = new Date()): Promise<void> {
+/** Questions à créer pour les cartes dont le savoir a été remplacé, sauf si une carte porte déjà sur la nouvelle version. */
+export async function staleCards(db: Db, d: Dossier): Promise<Question[]> {
   const next = await successors(db, excludedClaims(d));
-  if (next.size === 0) return;
-  const usable = new Set(d.claims.map((c) => c.id));
+  if (next.size === 0) return [];
   const rows = await db.all<{ question: string }>("SELECT question FROM review_card WHERE skill_id = ?", [d.skill.id]);
-  const questions = rows.flatMap((r) => {
+  const cards = rows.flatMap((r) => {
     try {
       return Question.safeParse(JSON.parse(r.question)).data ?? [];
     } catch {
       return [];
     }
   });
-  const known = new Set(questions.map((q) => q.id));
-  for (const old of questions.filter((q) => isExpired(q, d)).flatMap((q) => q.support.flatMap((s) => culprits(s, d)))) {
+  const expired = cards.filter((q) => isExpired(q, d));
+  const covered = new Set(cards.filter((q) => !expired.includes(q)).flatMap((q) => q.support.flatMap((s) => s.claimIds)));
+  return expired.flatMap((q) => q.support.flatMap((s) => culprits(s, d))).flatMap((old) => {
     const fact = old && next.get(old.id);
-    // Un remplaçant hors de la compétence ne pourrait pas prouver la question.
-    if (!old || !fact || !usable.has(fact.id)) continue;
-    const question = changeQuestion(old, fact);
-    if (known.has(question.id)) continue;
-    known.add(question.id);
+    if (!old || !fact || covered.has(fact.id)) return [];
+    covered.add(fact.id);
+    return [changeQuestion(old, fact)];
+  });
+}
+
+/**
+ * Une carte dont le savoir a été remplacé n'est plus posée. Une carte sur la nouvelle version prend le relais, à revoir
+ * tout de suite. L'ancienne reste de côté : elle revient si le changement est annulé. Rejouable.
+ */
+export async function followCards(db: Db, d: Dossier, now: Date = new Date()): Promise<void> {
+  for (const question of await staleCards(db, d)) {
     // Notée « à revoir » hier : elle est donc due maintenant.
     await addReviewCard(db, { skillId: d.skill.id, question: JSON.stringify(question), grade: "again" }, new Date(now.getTime() - DAY));
   }

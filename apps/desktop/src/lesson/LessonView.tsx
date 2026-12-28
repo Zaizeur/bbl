@@ -90,7 +90,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
   /** Passages encore sûrs, puis une seule ligne pour ceux qui ne le sont plus. */
   const passages = (list: Passage[]) => {
     const safe = list.filter((p) => !isUnsafe(p, d));
-    const hidden = list.length - safe.length;
+    const hidden = list.filter((p) => !p.merged).length - safe.filter((p) => !p.merged).length;
     return (
       <>
         {safe.map(passage)}
@@ -111,6 +111,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
       {course.why.length > 0 && <Section title="Pourquoi c’est utile pour toi">{passages(course.why)}</Section>}
       <Section title="Le concept">
         {course.concept.map((c) => {
+          if (c.passages.every((p) => p.merged && isUnsafe(p, d))) return null;
           const body = (
             <>
               {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
@@ -124,7 +125,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
             </>
           );
           // Un savoir remplacé n'est plus « déjà su ».
-          return known.includes(c.heading) && !c.passages.some((p) => p.at || isUnsafe(p, d)) ? (
+          return known.includes(c.heading) && !c.passages.some((p) => p.at || (isUnsafe(p, d) && !p.merged)) ? (
             <details key={c.heading}>
               <summary className="cursor-pointer text-sm"><span className="font-semibold">Déjà su</span> d’après ton diagnostic : {c.heading}</summary>
               <div className="mt-4 flex flex-col gap-4">{body}</div>

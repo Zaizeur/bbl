@@ -1,5 +1,6 @@
 import { computeDiode, type ClaimStatus, type Diode, type Mastery, type SkillEdge } from "@bbl/contracts";
 import { DEMO_EDGES, DEMO_SKILLS, TYPOLOGIES } from "@bbl/demo";
+import { SKILL_CLAIMS } from "../lesson/dossier";
 import type { Db } from "../queue/task-queue";
 import { liveDueCards } from "../review/review";
 
@@ -56,7 +57,7 @@ export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
     db.all<{ skillId: string; startedAt: string | null; quizPassedAt: string | null; projectValidatedAt: string | null }>(
       "SELECT skill_id AS skillId, started_at AS startedAt, quiz_passed_at AS quizPassedAt, project_validated_at AS projectValidatedAt FROM mastery", []),
     db.all<{ skillId: string; status: ClaimStatus; weight: number }>(
-      "SELECT sc.skill_id AS skillId, c.status, sc.weight FROM skill_claim sc JOIN claim c ON c.id = sc.claim_id WHERE c.status <> 'rejected'", []),
+      `${SKILL_CLAIMS} SELECT sc.skill_id AS skillId, c.status, sc.weight FROM skill_facts sc JOIN claim c ON c.id = sc.claim_id WHERE c.status <> 'rejected'`, []),
     db.all<{ skillId: string }>("SELECT DISTINCT skill_id AS skillId FROM review_card", []),
     liveDueCards(db, now),
   ]);

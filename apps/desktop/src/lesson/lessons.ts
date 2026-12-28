@@ -189,8 +189,8 @@ export function createLessons(deps: LessonsDeps): Lessons {
       return {
         dossier, course: lesson?.course ?? null, pending, stale: lesson?.stale ?? false,
         known: lesson && diagnostic?.lessonId === lesson.id ? diagnostic.known : [],
-        changes: plan && plan.touched.length + plan.fresh.length > 0
-          ? { touched: plan.touched, fresh: plan.fresh, impact: await readImpact(db, dossier, lesson!.id) }
+        changes: plan && plan.touched.length + plan.fresh.length + plan.cards > 0
+          ? { touched: plan.touched, fresh: plan.fresh, cards: plan.cards, impact: await readImpact(db, dossier, lesson!.id) }
           : null,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };
@@ -206,22 +206,18 @@ export function createLessons(deps: LessonsDeps): Lessons {
       const dossier = await loadDossier(db, skillId);
       if (!lesson || lesson.stale || !dossier || (await isPending(skillId))) return;
       const plan = await planUpdate(db, dossier, lesson.course, lesson.seen);
-      if (!plan.touched.some(isReplaceable)) return;
-      // Pas de transaction : le cours est écrit en dernier, une mise à jour coupée se refait en entier.
-      for (const { oldId, fact } of plan.taught) {
-        await db.run("INSERT OR IGNORE INTO skill_claim (skill_id, claim_id, weight) SELECT skill_id, ?, weight FROM skill_claim WHERE skill_id = ? AND claim_id = ?", [fact.id, skillId, oldId]);
+      await followCards(db, dossier);
+      if (plan.touched.some(isReplaceable)) {
+        await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?", [JSON.stringify(plan.course), JSON.stringify(plan.seen), lesson.id]);
       }
-      await followCards(db, (await loadDossier(db, skillId))!);
-      await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?",
-        [JSON.stringify(plan.course), JSON.stringify([...new Set([...lesson.seen, ...plan.taught.map((t) => t.fact.id)])]), lesson.id]);
       deps.changed();
     }),
     dismiss: (skillId) => once(skillId, async () => {
       const lesson = await latest(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson || !dossier) return;
-      const { fresh } = await planUpdate(db, dossier, lesson.course, lesson.seen);
-      await db.run("UPDATE lesson SET claim_ids = ? WHERE id = ?", [JSON.stringify([...new Set([...lesson.seen, ...fresh.map((f) => f.id)])]), lesson.id]);
+      const { fresh, seen } = await planUpdate(db, dossier, lesson.course, lesson.seen);
+      await db.run("UPDATE lesson SET claim_ids = ? WHERE id = ?", [JSON.stringify([...seen, ...fresh.map((f) => f.id)]), lesson.id]);
       deps.changed();
     }),
   };

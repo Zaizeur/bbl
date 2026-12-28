@@ -26,7 +26,7 @@ const FATE = (t: Touched) =>
 export function ChangesPanel({ changes, busy, onUpdate, onDismiss }: {
   changes: NonNullable<LessonState["changes"]>; busy: boolean; onUpdate(): void; onDismiss(): void;
 }) {
-  const { touched, fresh, impact } = changes;
+  const { touched, fresh, impact, cards } = changes;
   const ready = touched.filter(isReplaceable).length;
   const [open, setOpen] = useState(ready > 0);
   const after = [
@@ -60,10 +60,10 @@ export function ChangesPanel({ changes, busy, onUpdate, onDismiss }: {
           {impact.steps > 0 ? " Un projet déjà validé reste acquis ; sinon, demandes-en un autre dans l’Atelier." : ""}
         </p>
       )}
-      {ready > 0 && (
+      {ready + cards > 0 && (
         <>
-          <button type="button" className={buttonClass} disabled={busy} onClick={onUpdate}>Mettre à jour ces passages</button>
-          <p className={muted}>Immédiat, sans appel à Claude. Le reste du cours, ton quiz, ta vidéo et ta progression ne bougent pas.{impact.cards > 0 ? " Tes révisions poseront une question sur chaque point remplacé." : ""}</p>
+          <button type="button" className={buttonClass} disabled={busy} onClick={onUpdate}>{ready > 0 ? "Mettre à jour ces passages" : "Mettre à jour mes révisions"}</button>
+          <p className={muted}>Immédiat, sans appel à Claude. Le reste du cours, ton quiz, ta vidéo et ta progression ne bougent pas.{cards > 0 ? " Tes révisions poseront une question sur chaque point remplacé." : ""}</p>
         </>
       )}
       {fresh.length > 0 && (

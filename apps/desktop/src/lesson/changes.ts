@@ -1,4 +1,5 @@
 import { sameGroup } from "@bbl/import";
+import { staleCards } from "../review/follow";
 import type { Db } from "../queue/task-queue";
 import { allProofs, Course, frenchSpaces, type Passage, type Proof } from "./course";
 import { excludedClaims, isUsable, loadDossier, MAX_CLAIMS, overlaps, type Dossier, type DossierClaim } from "./dossier";
@@ -36,20 +37,15 @@ export interface Changes {
   touched: Touched[];
   /** Affirmations arrivées depuis l'écriture, que le cours n'enseigne pas. */
   fresh: Fact[];
-}
-
-/** Une ancienne affirmation que le cours citait et celle qu'il enseignera à la place. */
-export interface Taught {
-  oldId: string;
-  fact: Fact;
+  /** Cartes de révision à remplacer par une question sur la nouvelle version. */
+  cards: number;
 }
 
 export interface Plan extends Changes {
   /** Le cours une fois ses passages remplacés. */
   course: Course;
-  /** Affirmation actuelle qui prend la place de chaque ancienne, par identifiant de l'ancienne. */
-  next: Map<string, Fact>;
-  taught: Taught[];
+  /** Affirmations que le cours connaît une fois mis à jour. */
+  seen: string[];
 }
 
 interface FactRow {
@@ -110,44 +106,44 @@ const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.tr
  * texte est celui des affirmations elles-mêmes, donc jamais plus que ce que disent les sources. Un passage contesté ou
  * sans remplaçant reste tel quel : il est masqué à la lecture, et revient si sa preuve redevient sûre.
  */
-export function replacePassages(course: Course, d: Dossier, next: Map<string, Fact>, at: string): { course: Course; touched: Touched[]; taught: Taught[] } {
+export function replacePassages(course: Course, d: Dossier, next: Map<string, Fact>, at: string): { course: Course; touched: Touched[]; taught: string[] } {
   const texts = new Map([...d.claims.map((c) => [c.id, c.text] as const), ...[...next.values()].map((f) => [f.id, f.text] as const)]);
   const touched: Touched[] = [];
-  const taught = new Map<string, Taught>();
+  const taught = new Set<string>();
   const keyOf = (ids: string[]) => [...ids].sort().join();
   /** Déjà dit dans le concept : le même changement ne se répète pas de section en section. */
   const said = new Set(course.concept.flatMap((c) => c.passages.filter((p) => !isUnsafe(p, d)).map((p) => keyOf(p.claimIds))));
 
-  const update = (list: Passage[], where: string, inConcept: boolean, own = new Set<string>()): Passage[] => list.flatMap((p) => {
-    if (!isUnsafe(p, d)) return [p];
+  const update = (list: Passage[], where: string, inConcept: boolean, own = new Set<string>()): Passage[] => list.map((p) => {
+    if (!isUnsafe(p, d) || p.merged) return p;
     const lost = culprits(p, d);
     const entry = { where, text: p.text, causes: causesOf(lost, d, next) };
     // Le remplaçant a disparu et l'ancienne preuve est redevenue sûre : on revient au texte d'origine.
     if (p.was && !isUnsafe(p.was, d)) {
       touched.push({ ...entry, fate: "replaced", next: p.was.text });
-      return [{ ...p, ...p.was, was: null, at }];
+      return { ...p, ...p.was, was: null, at };
     }
     const facts = lost.map((c) => (c && next.get(c.id)) ?? null);
     if (lost.length === 0 || facts.some((f) => !f)) {
       touched.push({ ...entry, fate: "wait", next: null });
-      return [p];
+      return p;
     }
-    lost.forEach((c, i) => taught.set(c!.id, { oldId: c!.id, fact: facts[i]! }));
+    facts.forEach((f) => taught.add(f!.id));
     const kept = p.claimIds.map((id) => next.get(id)?.id ?? id);
     const claimIds = [...new Set([...kept, ...facts.map((f) => f!.id)])];
     const key = keyOf(claimIds);
     if (own.has(key) || (!p.before && where !== ESSENTIALS && said.has(key))) {
       touched.push({ ...entry, fate: "merged", next: null });
-      return [];
+      return { ...p, merged: true };
     }
     own.add(key);
     if (inConcept) said.add(key);
     const text = frenchSpaces(claimIds.map((id) => sentence(texts.get(id) ?? "")).join(" "));
     touched.push({ ...entry, fate: "replaced", next: text });
-    return [{
-      text, claimIds, quote: null, example: null, at, was: { text: p.text, claimIds: p.claimIds, quote: p.quote },
+    return {
+      text, claimIds, quote: null, example: null, at, was: { text: p.text, claimIds: p.claimIds, quote: p.quote, example: p.example, before: p.before },
       before: p.before ? frenchSpaces(sentence(lost[0]!.text)) : null,
-    }];
+    };
   });
 
   const concept = course.concept.map((c) => {
@@ -156,7 +152,7 @@ export function replacePassages(course: Course, d: Dossier, next: Map<string, Fa
       touched.push({ where: c.heading, text: `Schéma : ${c.figure.title}`, causes: causesOf(culprits(c.figure, d), d, next), fate: "wait", next: null });
     }
     return { ...c, passages: update(c.passages, c.heading, true) };
-  }).filter((c) => c.passages.length > 0);
+  });
   return {
     course: {
       ...course, concept,
@@ -165,33 +161,39 @@ export function replacePassages(course: Course, d: Dossier, next: Map<string, Fa
       pitfalls: update(course.pitfalls, "Pièges", false),
       essentials: update(course.essentials, ESSENTIALS, false),
     },
-    touched, taught: [...taught.values()],
+    touched, taught: [...taught],
   };
 }
 
 /** Affirmations sûres arrivées depuis l'écriture, sans celles qui redisent un point déjà connu du cours. */
 async function freshClaims(db: Db, d: Dossier, seen: string[], known: Set<string>): Promise<DossierClaim[]> {
   const before = new Set(seen);
-  // Les cours d'avant ne notaient que les 60 affirmations transmises : une source déjà représentée n'est pas une nouveauté.
-  const items = new Set(seen.length === MAX_CLAIMS ? d.claims.filter((c) => before.has(c.id)).map((c) => c.itemId) : []);
   const fresh: DossierClaim[] = [];
   for (const c of d.claims) {
-    if (!isUsable(c) || before.has(c.id) || known.has(c.id) || items.has(c.itemId)) continue;
+    if (!isUsable(c) || before.has(c.id) || known.has(c.id)) continue;
     if ((await sameGroup(db, c.id)).some((id) => id !== c.id && (before.has(id) || known.has(id)))) continue;
     fresh.push(c);
   }
   return fresh;
 }
 
+/** Les cours d'avant ne notaient que les 60 affirmations transmises : le reste d'une source déjà représentée n'est pas une nouveauté. */
+function allSeen(d: Dossier, seen: string[]): string[] {
+  if (seen.length !== MAX_CLAIMS) return seen;
+  const items = new Set(d.claims.filter((c) => seen.includes(c.id)).map((c) => c.itemId));
+  return [...new Set([...seen, ...d.claims.filter((c) => items.has(c.itemId)).map((c) => c.id)])];
+}
+
 /** Ce qui a changé pour ce cours, et ce qu'une mise à jour en ferait. */
-export async function planUpdate(db: Db, d: Dossier, course: Course, seen: string[], at = new Date().toISOString()): Promise<Plan> {
+export async function planUpdate(db: Db, d: Dossier, course: Course, noted: string[], at = new Date().toISOString()): Promise<Plan> {
+  const seen = allSeen(d, noted);
   const next = await successors(db, excludedClaims(d));
   const plan = replacePassages(course, d, next, at);
-  const known = new Set([...allProofs(plan.course).flatMap((p) => p.claimIds), ...plan.taught.map((t) => t.fact.id)]);
+  const known = new Set([...allProofs(plan.course).flatMap((p) => p.claimIds), ...plan.taught]);
   const items = new Map(d.items.map((i) => [i.id, i]));
   const fresh = (await freshClaims(db, d, seen, known)).map((c): Fact =>
     ({ id: c.id, text: c.text, quote: c.quote, source: items.has(c.itemId) ? label(items.get(c.itemId)!) : "" }));
-  return { ...plan, next, fresh };
+  return { ...plan, fresh, seen: [...new Set([...seen, ...plan.taught])], cards: (await staleCards(db, d)).length };
 }
 
 export const isReplaceable = (t: Touched) => t.fate !== "wait";
