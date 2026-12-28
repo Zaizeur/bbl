@@ -21,6 +21,25 @@ function isoOrNull(value: string | null | undefined): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
+/** Date affichée sous le titre des articles d'openai.com, qui n'ont ni balise meta ni `<time>` à eux. */
+function openaiHeroDate(doc: Document): string | null {
+  const text = doc.querySelector('[data-article-hero-copy-region="meta"] p')?.textContent?.trim() ?? "";
+  return /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(text) ? `${text} UTC` : null;
+}
+
+/**
+ * Premier `<time>` qui date la page elle-même : ni menu, ni marge, ni pied, ni carte vers un autre article
+ * (un lien qui contient autre chose que la date).
+ */
+function ownTime(doc: Document): string | null {
+  const own = Array.from(doc.querySelectorAll("time[datetime]")).find((t) => {
+    if (t.closest("nav, aside, footer")) return false;
+    const link = t.closest("a[href]");
+    return !link || link.textContent?.trim() === t.textContent?.trim();
+  });
+  return own?.getAttribute("datetime") ?? null;
+}
+
 /**
  * Extraction locale façon « mode lecture » (Readability). `doc` vient de DOMParser dans l'app,
  * de jsdom en test ; il est modifié sur place.
@@ -28,7 +47,7 @@ function isoOrNull(value: string | null | undefined): string | null {
 export function extractArticle(doc: Document): Extracted | null {
   const meta = (sel: string) => doc.querySelector<HTMLMetaElement>(sel)?.content ?? null;
   const published = meta('meta[property="article:published_time"]') ?? meta('meta[name="date"]')
-    ?? doc.querySelector("time[datetime]")?.getAttribute("datetime") ?? null;
+    ?? openaiHeroDate(doc) ?? ownTime(doc);
   const article = new Readability(doc).parse();
   if (!article?.content) return null;
   // Un saut de ligne après chaque bloc, sinon textContent colle les paragraphes. `doc` est inerte (DOMParser).
