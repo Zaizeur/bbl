@@ -1,4 +1,4 @@
-import { attachItemSkill, canonicalUrl, classifyItem, goneClaims, importSource, isRefreshable, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
+import { attachItemSkill, canonicalUrl, classifyItem, goneClaims, importedKey, importSource, PERSON_SOURCE, MINE_SOURCE, isRefreshable, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
 import type { BblEvents, LlmImage, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
@@ -183,6 +183,8 @@ export interface InboxRow {
   /** Compétence de l'arbre nourrie par ce contenu. */
   skill?: string | null;
   importedAt: string;
+  /** Source que l'utilisateur peut juger fiable, ou qu'il a déjà jugée telle (`trusted`). */
+  source?: { key: string; trusted: boolean };
   /** Vrai quand rien ne fera avancer ce contenu (ou ce lien) sans une relance. */
   retry?: boolean;
 }
@@ -191,6 +193,14 @@ const TASK_OF_ITEM = "FROM task_queue t WHERE t.kind = 'classify' AND json_extra
 
 const isXPost = (url: string | null) => Boolean(url && /^https:\/\/x\.com\/\w+\/status\/\d+$/.test(url));
 
+/** Ni un éditeur ni une personne du catalogue : la seule source sur laquelle l'utilisateur a à trancher. */
+function trustable(r: Record<string, unknown>): Pick<InboxRow, "source"> {
+  const url = (r.source_url as string | null) ?? "";
+  if (!r.anonymous || !r.canonical_url || (url.startsWith(PERSON_SOURCE) && !url.startsWith(MINE_SOURCE))) return {};
+  const key = importedKey(url, r.canonical_url as string, (r.author as string) ?? null);
+  return key ? { source: { key, trusted: url.startsWith(MINE_SOURCE) } } : {};
+}
+
 /** Derniers imports pour la boîte de réception. */
 export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
   const rows = await db.all<Record<string, unknown>>(
@@ -198,11 +208,14 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
        status IN ('pending','classified')
          AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
          AND (status = 'pending' OR EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status = 'failed')) AS retry,
-       (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill
+       (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill,
+       author, (SELECT s.url FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS source_url,
+       EXISTS (SELECT 1 FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS anonymous
      FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
     why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry),
+    ...trustable(r),
     ...(isXPost(r.canonical_url as string | null) ? { threadUrl: r.canonical_url as string } : {}),
     ...(r.canonical_url && isRefreshable(r.canonical_url as string) && (r.status === "classified" || r.status === "error")
       ? { pageUrl: r.canonical_url as string } : {}) }));

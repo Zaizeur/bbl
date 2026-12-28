@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { ArbitrationPanel, type ArbitrationPanelProps } from "./ArbitrationPanel";
 import type { InboxRow } from "./classer";
+import type { Trust } from "./runtime";
 
 const STATUS: Record<string, string> = {
   pending: "En attente d'analyse",
@@ -33,6 +34,8 @@ export interface InboxViewProps {
   refreshPage?(url: string): Promise<Submission>;
   /** Supprime un contenu ou un lien abandonné, après confirmation. */
   remove?(id: string): Promise<void>;
+  /** Juge la source d'un contenu fiable, ou revient sur ce choix. */
+  trust?: Pick<Trust, "add" | "remove">;
   /** Contenus analysés hors de l'arbre : leur nombre, puis leur rattrapage. */
   unattached?(): Promise<number>;
   attach?(): Promise<void>;
@@ -45,7 +48,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, refreshPage, remove, unattached, attach }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, refreshPage, remove, unattached, attach, trust }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -109,6 +112,11 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
     setBusy(false);
     await refresh();
   };
+
+  const choose = (source: { key: string; trusted: boolean }) => send(async () => {
+    const moved = source.trusted ? await trust!.remove(source.key) : await trust!.add(source.key, source.key);
+    return { message: reclassifiedMessage(moved ?? 0), accepted: true };
+  });
 
   const relaunch = async (id: string) => {
     setMessage(await retry!(id).then(() => "Relancé.", (err: unknown) => String(err)));
@@ -205,6 +213,13 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
                     </div>
                   </form>
                 )}
+                {r.source && trust && (
+                  <button type="button" disabled={busy} onClick={() => void choose(r.source!)}
+                    aria-label={`${r.source.trusted ? "Ne plus juger fiable" : "Juger fiable"} ${r.source.key} : ${r.title}`}
+                    className="self-start rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">
+                    {r.source.trusted ? `Ne plus juger ${r.source.key} fiable` : `Je juge ${r.source.key} fiable`}
+                  </button>
+                )}
                 {r.pageUrl && refreshPage && (
                   <button type="button" disabled={busy} onClick={() => void send(() => refreshPage(r.pageUrl!))}
                     aria-label={`Vérifier les changements : ${r.title}`} className="self-start rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50">
@@ -247,6 +262,10 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
     </div>
   );
 }
+
+/** Ce qu'un changement de source fiable a fait aux contenus déjà importés. */
+export const reclassifiedMessage = (moved: number) =>
+  moved === 0 ? "Choix enregistré." : `Choix enregistré : ${moved} contenu${moved > 1 ? "s" : ""} reclassé${moved > 1 ? "s" : ""}.`;
 
 /** Message affiché après une soumission (lien mis en file ou résultat d'un import de texte). */
 export function submitMessage(kind: "queued" | "image" | "imported" | "replaced" | "unchanged" | "duplicate" | "already_imported" | "unsupported" | "error", detail?: string): string {

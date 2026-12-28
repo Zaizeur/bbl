@@ -44,6 +44,15 @@ export function trustKey(address: string): string | null {
   return `${host}/${name}`;
 }
 
+/** Clé d'un contenu déjà importé, d'après l'adresse de sa source (`source.url`) et la sienne. */
+export function importedKey(sourceUrl: string, pageUrl: string, author: string | null): string | null {
+  if (sourceUrl === UNKEYED_SOURCE) return null;
+  if (sourceUrl.startsWith(KEY_SOURCE)) return sourceUrl.slice(KEY_SOURCE.length);
+  if (sourceUrl.startsWith(MINE_SOURCE)) return sourceUrl.slice(sourceUrl.lastIndexOf("#") + 1);
+  // Importé avant les clés. Un post sans auteur a été collé.
+  return new URL(pageUrl).hostname === "x.com" && author == null ? null : trustKey(pageUrl);
+}
+
 /** Personne du catalogue à laquelle appartient cette clé. */
 function personOfKey(key: string, pageUrl: string): Person | null {
   return key.startsWith("x.com/") ? personForHandle(key.slice("x.com/".length)) : personFor(pageUrl);
@@ -126,13 +135,9 @@ export async function reclassify(db: SqlDb, deps: StatusDeps): Promise<number> {
     if (sourceUrl === UNKEYED_SOURCE) continue;
     const personId = sourceUrl.startsWith(PERSON_SOURCE) && !sourceUrl.startsWith(MINE_SOURCE) ? sourceUrl.slice(PERSON_SOURCE.length) : null;
     const fromPerson = personId ? PEOPLE.find((p) => p.id === personId) ?? null : null;
-    let key: string | null;
-    if (sourceUrl.startsWith(KEY_SOURCE)) key = sourceUrl.slice(KEY_SOURCE.length);
-    else if (sourceUrl.startsWith(MINE_SOURCE)) key = sourceUrl.slice(sourceUrl.lastIndexOf("#") + 1);
     // Un post de personne vient de son compte, quel que soit celui écrit dans le lien.
-    else if (fromPerson?.x && new URL(pageUrl).hostname === "x.com") key = `x.com/${fromPerson.x.toLowerCase()}`;
-    // Importé avant les clés. Un post sans auteur a été collé.
-    else key = new URL(pageUrl).hostname === "x.com" && item.author == null ? null : trustKey(pageUrl);
+    const key = fromPerson?.x && new URL(pageUrl).hostname === "x.com" ? `x.com/${fromPerson.x.toLowerCase()}`
+      : importedKey(sourceUrl, pageUrl, item.author as string | null);
     let person = fromPerson;
     if (!person && key) {
       const other = personOfKey(key, pageUrl);

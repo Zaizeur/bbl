@@ -1,4 +1,4 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, runWatch, sqlImportRepo, verifyConflict, type Choice, type Conflict, type ImportInput, type ImportResult, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -14,9 +14,19 @@ import { attachUnattached, listImages, listUnattached, importAndQueue, listImpor
 import { deleteImport } from "./delete";
 import { submitMessage, type Submission } from "./InboxView";
 
+/** Choix des sources ; chaque changement reclasse les contenus déjà importés et retourne leur nombre. */
+export interface Trust {
+  list(): Promise<{ trusted: TrustedSource[]; removedPeople: string[] }>;
+  /** Null : adresse qu'on ne peut pas juger fiable. */
+  add(address: string, name: string): Promise<number | null>;
+  remove(key: string): Promise<number>;
+  person(id: string, trusted: boolean): Promise<number>;
+}
+
 /** Ce que l'écran voit de la chaîne Classer. */
 export interface Classer {
   list(): Promise<InboxRow[]>;
+  trust: Trust;
   /** Lien ou texte collé. */
   submit(value: string): Promise<Submission>;
   submitPdf(fileName: string, data: Uint8Array): Promise<Submission>;
@@ -163,8 +173,19 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
 
   const retrying = new Set<string>();
   let attaching: Promise<unknown> | null = null;
+  const reclassified = async <T>(work: Promise<T>): Promise<T> => {
+    const result = await work;
+    changed();
+    return result;
+  };
   const api: Classer = {
     lessons, practices, quizzes, videos,
+    trust: {
+      list: () => listChoices(platform.db),
+      add: async (address, name) => (await reclassified(trustSource(platform.db, address, name, deps)))?.moved ?? null,
+      remove: (key) => reclassified(untrustSource(platform.db, key, deps)),
+      person: (id, trusted) => reclassified(setPersonTrusted(platform.db, id, trusted, deps)),
+    },
     unattached: async () => (await listUnattached(platform.db)).length,
     attach: async () => {
       // Un double clic partage le même passage, pour ne rien mettre deux fois en file.
