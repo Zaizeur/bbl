@@ -51,3 +51,23 @@ test("un dépôt suivi sous un nom : ses versions sont demandées, puis il se re
   fireEvent.click(screen.getByRole("button", { name: "Retirer la source https://github.com/exemple/outil" }));
   expect(screen.queryByText(/Ma sélection/)).toBeNull();
 });
+
+test("la raison est dite ; une nouveauté écartée et ses reprises ne sont plus demandées, puis se remettent", async () => {
+  const skipped: string[][] = [];
+  const watch = async (_: unknown, skip: ReadonlySet<string>) =>
+    (skipped.push([...skip]), { items: skip.size ? [] : [{ ...item(1), reasons: ["Ton outil : Cursor"], also: [item(2)] }], errors: [] });
+  const submit = async () => ({ message: "", accepted: true });
+  render(<WatchPanel watch={watch} submit={submit} />);
+  fireEvent.click(screen.getByRole("button", { name: "Lancer la veille" }));
+  expect(await screen.findByText("Ton outil : Cursor")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Article 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Écarter Article 1" }));
+  expect(screen.queryByRole("checkbox", { name: /Article/ })).toBeNull();
+  cleanup();
+  render(<WatchPanel watch={watch} submit={submit} />);
+  fireEvent.click(screen.getByRole("button", { name: "Lancer la veille" }));
+  await screen.findByText("Aucune nouveauté à importer.");
+  expect(skipped[1]).toEqual(["https://exemple.fr/1", "https://exemple.fr/2"]);
+  fireEvent.click(screen.getByRole("button", { name: "Remettre Article 1" }));
+  expect(screen.getByText("Écartées (1)")).toBeTruthy();
+});

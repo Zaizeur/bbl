@@ -50,7 +50,8 @@ export interface WatchItem {
 }
 
 export interface WatchResult {
-  items: WatchItem[];
+  /** Une fois triées : la raison, et la même annonce chez d'autres sources. */
+  items: (WatchItem & { reasons?: string[]; also?: WatchItem[] })[];
   /** Sources illisibles, avec la raison : les autres sont tout de même listées. */
   errors: { source: string; message: string }[];
 }

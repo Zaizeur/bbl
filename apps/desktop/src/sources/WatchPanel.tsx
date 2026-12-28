@@ -4,7 +4,7 @@ import { settingsStore } from "../db/settings-store";
 import type { Submission } from "../classer/InboxView";
 import { GlassPanel } from "../ui/GlassPanel";
 
-export type Watch = (sources: readonly WatchSource[]) => Promise<WatchResult>;
+export type Watch = (sources: readonly WatchSource[], skip: ReadonlySet<string>) => Promise<WatchResult>;
 
 const KEY = "bbl.veille.v1";
 
@@ -28,6 +28,23 @@ function loadChoice(): Choice {
   }
 }
 
+const DISMISSED_KEY = "bbl.veille.ecartes.v1";
+const DISMISSED_MAX = 1000;
+
+interface Dismissed {
+  url: string;
+  title: string;
+}
+
+function loadDismissed(): Dismissed[] {
+  try {
+    const v: unknown = JSON.parse(settingsStore.getItem(DISMISSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((d): d is Dismissed => typeof d?.url === "string" && typeof d?.title === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 interface WatchPanelProps {
   watch: Watch;
   submit(url: string): Promise<Submission>;
@@ -44,6 +61,7 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<"watch" | "import" | null>(null);
   const [failure, setFailure] = useState("");
+  const [dismissed, setDismissed] = useState(loadDismissed);
 
   const save = (next: Choice) => {
     setChoice(next);
@@ -68,7 +86,7 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
     setResult(null);
     setPicked(new Set());
     setMessages({});
-    await watch(sources).then(setResult, (e: unknown) => setFailure(String(e)));
+    await watch(sources, new Set(dismissed.map((d) => d.url))).then(setResult, (e: unknown) => setFailure(String(e)));
     setBusy(null);
   };
 
@@ -84,7 +102,37 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
     setBusy(null);
   };
 
+  const saveDismissed = (next: Dismissed[]) => {
+    setDismissed(next);
+    settingsStore.setItem(DISMISSED_KEY, JSON.stringify(next));
+  };
+
+  /** Écarte la ligne et les mêmes annonces chez d'autres sources. */
+  const dismiss = (item: WatchResult["items"][number]) => {
+    const gone = [item, ...(item.also ?? [])].map(({ url, title }) => ({ url, title }));
+    const urls = new Set(gone.map((g) => g.url));
+    saveDismissed([...gone, ...dismissed.filter((d) => !urls.has(d.url))].slice(0, DISMISSED_MAX));
+    setResult((r) => r && { ...r, items: r.items.filter((i) => i.url !== item.url) });
+    setPicked((p) => new Set([...p].filter((u) => !urls.has(u))));
+  };
+
   const toggle = (url: string) => setPicked((p) => new Set(p.has(url) ? [...p].filter((u) => u !== url) : [...p, url]));
+
+  const line = (item: WatchResult["items"][number], reasons: string[] = []) => (
+    <>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" checked={picked.has(item.url)} disabled={busy !== null} onChange={() => toggle(item.url)} />
+        <span>
+          {item.title}
+          {reasons.length > 0 && <span className="block text-xs font-semibold">{reasons.slice(0, 2).join(" · ")}</span>}
+          <span className="block break-all text-xs text-[var(--color-text-2)]">
+            {item.source}, {new Date(item.publishedAt).toLocaleDateString("fr-FR")} · {item.url}
+          </span>
+        </span>
+      </label>
+      <span role="status" className="block pl-6 text-xs">{messages[item.url]}</span>
+    </>
+  );
 
   return (
     <GlassPanel aria-label="Veille">
@@ -144,16 +192,17 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
           <ul className="flex flex-col gap-2">
             {result.items.map((item) => (
               <li key={item.url}>
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1" checked={picked.has(item.url)} disabled={busy !== null} onChange={() => toggle(item.url)} />
-                  <span>
-                    {item.title}
-                    <span className="block break-all text-xs text-[var(--color-text-2)]">
-                      {item.source}, {new Date(item.publishedAt).toLocaleDateString("fr-FR")} · {item.url}
-                    </span>
-                  </span>
-                </label>
-                <span role="status" className="block pl-6 text-xs">{messages[item.url]}</span>
+                {line(item, item.reasons)}
+                <button type="button" disabled={busy !== null} aria-label={`Écarter ${item.title}`}
+                  className="ml-6 rounded-lg px-2 py-0.5 text-xs glass-2" onClick={() => dismiss(item)}>
+                  Écarter
+                </button>
+                {!!item.also?.length && (
+                  <details className="pl-6 text-xs">
+                    <summary className="cursor-pointer">Même annonce ailleurs ({item.also.length})</summary>
+                    <ul className="mt-1 flex flex-col gap-2">{item.also.map((o) => <li key={o.url}>{line(o)}</li>)}</ul>
+                  </details>
+                )}
               </li>
             ))}
           </ul>
@@ -171,6 +220,23 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
             </div>
           )}
         </div>
+      )}
+      {dismissed.length > 0 && (
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer">Écartées ({dismissed.length})</summary>
+          <p className="mt-1 text-xs text-[var(--color-text-2)]">Elles ne sont plus proposées. Une nouveauté remise revient à la prochaine veille.</p>
+          <ul className="mt-2 flex flex-col gap-1 pl-4">
+            {dismissed.map((d) => (
+              <li key={d.url} className="flex flex-wrap items-center gap-2">
+                <span className="break-all">{d.title}</span>
+                <button type="button" disabled={busy !== null} aria-label={`Remettre ${d.title}`} className="rounded-lg px-2 py-0.5 text-xs glass-2"
+                  onClick={() => saveDismissed(dismissed.filter((x) => x.url !== d.url))}>
+                  Remettre
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </GlassPanel>
   );
