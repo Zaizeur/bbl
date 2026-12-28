@@ -87,6 +87,12 @@ fn migrations() -> Vec<Migration> {
             sql: include_str!("../../../../packages/contracts/migrations/003_practice.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 4,
+            description: "reglages",
+            sql: include_str!("../../../../packages/contracts/migrations/004_app_setting.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
