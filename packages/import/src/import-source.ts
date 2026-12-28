@@ -3,7 +3,7 @@ import { publisherFor } from "./catalog";
 import { normalizeForQuote } from "./extractor/quotes";
 import { personFor, personForHandle, type Person } from "./people";
 import { sourceIdentity, trustKey } from "./trust-choices";
-import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
+import { cleanText, extractArticle, MIN_TEXT_CHARS, sameWords, type Extracted } from "./extract";
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
 import { UNKEYED_SOURCE, type ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
@@ -164,7 +164,9 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   const date = found.extracted?.publishedAt ?? null;
   // Un dépôt GitHub donne la date du dernier changement de son README : après une lecture manquée, elle peut revenir.
   const since = existing.publishedAt ?? (/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(url) ? existing.importedAt : null);
-  const publishedAt = date && since && date > since ? date : null;
+  const newer = date && since && date > since ? date : null;
+  // Même page, tableaux mieux lus qu'à l'import (cases séparées) : sa date reste bonne.
+  const publishedAt = sameWords(text, existing.text) ? existing.publishedAt ?? newer : newer;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };

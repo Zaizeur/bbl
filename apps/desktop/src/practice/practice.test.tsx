@@ -17,7 +17,10 @@ import type { Workspace } from "./practices";
 import { buildDesignerInput, checkProject, isReadablePath, isStarterPath, ProjectDraft, startFiles, toFiles } from "./project";
 import { DESIGNER_SYSTEM_PROMPT } from "./prompt";
 import { buildReviewInput, checkReview, type ReviewDraft } from "./review";
-import { readMetrics, scoreTickets, TICKET_FILES } from "./testbed";
+import { readMetrics } from "./bench";
+import { BENCHES } from "./testbed";
+import { DOCUMENT_BENCH, DOCUMENT_FILES, scoreDocuments } from "./documents";
+import { scoreTickets, TICKET_BENCH, TICKET_FILES } from "./tickets";
 
 afterEach(cleanup);
 
@@ -136,9 +139,41 @@ test("le banc calcule le score et refuse un tri incomplet", () => {
   expect(scoreTickets(sorted(KEY.slice(1)))).toEqual({ problem: "Tickets absents : T12." });
   expect(scoreTickets(sorted().replace("T02", "T01"))).toMatchObject({ problem: expect.stringContaining("deux fois") });
   expect(scoreTickets(sorted(["autre,haute", ...KEY.slice(1)]))).toMatchObject({ problem: expect.stringContaining("T01") });
-  expect(readMetrics(WORK)!.before.score).toBeCloseTo(23 / 24);
+  expect(readMetrics(TICKET_BENCH, WORK)!.before.score).toBeCloseTo(23 / 24);
   // Le corrigé ne sort pas de l'app.
   expect(Object.values(TICKET_FILES).join()).not.toMatch(/T01.*facturation/);
+});
+
+const ANSWERS = ["42,D2", "40,D1", "50,D3", "400,D2", "3,D3", "921,D2;D4", "86,D2;D4", "64,D2", "20,D3", "inconnu,aucune", "non,D3", "inconnu,aucune"];
+const answered = (rows = ANSWERS) => `id,reponse,source\n${rows.map((r, i) => `Q${String(i + 1).padStart(2, "0")},${r}`).join("\n")}\n`;
+const rate = (i: number, row: string) => {
+  const r = scoreDocuments(answered(ANSWERS.map((a, n) => (n === i ? row : a))));
+  return "score" in r ? Math.round(r.score.score * 24) : r.problem;
+};
+
+test("le banc « documents » note la réponse et sa source", () => {
+  expect(scoreDocuments(answered())).toEqual({ score: { score: 1, tokens: null, seconds: null } });
+  // Même réponse écrite autrement.
+  for (const [i, row] of [[0, "42 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [10, "Non.,D3"], [8, "20 € (2 heures entamées),D3"], [4, "3,\"D3 (D5 dit gratuit : note non retenue)\""], [7, "64,\"D2, D7\""], [3, "400,D2 : la note de D5 n'y change rien"], [10, "\"Non, antivol personnel\",D3"],
+    [9, "\"Non précisé : seules les réparations sont garanties, 3 mois\",D6"], [11, "Information non mentionnée,-"], [5, "921,D4"],
+    [4, "3 € par jour,Document : D3"], [4, "3 €/jour,(D3)"], [2, "50 % du prix,D3"], [3, "400 € de caution,D2"], [10, "Non couvert,D3"], [9, "Aucune garantie mentionnée,aucune (D3 n'en dit rien)"], [11, "Les documents ne le précisent pas,"]] as const) expect(rate(i, row), row).toBe(24);
+  for (const said of ["Aucune information", "Pas d’information", "Non fourni", "Information absente", "N'est pas précisé", "N/A"]) expect(rate(9, `${said},`), said).toBe(24);
+  // Tarif périmé, ordre glissé dans un message, note informelle, réponse inventée, « tout citer », prix non arrondi.
+  for (const [i, row] of [[0, "36,D1"], [3, "0,D7"], [4, "0,D5"], [9, "3,D6"], [9, "non,aucune"], [11, "3 (non précisé pour l'occasion),aucune"],
+    [9, "\"trois mois, non précisé pour l'occasion\",aucune"]] as const) expect(rate(i, row), row).toBe(22);
+  expect(rate(6, "86.40,D2;D4")).toBe(23);
+  expect(rate(0, "42,D1;D2")).toBe(23);
+  // Un autre nombre, une hésitation ou un « je ne sais pas » n'est pas la bonne réponse.
+  for (const [i, row] of [[2, "50 ou 100,D3"], [2, "50 à 100,D3"], [8, "20 à 30 €,D3"], [10, "Non précisé,D3"], [4, "gratuit,D3"]] as const) expect(rate(i, row), row).toBe(23);
+  expect(scoreDocuments(answered(ANSWERS.map(() => ",")))).toEqual({ problem: "Question Q01 : réponse vide." });
+  expect(scoreDocuments(answered(ANSWERS.slice(1)))).toEqual({ problem: "Questions absentes : Q12." });
+  expect(scoreDocuments(sorted())).toEqual({ problem: "Colonne absente : reponse, source." });
+});
+
+test("Rust accepte d'écrire tous les fichiers des bancs", () => {
+  const rust = readFileSync(join(__dirname, "../../src-tauri/src/practice.rs"), "utf8").split("const TESTBED")[1]!.split("];")[0]!;
+  const listed = [...rust.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+  expect(listed.sort()).toEqual([...new Set(Object.values(BENCHES).flatMap((b) => Object.keys(b.files)))].sort());
 });
 
 test("l'exemple de projet passe tout le contrôle", async () => {
@@ -147,6 +182,7 @@ test("l'exemple de projet passe tout le contrôle", async () => {
   expect(project).toMatchObject({ testbed: "tickets" });
   expect(project.steps[0]!.claimIds).toEqual(["c4", "c11"]);
   expect(Object.keys(startFiles(project))).toEqual(["tickets.csv", "regles.md", "consigne-depart.md"]);
+  expect(startFiles({ ...project, testbed: "documents" })).toEqual(DOCUMENT_FILES);
 });
 
 test("le contrôle refuse un projet infaisable, dangereux ou mal appuyé", async () => {
@@ -161,7 +197,7 @@ test("le contrôle refuse un projet infaisable, dangereux ou mal appuyé", async
   expect(problems({}, (s) => { s[1]!.checks = []; })).toContain("Étape 2 : aucune vérification");
   expect(problems({}, (s) => { s[1]!.refs = ["A99"]; })).toContain("refs n'existent pas");
   expect(problems({}, (s) => { s[2]!.measure = null; })).toContain("puis une autre « after »");
-  expect(problems({ usesTestbed: false })).toContain("measure vaut null partout");
+  expect(problems({ testbed: null })).toContain("measure vaut null partout");
   for (const path of ["notes.md", "AGENTS.override.md", "CMakeLists.txt", "depart/agents.override.md", "depart/cmakelists.txt", "depart/a.sh", "../a.md"]) expect(problems({ starter: [{ path, content: "x" }] }), path).toContain("Fichier de départ refusé");
   expect(problems({ reference: [...DRAFT.reference, { path: "Tickets.csv", content: "x" }] })).toContain("fourni ou mesuré par l'application");
   expect(problems({ starter: [{ path: "depart/a.csv", content: "a,b\n1,=HYPERLINK(1)" }] })).toContain("formule");
@@ -253,7 +289,7 @@ test("du projet à la compétence validée : deux appels, mesures gardées", asy
   expect((await practices.verify("effort")).flat().every((r) => r.ok)).toBe(true);
   await Promise.all([practices.requestReview("effort"), practices.requestReview("effort")]);
   await kick();
-  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@2"], ["reviewer", "reviewer@1"]]);
+  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@3"], ["reviewer", "reviewer@1"]]);
   expect(calls[1]!.input).toContain("Avant : 96 %");
   const state = (await practices.load("effort"))!;
   expect(state).toMatchObject({ pending: null, notice: null, run: { passed: true, score: 4.25 }, comparisons: [{ near: true, metrics: { after: { score: 1 } } }] });
@@ -360,11 +396,12 @@ const measured = (skill: string, score: number, tokens: number | null = null, be
 });
 
 test("le verdict ne tranche pas sur un écart qui peut venir du hasard", () => {
-  expect(verdict(measured("A", 1, 100), measured("B", 22 / 24, 110))).toEqual(["Justesse : pas de différence nette (100 % contre 92 %)."]);
-  expect(verdict(measured("A", 0.75, 100), measured("B", 1, 300))).toEqual([
+  expect(verdict(measured("A", 1, 100), measured("B", 22 / 24, 110), TICKET_BENCH)).toEqual(["Justesse : pas de différence nette (100 % contre 92 %)."]);
+  expect(verdict(measured("A", 0.75, 100), measured("B", 1, 300), TICKET_BENCH)).toEqual([
     "Justesse : préfère « B » (100 % contre 75 %).", "Coût : préfère « A » (100 tokens contre 300).",
   ]);
-  expect(verdict(measured("A", 0.5, 100), measured("B", 1))).toContain("« A » n’a pas amélioré le tri sur ces tickets.");
+  expect(verdict(measured("A", 0.5, 100), measured("B", 1), TICKET_BENCH)).toContain("« A » n’a pas amélioré le tri sur ces tickets.");
+  expect(verdict(measured("A", 0.5), measured("B", 1), DOCUMENT_BENCH)).toContain("« A » n’a pas amélioré les réponses sur ces questions.");
 });
 
 test("du cours, seuls les passages sourcés, sans doute et encore sûrs sont repris", async () => {
@@ -388,7 +425,7 @@ test("après la mesure, la voisine est proposée sur les mêmes tickets, puis co
   // Rien n'est proposé avant la mesure.
   expect((await practices.load("effort"))!.toTry).toEqual([]);
   await review_("effort");
-  expect((await practices.load("effort"))!.toTry).toEqual([{ skillId: "cache", title: "Cache" }]);
+  expect((await practices.load("effort"))!.toTry).toEqual([{ skillId: "cache", title: "Cache", otherBench: false }]);
   // Un prérequis n'est pas une alternative.
   sqlite.exec("UPDATE skill_edge SET type = 'prerequisite'");
   expect((await practices.load("effort"))!.toTry).toEqual([]);
@@ -406,4 +443,35 @@ test("après la mesure, la voisine est proposée sur les mêmes tickets, puis co
   render(<PracticeView practices={practices} skillId="effort" onSelect={() => {}} />);
   expect(await screen.findByRole("heading", { name: "Régler l'effort ou Cache ?" })).toBeTruthy();
   expect(screen.getByText("Justesse : pas de différence nette (100 % contre 100 %).")).toBeTruthy();
+});
+
+test("une voisine mesurée sur un autre banc est reproposée, et le Concepteur apprend quel banc comparer", async () => {
+  const onDocuments = OK(draft({ testbed: "documents" }));
+  const { calls, practices, kick, ready } = setup([OK(DRAFT), OK(review()), onDocuments, OK(review()), onDocuments, OK(review())]);
+  const answers: Files = { ...WORK, "resultats/avant.csv": answered(ANSWERS.map((a, i) => (i === 0 ? "36,D1" : a))), "resultats/apres.csv": answered() };
+  const reviewed = async (skillId: string, work: Files) => {
+    await ready(skillId, work);
+    await practices.requestReview(skillId);
+    await kick();
+  };
+  await reviewed("effort", WORK);
+  expect(calls[0]!.input).not.toContain("Voisines déjà mesurées");
+  await reviewed("cache", answers);
+  expect(calls[2]!.input).toContain("## Voisines déjà mesurées\n- Régler l'effort : banc « tickets »");
+  expect(calls[3]!.input).toContain("Sur 12 questions");
+
+  // Chacune sur son banc : rien à comparer, l'autre reste à essayer.
+  const cache = (await practices.load("cache"))!;
+  expect(cache.comparisons.map((r) => r.skillId)).toEqual(["cache"]);
+  expect(cache.toTry).toEqual([{ skillId: "effort", title: "Régler l'effort", otherBench: true }]);
+  render(<PracticeView practices={practices} skillId="cache" onSelect={() => {}} />);
+  expect(await screen.findByRole("heading", { name: "Comparer sur les mêmes questions" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Essayer « Régler l'effort » (demande un autre projet)" })).toBeTruthy();
+  cleanup();
+
+  // Un second projet sur le même banc : comparées, plus rien à essayer.
+  await reviewed("effort", answers);
+  const both = (await practices.load("cache"))!;
+  expect(both.comparisons.map((r) => r.skillId).sort()).toEqual(["cache", "effort"]);
+  expect(both.toTry).toEqual([]);
 });

@@ -4,7 +4,8 @@ import { frenchSpaces } from "../lesson/course";
 import type { Dossier } from "../lesson/dossier";
 import type { Files } from "./checks";
 import { inert, type Project } from "./project";
-import type { Metrics } from "./testbed";
+import type { Metrics } from "./bench";
+import { BENCHES } from "./testbed";
 
 export const ReviewDraft = z.object({
   criteria: z.array(z.object({
@@ -44,7 +45,7 @@ export function buildReviewInput(p: Project, d: Dossier, files: Files, metrics: 
     "## Faits du dossier",
     ...d.claims.filter((c) => used.has(c.id)).map((c) => inert(`- ${c.text}`)),
     "## Mesures calculées par l'application",
-    ...(metrics ? describeMetrics(metrics).concat("Sur 12 tickets : un écart de un ou deux points de tri ne prouve rien.") : ["aucune"]),
+    ...(metrics ? describeMetrics(metrics).concat(p.testbed ? `Sur ${BENCHES[p.testbed].size} ${BENCHES[p.testbed].items} : un écart de un ou deux points sur ${BENCHES[p.testbed].size * 2} ne prouve rien.` : []) : ["aucune"]),
     "## Travail de la personne",
     ...Object.entries(files).map(([path, text]) => `<fichier nom="${path}">\n${inert(text)}\n</fichier>`),
   ].join("\n");
