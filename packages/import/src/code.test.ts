@@ -1,6 +1,6 @@
 import { JSDOM } from "jsdom";
 import { expect, test } from "vitest";
-import { extractArticle, sameWords } from "./extract";
+import { extractArticle } from "./extract";
 
 const P = "Un outil MCP est une fonction que le modèle appelle et que le serveur exécute, avec des entrées et des sorties décrites par un schéma. ".repeat(3);
 const read = (body: string) =>
@@ -38,11 +38,26 @@ test("le texte voisin d'un bloc de code n'est jamais avalé", () => {
   expect(text).toMatch(/Lance la commande :\s+claude mcp list/);
 });
 
-test("une page relue avec son code en plus n'a pas changé de texte", () => {
-  const { text, codes } = read(framed("claude mcp list"));
-  const before = text.replace("claude mcp list\n", "");
-  expect(before).not.toBe(text);
-  expect(sameWords(text, before, codes)).toBe(true);
-  expect(sameWords(text, before)).toBe(false);
-  expect(sameWords(text, before.replace("modèle", "client"), codes)).toBe(false);
+test("la phrase rangée dans le cadre du code reste, à sa place ; le nom du langage part", () => {
+  const { text } = read(`<div><div><span>bash</span><button>Copier le code affiché ici</button></div><div>Installe d'abord les dépendances :</div><pre>npm ci</pre><figcaption>Une seule fois par projet suffit.</figcaption></div>`);
+  expect(text).toMatch(/Installe d'abord les dépendances :\s+npm ci\s+Une seule fois par projet suffit\./);
+  expect(text).not.toMatch(/bash|Copier/);
+});
+
+test("retours à la ligne en balises, même dans <code>", () => {
+  for (const pre of ["<pre>npm ci<br>npm test</pre>", "<pre><code>npm ci<br>npm test</code></pre>", "<pre><code><div>npm ci</div><div>npm test</div></code></pre>"]) {
+    expect(read(pre).text).toContain("npm ci\nnpm test");
+  }
+});
+
+test("une page cachée tant que son script n'a pas tourné garde son code", () => {
+  const doc = new JSDOM(`<body style="display:none"><article><p>${P}</p><pre>npm ci</pre><p>${P}</p></article></body>`).window.document;
+  expect(extractArticle(doc)?.text).toContain("npm ci");
+});
+
+test("le texte sans code est celui des anciennes lectures", () => {
+  const { text, prose } = read(`<p>Lance npm ci puis attends.</p>${framed("npm ci")}`);
+  expect(text.match(/npm ci/g)).toHaveLength(2);
+  expect(prose!.match(/npm ci/g)).toHaveLength(1);
+  expect(text).not.toMatch(/[\uFDD0-\uFDEF]/);
 });
