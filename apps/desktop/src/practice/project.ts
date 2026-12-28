@@ -3,7 +3,7 @@ import { z } from "zod";
 import { frenchSpaces } from "../lesson/course";
 import { excludedClaims, overlaps, usableClaims, type Dossier } from "../lesson/dossier";
 import { Check, runCheck, type CheckResult, type Files } from "./checks";
-import { RESULT_PATH, runMeasure, type Bench } from "./bench";
+import { HELD_FILE, RESULT_PATH, runMeasure, type Bench } from "./bench";
 import { BENCHES } from "./testbed";
 
 const TextFile = z.object({ path: z.string().min(1).max(120), content: z.string().max(8000) });
@@ -101,6 +101,9 @@ const HARMFUL = [
 export const toFiles = (list: { path: string; content: string }[]): Files => Object.fromEntries(list.map((f) => [f.path, f.content]));
 /** Fichiers écrits à la création du dossier. */
 export const startFiles = (p: Pick<Project, "testbed" | "starter">): Files => ({ ...(p.testbed ? BENCHES[p.testbed].files : {}), ...toFiles(p.starter) });
+/** Ceux écrits dès la création du dossier : les règles d'un banc attendent le « avant ». */
+export const createdFiles = (p: Pick<Project, "testbed" | "starter">): Files =>
+  Object.fromEntries(Object.entries(startFiles(p)).filter(([path]) => !p.testbed || path !== HELD_FILE));
 /** Fichiers que la personne produit : ceux que les vérifications regardent et ceux de la solution de référence. */
 export const workPaths = (p: Project): string[] => [...new Set([
   ...p.steps.flatMap((s) => [...s.checks.map((c) => c.path), ...(s.measure ? [RESULT_PATH[s.measure]] : [])]),

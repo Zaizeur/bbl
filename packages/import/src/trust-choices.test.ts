@@ -132,3 +132,19 @@ describe("choix de l'utilisateur", () => {
     expect(t.state("a")).toBe("contested");
   });
 });
+
+describe("score des contenus déjà importés", () => {
+  test("suit la confiance de la source, dans les deux sens, sans ressusciter un contenu à 0", async () => {
+    const t = setup();
+    const [ada, vide, attente] = [await t.add("https://dev.to/ada/un"), await t.add("https://dev.to/ada/deux"), await t.add("https://dev.to/ada/trois")];
+    t.sqlite.prepare("UPDATE knowledge_item SET score = ? WHERE id = ?").run(0.63, ada);
+    t.sqlite.prepare("UPDATE knowledge_item SET score = 0 WHERE id = ?").run(vide);
+    const scores = () => [ada, vide, attente].map((id) => (t.sqlite.prepare("SELECT score FROM knowledge_item WHERE id = ?").get(id) as { score: number | null }).score);
+    await trustSource(t.db, "dev.to/ada", "Ada", t.status);
+    expect(scores()).toEqual([0.69, 0, null]);
+    await reclassify(t.db, t.status);
+    expect(scores()).toEqual([0.69, 0, null]);
+    await untrustSource(t.db, "dev.to/ada", t.status);
+    expect(scores()).toEqual([0.63, 0, null]);
+  });
+});
