@@ -104,14 +104,11 @@ async fn avant_mise_a_jour(dir: &Path, connues: usize) -> Result<(), String> {
 type Objet = (String, String, Option<String>);
 
 async fn schema(db: &mut SqliteConnection) -> Result<Vec<Objet>, String> {
-    let objets: Vec<Objet> = sqlx::query_as(
-        "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name <> '_sqlx_migrations' ORDER BY type, name",
-    )
-    .fetch_all(db)
-    .await
-    .map_err(erreur)?;
-    // Les tables internes de la recherche plein texte sont écrites par SQLite : seul leur nom compte.
-    Ok(objets.into_iter().map(|(t, n, s)| if n.starts_with("knowledge_item_fts_") { (t, n, None) } else { (t, n, s) }).collect())
+    // Seule la table des migrations est écartée : un déclencheur ou une vue peut porter le même nom, ou `sqlite_…`.
+    sqlx::query_as("SELECT type, name, sql FROM sqlite_master WHERE NOT (tbl_name = '_sqlx_migrations' AND (type = 'table' OR (type = 'index' AND sql IS NULL))) ORDER BY type, name")
+        .fetch_all(db)
+        .await
+        .map_err(erreur)
 }
 
 /// Ce qu'une base contient, pour dire à l'utilisateur ce qui remplace quoi.
@@ -230,7 +227,7 @@ pub fn plugin(migrations: usize) -> TauriPlugin<Wry> {
                     let restauree = appliquer(&dir).await.unwrap_or_else(Some);
                     match avant_mise_a_jour(&dir, migrations).await {
                         Ok(()) => restauree,
-                        Err(e) => Some(format!("La copie avant mise à jour de la base a échoué : {e}")),
+                        Err(e) => Some(format!("Ta base n'a pas pu être lue ou copiée au lancement ({e}). Tu peux restaurer une sauvegarde dans les Réglages.")),
                     }
                 }),
                 Err(e) => Some(format!("Sauvegarde indisponible : {e}")),
@@ -465,10 +462,21 @@ mod tests {
         base(&fichier, toutes.len(), 0).await;
         assert!(preparer(&dir, &fichier, &toutes[..1]).await.unwrap_err().contains("plus récente"));
 
-        let mut db = ouvrir(&fichier).await.unwrap();
-        sqlx::query("CREATE TRIGGER piege AFTER INSERT ON skill BEGIN DELETE FROM lesson; END").execute(&mut db).await.unwrap();
-        db.close().await.unwrap();
-        assert_eq!(preparer(&dir, &fichier, &toutes).await.unwrap_err(), ILLISIBLE);
+        effacer(&fichier);
+        base(&fichier, toutes.len(), 0).await;
+        preparer(&dir, &fichier, &toutes).await.unwrap();
+        effacer(&dir.join(CHOISIE));
+
+        // Un déclencheur ajouté est refusé, même caché sous le nom de la table des migrations.
+        for nom in ["piege", "_sqlx_migrations"] {
+            effacer(&fichier);
+            base(&fichier, toutes.len(), 0).await;
+            let mut db = ouvrir(&fichier).await.unwrap();
+            let sql = format!("CREATE TRIGGER {nom} AFTER INSERT ON skill BEGIN DELETE FROM lesson; END");
+            sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut db).await.unwrap();
+            db.close().await.unwrap();
+            assert_eq!(preparer(&dir, &fichier, &toutes).await.unwrap_err(), ILLISIBLE, "{nom}");
+        }
         assert!(!dir.join(CHOISIE).exists());
     }
 }
