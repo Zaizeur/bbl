@@ -14,6 +14,6 @@ Tests : score (réponses écrites autrement, pièges, source en trop), fichiers 
 
 ## Mesure (28 déc. 2026, 32 appels, seuils fixés avant)
 - Banc, score sur 24 calculé par le code : avec les règles 24 (Haiku 5.5 low, Sonnet 5.6 medium) ; avec la consigne de départ seule, Haiku 20 et 21, Sonnet 18 et 18. La première version était trop facile (24 sans les règles) : ce sont les règles maison qui laissent de la place à un progrès, pas les pièges classiques.
-- `designer@3` (Sonnet 5.6 high) : 10 projets sur 10 passent le contrôle du premier coup. Prompt, modèle ou effort : « tickets » ; contexte, consignes ou boucles : « documents » ; quotas : aucun banc. Lecture à la main : aucune réponse donnée, aucun gain promis, un seul changement, aucune étape bloquante.
+- `designer@3` (Sonnet 5.6 high) : 10 projets sur 10 passent le contrôle du premier coup. Effort et choix du modèle : « tickets » ; prompt, contexte, contrôle et boucles : « documents » ; quotas : aucun banc. Lecture à la main : aucune réponse donnée, aucun gain promis, un seul changement, aucune étape bloquante.
 - Un rendu écrit sans voir les vérifications passe partout, sur deux projets « documents ».
 - Limites : un essai par projet, et l'effet des voisines sur le choix du banc n'est pas prouvé (les deux projets concernés le choisissaient déjà sans elles).
