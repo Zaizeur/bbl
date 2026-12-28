@@ -8,6 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
-  build: { target: "es2022" },
+  // Jamais de police en `data:` : la CSP (default-src 'self') la refuserait.
+  build: { target: "es2022", assetsInlineLimit: (file: string) => (file.endsWith(".woff2") ? false : undefined) },
   test: { environment: "jsdom" },
 });

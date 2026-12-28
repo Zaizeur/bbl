@@ -46,14 +46,14 @@ export default function SkillGraph({ tree, lit, selected, onSelect }: SkillGraph
       defaultNodeType: "skill",
       nodeProgramClasses: { skill: SkillNode },
       labelColor: { color: "#e8ecf4" },
-      labelFont: "Inter, system-ui, sans-serif",
+      labelFont: "'Inter Variable', system-ui, sans-serif",
       labelSize: 13,
       // Zoom sémantique : les étiquettes apparaissent quand les nœuds sont assez grands à l'écran.
       labelRenderedSizeThreshold: 8,
       stagePadding: 40,
       defaultDrawNodeHover: (context, data) => {
         if (!data.label) return;
-        context.font = "13px Inter, system-ui, sans-serif";
+        context.font = "13px 'Inter Variable', system-ui, sans-serif";
         const x = data.x + data.size + 4;
         context.fillStyle = "#0e1424";
         context.fillRect(x - 4, data.y - 12, context.measureText(data.label).width + 12, 24);
