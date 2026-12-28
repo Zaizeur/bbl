@@ -11,6 +11,16 @@ export interface TreeSkill {
   diode: Diode;
   /** Plus aucune affirmation : ses sources ont été supprimées ou écartées. */
   unsourced?: boolean;
+  level?: string;
+  /** Au moins une affirmation enseignable : un cours peut être écrit. */
+  learnable?: boolean;
+  /** Quiz réussi et projet validé. */
+  acquired?: boolean;
+  quizPassed?: boolean;
+  projectValidated?: boolean;
+  startedAt?: string | null;
+  /** Questions qui peuvent être révisées maintenant. */
+  due?: number;
 }
 
 export interface Tree {
@@ -37,8 +47,8 @@ export function demoTree(): Tree {
 const acquis = (m: Mastery | null, sourced: boolean): Mastery | null => (m && !sourced ? { ...m, quizPassedAt: null } : m);
 
 export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
-  const skills = await db.all<{ id: string; title: string; typology: string; summary: string | null }>(
-    "SELECT id, title, typology, summary FROM skill ORDER BY title", []);
+  const skills = await db.all<{ id: string; title: string; typology: string; level: string; summary: string | null }>(
+    "SELECT id, title, typology, level, summary FROM skill ORDER BY title", []);
   if (skills.length === 0) return demoTree();
 
   const [edges, mastery, claims, cards, dueNow] = await Promise.all([
@@ -60,16 +70,26 @@ export async function loadTree(db: Db, now: Date = new Date()): Promise<Tree> {
   return {
     demo: false,
     edges,
-    skills: skills.map((s) => ({
-      ...s,
-      unsourced: !claimsOf.has(s.id),
-      diode: computeDiode({
-        // Sans plus aucune source, rien ne dit que l'acquis est encore juste : « en cours », jusqu'au retour d'une source.
-        mastery: acquis(masteryOf.get(s.id) ?? null, claimsOf.has(s.id)),
-        claims: claimsOf.get(s.id) ?? [],
-        // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
-        retrievability: !withCards.has(s.id) ? null : due.has(s.id) ? 0 : 1,
-      }),
-    })),
+    skills: skills.map((s) => {
+      const own = claimsOf.get(s.id) ?? [];
+      // Sans plus aucune source, rien ne dit que l'acquis est encore juste : « en cours », jusqu'au retour d'une source.
+      const m = acquis(masteryOf.get(s.id) ?? null, own.length > 0);
+      return {
+        ...s,
+        unsourced: own.length === 0,
+        learnable: own.some((c) => c.status === "current" || c.status === "to_test"),
+        acquired: Boolean(m?.quizPassedAt && m.projectValidatedAt),
+        quizPassed: Boolean(m?.quizPassedAt),
+        projectValidated: Boolean(m?.projectValidatedAt),
+        startedAt: m?.startedAt ?? null,
+        due: dueNow.live.filter((d) => d.question && d.card.skillId === s.id).length,
+        diode: computeDiode({
+          mastery: m,
+          claims: own,
+          // due_at est l'instant où le rappel FSRS tombe à 90 % (mastery/schedule) : carte échue = sous 90 %.
+          retrievability: !withCards.has(s.id) ? null : due.has(s.id) ? 0 : 1,
+        }),
+      };
+    }),
   };
 }

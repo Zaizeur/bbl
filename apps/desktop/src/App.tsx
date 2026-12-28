@@ -99,7 +99,15 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
             </>
           );
         }
-        if (id === "home") return <HomeView load={home} reviews={reviews} />;
+        if (id === "home") {
+          return <HomeView load={home} reviews={reviews} onOpenCourse={(skillId) => {
+            setLessonSkill(skillId);
+            go("lesson");
+          }} onOpenProject={(skillId) => {
+            setLessonSkill(skillId);
+            go("workshop");
+          }} />;
+        }
         if (id === "tree") {
           return <TreeView load={tree} edit={treeEdit} finder={linkFinder} onOpenCourse={(skillId) => {
             setLessonSkill(skillId);
