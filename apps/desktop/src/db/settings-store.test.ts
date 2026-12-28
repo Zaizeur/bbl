@@ -46,6 +46,18 @@ test("la base fait foi sur une copie plus ancienne, et garde la dernière saisie
   expect(loadSettings().preset).toBe("max_quality");
 });
 
+test("une saisie que la base a refusée est reprise au lancement suivant", async () => {
+  const db = database();
+  await hydrateSettings(async () => db);
+  saveSettings({ preset: "economy", overrides: {} });
+  await settingsSaved();
+  await hydrateSettings(async () => ({ ...db, run: () => Promise.reject(new Error("base verrouillée")) }));
+  saveSettings({ preset: "max_quality", overrides: {} });
+  await settingsSaved();
+  await hydrateSettings(async () => db);
+  expect(loadSettings().preset).toBe("max_quality");
+});
+
 test("sans base, le localStorage continue de servir", async () => {
   await hydrateSettings(noDatabase);
   settingsStore.setItem("bbl.updates.auto", "off");
