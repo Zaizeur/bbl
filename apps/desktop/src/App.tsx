@@ -17,6 +17,7 @@ import { DiagnosticPanel } from "./quiz/DiagnosticPanel";
 import { QuizPanel } from "./quiz/QuizPanel";
 import { createReviews } from "./review/review";
 import { AgentSettingsView } from "./settings/AgentSettingsView";
+import { BackupNotice, BackupSettings } from "./settings/BackupSettings";
 import { ProfileSettings } from "./settings/ProfileSettings";
 import { AppShell } from "./shell/AppShell";
 import { SourcesView } from "./sources/SourcesView";
@@ -89,7 +90,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
   return (
     <>
     <AppShell
-      banner={<UpdateNotice updates={updates} />}
+      banner={<><BackupNotice /><UpdateNotice updates={updates} /></>}
       render={(id, go) => {
         if (id === "settings") {
           return (
@@ -102,6 +103,7 @@ export function App({ checkClaude = defaultCheck, classer: start = startClasser,
                 setOnboarding(next);
               }} />
               <AgentSettingsView />
+              <BackupSettings />
               <CaptureBookmark />
             </>
           );

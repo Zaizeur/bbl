@@ -10,5 +10,5 @@ export const SCREENS: { id: ScreenId; label: string; icon: LucideIcon; hint: str
   { id: "workshop", label: "Atelier", icon: FlaskConical, hint: "Projets pratiques et vérifications." },
   { id: "inbox", label: "Boîte de réception", icon: Inbox, hint: "Imports et arbitrages." },
   { id: "sources", label: "Sources", icon: Library, hint: "Catalogue de sources crédibles, importées à ta demande." },
-  { id: "settings", label: "Réglages", icon: Settings, hint: "Mises à jour, profil et agents." },
+  { id: "settings", label: "Réglages", icon: Settings, hint: "Mises à jour, profil, agents et sauvegarde." },
 ];
