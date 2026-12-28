@@ -13,6 +13,9 @@ export interface Score {
 export type Metrics = Record<Measure, Score>;
 export type Scored = { score: Score } | { problem: string };
 
+/** Les règles du banc n'arrivent dans le dossier qu'une fois le « avant » enregistré : un assistant qui l'ouvre les lirait. */
+export const HELD_FILE = "regles.md";
+
 /** Banc d'essai : le même matériel pour toutes les compétences qu'il sert, pour comparer les techniques. */
 export interface Bench {
   /** Valeur de practice_project.testbed. */

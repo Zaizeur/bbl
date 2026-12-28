@@ -29,3 +29,16 @@ test("sameWords ignore la mise en texte, pas les mots", () => {
   expect(sameWords("mediumhigh", "medium | high\n")).toBe(true);
   expect(sameWords("medium | high", "medium | max")).toBe(false);
 });
+
+test("une case fusionnée sur plusieurs rangées est recopiée sur chacune", () => {
+  const table = `<table><thead><tr><th>Modèle</th><th>Effort</th><th>Prix</th></tr></thead><tbody>
+    <tr><td rowspan="3">Sonnet</td><td>low</td><td rowspan="2">3 $</td></tr>
+    <tr><td>medium</td></tr>
+    <tr><td>high</td><td>5 $</td></tr>
+    <tr><td>Haiku</td><td colspan="2">sans effort</td></tr></tbody></table>`;
+  const lines = textOf(table).split("\n");
+  for (const line of ["Sonnet | low | 3 $", "Sonnet | medium | 3 $", "Sonnet | high | 5 $", "Haiku | sans effort"]) expect(lines).toContain(line);
+  const page = extractArticle(new JSDOM(`<article><h1>Titre</h1>${prose}${table}${prose}</article>`).window.document)!;
+  expect(page.unrepeated).toContain("\nmedium\n");
+  expect(textOf("<table><tr><td>a</td><td>b</td></tr></table>")).toContain("a | b");
+});

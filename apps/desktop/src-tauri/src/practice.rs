@@ -130,6 +130,18 @@ fn create_in(parent: &Path, title: &str, files: &[StarterFile]) -> Result<PathBu
     Ok(root)
 }
 
+/// Ajoute à un dossier déjà créé un fichier de banc qui manque à sa racine. Rien n'est écrasé, aucun lien suivi.
+fn complete_in(root: &Path, files: &[StarterFile]) -> Result<(), String> {
+    for f in files.iter().filter(|f| TESTBED.contains(&f.path.as_str()) && !f.path.contains('/') && f.content.len() <= MAX_FILE) {
+        let written = std::fs::OpenOptions::new().write(true).create_new(true).open(root.join(&f.path)).and_then(|mut o| o.write_all(f.content.as_bytes()));
+        match written {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(format!("Écriture de {} impossible : {e}", f.path)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn read_one(root: &Path, path: &str) -> Result<Option<String>, String> {
     let target = root.join(readable(path)?);
     let Ok(real) = target.canonicalize() else { return Ok(None) };
@@ -217,6 +229,7 @@ pub async fn practice_create(app: tauri::AppHandle, project_id: String, name: St
     blocking(move || {
         let registry = registry_file(&app)?;
         if let Some(root) = root_of(&registry, &project_id)? {
+            complete_in(&root, &files)?;
             return Ok(Some(root.display().to_string()));
         }
         let Some(parent) = app.dialog().file().set_title("Où créer le dossier du projet ?").blocking_pick_folder() else {
@@ -315,6 +328,16 @@ mod tests {
         // Un seul fichier refusé : rien n'est créé.
         assert!(create_in(&t.0, "autre", &[starter("regles.md"), starter("../b.md")]).is_err());
         assert!(!t.0.join("bbl-autre").exists());
+    }
+
+    #[test]
+    fn complete_un_dossier_sans_rien_ecraser() {
+        let t = Tmp::new("complete");
+        complete_in(&t.0, &[starter("regles.md"), starter("../b.md"), starter("depart/a.md")]).unwrap();
+        assert!(t.0.join("regles.md").is_file() && !t.0.join("depart").exists());
+        std::fs::write(t.0.join("regles.md"), "annoté").unwrap();
+        complete_in(&t.0, &[starter("regles.md")]).unwrap();
+        assert_eq!(std::fs::read_to_string(t.0.join("regles.md")).unwrap(), "annoté");
     }
 
     #[test]
