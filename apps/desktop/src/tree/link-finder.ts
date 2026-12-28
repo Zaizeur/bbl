@@ -22,10 +22,12 @@ export function createLinkFinder(
   propose: () => Promise<LinkProposals>, refuse: (one: string, other: string) => Promise<void>, store?: LinkStore,
 ): LinkFinder {
   let current: LinkProposals | Promise<LinkProposals> | null = null;
+  /** Une panne ne cache pas les propositions déjà payées : elles se reprennent comme après une relance. */
+  const holds = () => current instanceof Promise || current?.status === "done";
   const restore = async () => {
-    const saved = current ? null : await store?.read();
+    const saved = holds() ? null : await store?.read();
     // Un appel lancé pendant la lecture l'emporte.
-    if (saved && !current) current = saved;
+    if (saved && !holds()) current = saved;
   };
   const forget = (one: string, other: string) => {
     if (!current || current instanceof Promise || current.status !== "done") return;
@@ -35,7 +37,7 @@ export function createLinkFinder(
   };
   /** Avant la fin de la reprise, la paire est retirée des propositions gardées. */
   const drop = (one: string, other: string) => {
-    if (current || !store) return forget(one, other);
+    if (holds() || !store) return forget(one, other);
     void restore().then(() => forget(one, other), () => {});
   };
   return {

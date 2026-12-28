@@ -1,5 +1,6 @@
 // Fermer l'app : ce qui a été payé ou saisi se retrouve à la réouverture (docs/pr-fermeture.md).
 import type { LlmRequest, LlmResult, Provider } from "@bbl/contracts";
+import type { LinkProposals } from "@bbl/import";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { createClasser } from "./classer/runtime";
@@ -107,3 +108,18 @@ test("liens proposés : retrouvés après la relance, et un refus reste un refus
   expect(propose).toHaveBeenCalledTimes(1);
 });
 
+
+test("nouvelle recherche de liens en panne : les propositions déjà payées reviennent, sans la paire séparée entre-temps", async () => {
+  const kept = new Map<string, unknown>();
+  const store = { read: async () => (kept.get("links") ?? null) as never, write: (v: unknown) => void kept.set("links", v) };
+  const proposals = [{ fromId: "a", toId: "b", type: "neighbor" as const, why: "proches" }, { fromId: "a", toId: "c", type: "neighbor" as const, why: "liés" }];
+  const propose = vi.fn(async (): Promise<LinkProposals> => ({ status: "error", message: "coupure" })).mockResolvedValueOnce({ status: "done", proposals });
+  const finder = createLinkFinder(propose, async () => {}, store);
+  await finder.find();
+  await finder.find();
+  expect(finder.current()).toMatchObject({ status: "error" });
+  finder.drop("b", "a");
+  // Ce que fait l'écran Arbre quand on y revient.
+  await finder.restore();
+  await vi.waitFor(() => expect(finder.current()).toEqual({ status: "done", proposals: [proposals[1]] }));
+});
