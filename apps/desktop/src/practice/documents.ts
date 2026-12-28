@@ -119,9 +119,9 @@ function rightAnswer(got: string, expected: string): boolean {
   return /^\d+$/.test(expected) ? toNumber(first) === Number(expected) : same(first, expected);
 }
 
-/** La source prouve la réponse : au moins un document attendu, et aucun autre (citer tout ne vaut rien). Ce qui suit une parenthèse est un commentaire. « Inconnu » se passe de source. */
+/** La source prouve la réponse : au moins un document attendu, et aucun autre (citer tout ne vaut rien). Ce qui suit une parenthèse ou deux points est un commentaire. « Inconnu » se passe de source. */
 function rightSource(got: string, answer: string, expected: string[]): boolean {
-  const cited = [...got.split("(")[0]!.matchAll(/(?<![a-z0-9])d[1-9](?![a-z0-9])/gi)].map((m) => m[0].toUpperCase());
+  const cited = [...got.split(/[(:]/)[0]!.matchAll(/(?<![a-z0-9])d[1-9](?![a-z0-9])/gi)].map((m) => m[0].toUpperCase());
   return (cited.length > 0 || answer === UNKNOWN) && cited.every((c) => expected.includes(c));
 }
 

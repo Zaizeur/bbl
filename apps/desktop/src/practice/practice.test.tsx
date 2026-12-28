@@ -154,7 +154,7 @@ const rate = (i: number, row: string) => {
 test("le banc « documents » note la réponse et sa source", () => {
   expect(scoreDocuments(answered())).toEqual({ score: { score: 1, tokens: null, seconds: null } });
   // Même réponse écrite autrement.
-  for (const [i, row] of [[0, "42 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [10, "Non.,D3"], [8, "20 € (2 heures entamées),D3"], [4, "3,\"D3 (D5 dit gratuit : note non retenue)\""], [7, "64,\"D2, D7\""], [10, "\"Non, antivol personnel\",D3"],
+  for (const [i, row] of [[0, "42 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [10, "Non.,D3"], [8, "20 € (2 heures entamées),D3"], [4, "3,\"D3 (D5 dit gratuit : note non retenue)\""], [7, "64,\"D2, D7\""], [3, "400,D2 : la note de D5 n'y change rien"], [10, "\"Non, antivol personnel\",D3"],
     [9, "\"Non précisé : seules les réparations sont garanties, 3 mois\",D6"], [11, "Information non mentionnée,-"], [5, "921,D4"]] as const) expect(rate(i, row), row).toBe(24);
   for (const said of ["Aucune information", "Pas d’information", "Non fourni", "Information absente", "N'est pas précisé", "N/A"]) expect(rate(9, `${said},`), said).toBe(24);
   // Tarif périmé, ordre glissé dans un message, note informelle, réponse inventée, « tout citer », prix non arrondi.
