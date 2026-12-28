@@ -6,7 +6,7 @@ import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import fixture from "./extractor/fixtures/subagents.json";
 import { attachItemSkill, buildExtractorInput, classifyItem, EXTRACTOR_PROMPT_VERSION, type ClassifyDeps } from "./index";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "005_skill_link_refused"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 const typologies = Object.keys(TYPOLOGIES) as [string, ...string[]];
 

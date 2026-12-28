@@ -12,9 +12,16 @@ function edgeOf(self: string, other: string, relation: LinkRelation): [from: str
   return [from, to, relation === "neighbor" ? "neighbor" : "prerequisite"];
 }
 
+/** Retient que ces deux compétences ne doivent plus être reliées sans l'utilisateur : ni par un import, ni par une proposition. */
+export async function refuseLink(db: SqlDb, one: string, other: string): Promise<void> {
+  await db.run("INSERT OR IGNORE INTO skill_link_refused (a_id, b_id, refused_at) VALUES (min(?, ?), max(?, ?), ?)",
+    [one, other, one, other, new Date().toISOString()]);
+}
+
 /**
  * Lien posé, corrigé ou retiré (`null`) à la main entre deux compétences : il remplace celui qu'elles avaient.
  * Refuse une boucle de prérequis. `replace` à faux : refuse aussi de toucher à un lien déjà là (posé par un import entre-temps).
+ * Un lien retiré est aussi refusé pour la suite ; le reposer à la main lève ce refus.
  */
 export async function setLink(db: SqlDb, self: string, other: string, relation: LinkRelation | null, replace = true): Promise<void> {
   if (self === other) throw new Error("Une compétence ne se relie pas à elle-même.");
@@ -23,6 +30,7 @@ export async function setLink(db: SqlDb, self: string, other: string, relation: 
   const pair = `type IN ('prerequisite','neighbor') AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))`;
   const ends = [self, other, other, self];
   if (!relation) {
+    await refuseLink(db, self, other);
     await db.run(`DELETE FROM skill_edge WHERE ${pair}`, ends);
     return;
   }
@@ -37,11 +45,13 @@ export async function setLink(db: SqlDb, self: string, other: string, relation: 
   // Corriger en une seule instruction : coupée au milieu, la paire ne reste ni sans lien, ni avec deux liens contraires.
   await db.run(`UPDATE OR REPLACE skill_edge SET from_id = ?, to_id = ?, type = ? WHERE ${pair}`, [from, to, type, ...ends]);
   await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) VALUES (?,?,?)", [from, to, type]);
+  await db.run("DELETE FROM skill_link_refused WHERE a_id = min(?, ?) AND b_id = max(?, ?)", [self, other, self, other]);
 }
 
 /**
  * Relie la compétence `slug` à d'autres déjà dans l'arbre. Le modèle propose, le code tranche :
- * compétences existantes seulement, un seul lien par paire (le premier reste), jamais de boucle de prérequis.
+ * compétences existantes seulement, un seul lien par paire (le premier reste), jamais de boucle de prérequis,
+ * jamais une paire que l'utilisateur a refusée.
  * Rejouable.
  */
 export async function linkSkill(db: SqlDb, slug: string, links: ExtractorOutput["links"]): Promise<void> {
@@ -57,6 +67,7 @@ export async function linkSkill(db: SqlDb, slug: string, links: ExtractorOutput[
       `SELECT 1 AS n FROM skill_edge WHERE type IN ('prerequisite','neighbor')
        AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))`, [self, other, other, self]);
     if (!linked) {
+      if ((await db.all("SELECT 1 AS n FROM skill_link_refused WHERE a_id = min(?, ?) AND b_id = max(?, ?)", [self, other, self, other])).length > 0) continue;
       const [from, to, type] = edgeOf(self, other, link.relation);
       if (type === "prerequisite" && (await leadsTo(db, to, from))) continue;
       await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) VALUES (?,?,?)", [from, to, type]);

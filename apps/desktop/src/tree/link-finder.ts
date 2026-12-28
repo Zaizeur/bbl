@@ -5,30 +5,33 @@ export interface LinkFinder {
   current(): LinkProposals | Promise<LinkProposals> | null;
   /** Un appel à Claude, seulement sur demande. Un double clic partage le même appel. */
   find(): Promise<LinkProposals>;
-  /** Écarte une proposition jusqu'à la fermeture de l'app, même si Claude la refait. */
-  ignore(p: LinkProposal): void;
+  /** Refuse une proposition pour de bon : ni Claude ni un import ne la referont. */
+  ignore(p: LinkProposal): Promise<void>;
+  /** Oublie la proposition d'une paire que l'utilisateur vient de séparer. */
+  drop(one: string, other: string): void;
 }
 
-const pairKey = (p: LinkProposal) => [p.fromId, p.toId].sort().join(" ");
-
-export function createLinkFinder(propose: () => Promise<LinkProposals>): LinkFinder {
-  const ignored = new Set<string>();
+export function createLinkFinder(propose: () => Promise<LinkProposals>, refuse: (one: string, other: string) => Promise<void>): LinkFinder {
   let current: LinkProposals | Promise<LinkProposals> | null = null;
-  const clean = (r: LinkProposals): LinkProposals =>
-    r.status === "done" ? { ...r, proposals: r.proposals.filter((p) => !ignored.has(pairKey(p))) } : r;
+  const drop = (one: string, other: string) => {
+    if (!current || current instanceof Promise || current.status !== "done") return;
+    const same = (p: LinkProposal) => (p.fromId === one && p.toId === other) || (p.fromId === other && p.toId === one);
+    current = { ...current, proposals: current.proposals.filter((p) => !same(p)) };
+  };
   return {
     current: () => current,
+    drop,
     find: () => {
       if (current instanceof Promise) return current;
       const call = propose()
         .catch((e: unknown): LinkProposals => ({ status: "error", message: e instanceof Error ? e.message : String(e) }))
-        .then((r) => (current = clean(r)));
+        .then((r) => (current = r));
       current = call;
       return call;
     },
-    ignore: (p) => {
-      ignored.add(pairKey(p));
-      if (current && !(current instanceof Promise)) current = clean(current);
+    ignore: async (p) => {
+      await refuse(p.fromId, p.toId);
+      drop(p.fromId, p.toId);
     },
   };
 }

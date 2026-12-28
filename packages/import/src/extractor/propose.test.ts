@@ -35,7 +35,7 @@ test("l'entrée donne une ligne par compétence et les liens déjà posés", () 
 
 test("un appel, sans rien écrire ; désactivé ou limité, il le dit", async () => {
   const written: string[] = [];
-  const db: SqlDb = { all: async (sql) => (sql.includes("skill_edge") ? [] : (skills as unknown as Record<string, unknown>[])), run: async (sql) => void written.push(sql) };
+  const db: SqlDb = { all: async (sql) => (sql.includes("skill_edge") ? [] : sql.includes("refused") ? [{ aId: "B", bId: "C" }] : (skills as unknown as Record<string, unknown>[])), run: async (sql) => void written.push(sql) };
   const calls: string[] = [];
   const provider = (result: unknown) => ({
     call: async <T,>(req: LlmRequest<T>) => {
@@ -44,11 +44,25 @@ test("un appel, sans rien écrire ; désactivé ou limité, il le dit", async ()
     },
   }) as Provider;
   const route = { model: "sonnet", effort: "medium", enabled: true } as const;
-  const res = await proposeLinks(db, { provider: provider({ ok: true, value: { links: [need("a", "b")] } }), route });
+  const res = await proposeLinks(db, { provider: provider({ ok: true, value: { links: [need("c", "b"), need("a", "b")] } }), route });
   expect(res).toEqual({ status: "done", proposals: [{ fromId: "A", toId: "B", type: "prerequisite", why: "parce que" }] });
   expect(await proposeLinks(db, { provider: provider({ ok: false, error: "rate_limited", message: "x", resumeAt: "t" }), route: { ...route, model: "haiku" } })).toEqual({ status: "rate_limited", resumeAt: "t" });
   expect(calls).toEqual(["extractor links@1 sonnet", "extractor links@1 sonnet"]);
   expect(await proposeLinks(db, { provider: provider(null), route: { ...route, enabled: false } })).toEqual({ status: "disabled" });
   expect(calls).toHaveLength(2);
   expect(written).toEqual([]);
+});
+
+test("un lien posé ou refusé pendant l'appel n'est pas proposé", async () => {
+  let edges: unknown[] = [], refused: unknown[] = [];
+  const db: SqlDb = { all: async (sql) => (sql.includes("skill_edge") ? edges : sql.includes("refused") ? refused : skills) as Record<string, unknown>[], run: async () => {} };
+  const provider = {
+    call: async <T,>() => {
+      edges = [{ fromId: "A", toId: "B", type: "neighbor" }];
+      refused = [{ aId: "B", bId: "C" }];
+      return { ok: true, value: { links: [need("a", "b"), need("b", "c"), need("c", "d")] } } as unknown as LlmResult<T>;
+    },
+  } as unknown as Provider;
+  const res = await proposeLinks(db, { provider, route: { model: "sonnet", effort: "medium", enabled: true } });
+  expect(res.status === "done" && short(res.proposals)).toEqual(["C prerequisite D"]);
 });

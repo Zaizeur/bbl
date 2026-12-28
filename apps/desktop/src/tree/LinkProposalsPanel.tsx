@@ -20,20 +20,20 @@ const problem = (r: LinkProposals): string | null =>
 
 /** Liens proposés par Claude à la demande ; aucun n'est posé sans un clic. */
 export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposalsPanelProps) {
+  // Relu à chaque rendu : retirer un lien dans la fiche peut aussi écarter une proposition.
   const known = finder.current();
-  const [result, setResult] = useState(known instanceof Promise ? null : known);
+  const result = known instanceof Promise ? null : known;
   const [searching, setSearching] = useState(known instanceof Promise);
-  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const shown = useRef(true);
   const search = async () => {
     setSearching(true);
     setError(null);
-    const r = await finder.find();
+    await finder.find();
     // Claude a vu l'arbre du moment, peut-être plus récent que celui de l'écran.
     await reload();
     if (!shown.current) return;
-    setResult(r);
     setSearching(false);
   };
   useEffect(() => {
@@ -50,7 +50,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
   const open = result?.status !== "done" ? [] : result.proposals.filter((p) => title.has(p.fromId) && title.has(p.toId)
     && !tree.edges.some((e) => (e.fromId === p.fromId && e.toId === p.toId) || (e.fromId === p.toId && e.toId === p.fromId)));
   const add = async (list: LinkProposal[]) => {
-    setAdding(true);
+    setBusy(true);
     setError(null);
     const failed: string[] = [];
     for (const p of list) {
@@ -63,11 +63,17 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
     await reload();
     if (!shown.current) return;
     setError(failed.length > 0 ? failed.join(" ") : null);
-    setAdding(false);
+    setBusy(false);
   };
-  const ignore = (p: LinkProposal) => {
-    finder.ignore(p);
-    setResult(finder.current() as LinkProposals);
+  const ignore = async (p: LinkProposal) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await finder.ignore(p);
+    } catch (e) {
+      if (shown.current) setError(e instanceof Error ? e.message : String(e));
+    }
+    if (shown.current) setBusy(false);
   };
   const button = "shrink-0 rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50";
   const trouble = result && problem(result);
@@ -75,7 +81,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
   return (
     <section aria-label="Liens proposés" className="mt-3 flex flex-col gap-2 border-t border-white/10 pt-3">
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" disabled={searching || adding} onClick={() => void search()} className={button}>Proposer les liens manquants</button>
+        <button type="button" disabled={searching || busy} onClick={() => void search()} className={button}>Proposer les liens manquants</button>
         <p role="status" className="text-sm text-[var(--color-text-2)]">
           {searching ? "Claude cherche les liens manquants…"
             : trouble ? ""
@@ -84,7 +90,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
                   : "Aucun lien à proposer."}
         </p>
         {open.length > 1 && !searching && (
-          <button type="button" disabled={adding} onClick={() => void add(open)} className={button}>Tout ajouter</button>
+          <button type="button" disabled={busy} onClick={() => void add(open)} className={button}>Tout ajouter</button>
         )}
       </div>
       {(trouble || error) && <p role="alert" className="text-sm">{trouble || error}</p>}
@@ -100,10 +106,10 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
                 </p>
                 <p className="text-[var(--color-text-2)]">{p.why}</p>
               </div>
-              <button type="button" disabled={adding} aria-label={`Ajouter le lien entre ${title.get(p.fromId)} et ${title.get(p.toId)}`}
+              <button type="button" disabled={busy} aria-label={`Ajouter le lien entre ${title.get(p.fromId)} et ${title.get(p.toId)}`}
                 onClick={() => void add([p])} className={button}>Ajouter</button>
-              <button type="button" disabled={adding} aria-label={`Ignorer le lien entre ${title.get(p.fromId)} et ${title.get(p.toId)}`}
-                onClick={() => ignore(p)} className={button}>Ignorer</button>
+              <button type="button" disabled={busy} aria-label={`Ignorer le lien entre ${title.get(p.fromId)} et ${title.get(p.toId)}`}
+                onClick={() => void ignore(p)} className={button}>Ignorer</button>
             </li>
           ))}
         </ul>
