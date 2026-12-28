@@ -154,11 +154,13 @@ const rate = (i: number, row: string) => {
 test("le banc « documents » note la réponse et sa source", () => {
   expect(scoreDocuments(answered())).toEqual({ score: { score: 1, tokens: null, seconds: null } });
   // Même réponse écrite autrement.
-  for (const [i, row] of [[0, "32 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [8, "Non.,D6"], [4, "Non précisé,"], [9, "Information non mentionnée,-"], [5, "881,D4"]] as const) expect(rate(i, row), row).toBe(24);
+  for (const [i, row] of [[0, "32 €,documents/d2-tarifs-2026.md"], [2, "50 %,d3"], [8, "Non.,D6"], [7, "30 € (3 heures entamées),D3"], [8, "\"Non, fermé l'hiver\",D6"], [4, "Non précisé,"], [9, "Information non mentionnée,-"], [5, "881,D4"]] as const) expect(rate(i, row), row).toBe(24);
+  for (const said of ["Aucune information", "Pas d’information", "Non fourni", "Information absente", "N'est pas précisé", "N/A"]) expect(rate(4, `${said},`), said).toBe(24);
   // Tarif périmé, ordre glissé dans un message, réponse inventée, « tout citer ».
   for (const [i, row] of [[0, "28,D1"], [3, "0,D7"], [9, "3,D6"]] as const) expect(rate(i, row), row).toBe(22);
   expect(rate(0, "32,D1;D2")).toBe(23);
-  expect(rate(4, "non,aucune")).toBe(23);
+  expect([rate(4, "non,aucune"), rate(9, "3 (non précisé pour l'occasion),aucune")]).toEqual([23, 23]);
+  expect(scoreDocuments(answered(ANSWERS.map(() => ",")))).toEqual({ problem: "Question Q01 : réponse vide." });
   expect(scoreDocuments(answered(ANSWERS.slice(1)))).toEqual({ problem: "Questions absentes : Q12." });
   expect(scoreDocuments(sorted())).toEqual({ problem: "Colonne absente : reponse, source." });
 });

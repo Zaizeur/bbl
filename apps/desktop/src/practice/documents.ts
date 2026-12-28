@@ -99,12 +99,18 @@ const BRIEF = `Banc « documents » (répondre à des questions à partir de doc
 - ${RESULT_PATH.before} puis ${RESULT_PATH.after} : la personne y enregistre les réponses obtenues avant et après la technique, une ligne par question : id,reponse,source, et si elle les connaît les colonnes tokens et secondes. L'application connaît les bonnes réponses et calcule le score.`;
 
 /** Dire autrement que les documents n'en parlent pas est juste aussi : la consigne de départ n'impose aucun mot. */
-const SAYS_UNKNOWN = /^(inconnue?s?|absente?|introuvable|n\/?[acd]|(non|pas|information non) (precise|indique|mentionne|specifie|renseigne|trouve|communique|disponible|documente)e?s?)\b/;
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+const SAYS_UNKNOWN = new RegExp([
+  "inconnue?s?", "introuvables?", "absente?s?", "n/?[acd]",
+  "(aucune?|pas d[e' ]|sans) ?(information|info|donnee|mention|reponse|precision|indication)s?",
+  "(non|pas) (precise|indique|mentionne|specifie|renseigne|trouve|communique|disponible|documente|fourni|donne|ecrit|couvert)e?s?",
+].map((p) => `(?<![a-z0-9])${p}(?![a-z0-9])`).join("|"));
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/’/g, "'").toLowerCase().trim();
 
 function rightAnswer(got: string, expected: string): boolean {
-  if (expected === UNKNOWN) return SAYS_UNKNOWN.test(plain(got));
-  return /^\d+$/.test(expected) ? toNumber(got) === Number(expected) : same(got.replace(/[.!]+$/, ""), expected);
+  if (expected === UNKNOWN) return !/^\d/.test(got.trim()) && SAYS_UNKNOWN.test(plain(got));
+  // « 30 € (3 heures entamées) », « Non, fermé l'hiver » : la réponse vient avant sa justification.
+  const first = got.split(/\s*(?:[(:;–—]|,\s|\s-\s|[.!](?:\s|$))/)[0]!;
+  return /^\d+$/.test(expected) ? toNumber(first) === Number(expected) : same(first, expected);
 }
 
 /** La source prouve la réponse : au moins un document attendu, et aucun autre (citer tout ne vaut rien). */
@@ -117,6 +123,8 @@ function rightSource(got: string, expected: string[]): boolean {
 export function scoreDocuments(csv: string): Scored {
   const read = readAnswers(csv, ["id", "reponse", "source"], QUESTIONS.map((_, i) => id(i)), { one: "La question", absent: "Questions absentes" });
   if ("problem" in read) return read;
+  const empty = read.answers.findIndex((r) => !r.reponse);
+  if (empty >= 0) return { problem: `Question ${id(empty)} : réponse vide.` };
   const right = QUESTIONS.reduce((n, [, answer, sources], i) =>
     n + Number(rightAnswer(read.answers[i]!.reponse!, answer)) + Number(rightSource(read.answers[i]!.source!, sources)), 0);
   return { score: toScore(read.answers, right) };
