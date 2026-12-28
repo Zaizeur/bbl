@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { describe, expect, test } from "vitest";
 import { importSource, listChoices, reclassify, setPersonTrusted, sqlImportRepo, trustKey, trustSource, untrustSource, type ImportDeps, type SqlDb } from "./index";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 
 function setup() {

@@ -1,4 +1,4 @@
-import { attachItemSkill, canonicalUrl, classifyItem, goneClaims, importedKey, importSource, PERSON_SOURCE, MINE_SOURCE, isRefreshable, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Replaced } from "@bbl/import";
+import { attachItemSkill, canonicalUrl, classifyItem, goneClaims, importedKey, listReadings, planMore, importSource, PERSON_SOURCE, MINE_SOURCE, isRefreshable, sqlImportRepo, transcribeImages, type Extracted, type ImportInput, type ImportResult, type Reading, type Replaced } from "@bbl/import";
 import type { BblEvents, LlmImage, Provider, UserProfile } from "@bbl/contracts";
 import { TYPOLOGIES } from "@bbl/demo";
 import type { AgentSettings } from "../settings/agent-settings";
@@ -128,12 +128,12 @@ export function registerClasser(deps: ClasserDeps): void {
   deps.queue.on("transcribe", (payload) => transcribe(payload as TranscribeJob, deps));
   deps.queue.on("classify", async (payload): Promise<HandlerResult> => {
     const s = deps.settings();
-    const { itemId, attachOnly, replaced } = payload as { itemId: string; attachOnly?: boolean; replaced?: Replaced };
+    const { itemId, attachOnly, replaced, limit } = payload as { itemId: string; attachOnly?: boolean; replaced?: Replaced; limit?: number };
     const classify = {
       db: deps.db, provider: deps.provider, typologies: TYPOLOGY_IDS, newId: deps.newId, now: deps.now, emit: deps.emit,
       routes: { extractor: resolveRoute(s, "extractor"), relation_judge: resolveRoute(s, "relation_judge") },
     };
-    return attachOnly ? attachItemSkill(itemId, classify) : classifyItem(itemId, classify, replaced);
+    return attachOnly ? attachItemSkill(itemId, classify) : classifyItem(itemId, classify, replaced, limit);
   });
 }
 
@@ -158,6 +158,14 @@ export async function attachUnattached(db: Db, queue: Pick<TaskQueue, "enqueue">
     await queue.enqueue("classify", { itemId, attachOnly: true });
   }
   return ids.length;
+}
+
+/** Lit la suite d'un contenu long, que l'import n'a pas lu en entier. */
+export async function queueMore(db: Db, queue: Pick<TaskQueue, "enqueue">, itemId: string): Promise<void> {
+  // Une analyse en file ou en échec va d'abord au bout.
+  const open = await db.all("SELECT 1 FROM task_queue WHERE kind = 'classify' AND status <> 'done' AND json_extract(payload, '$.itemId') = ?", [itemId]);
+  const task = open.length === 0 ? await planMore(db, itemId) : null;
+  if (task) await queue.enqueue("classify", task);
 }
 
 /** Recopie le profil déclaré à l'onboarding dans user_profile, que lit l'Extracteur. */
@@ -185,6 +193,8 @@ export interface InboxRow {
   importedAt: string;
   /** Source que l'utilisateur peut juger fiable, ou qu'il a déjà jugée telle (`trusted`). */
   source?: { key: string; trusted: boolean };
+  /** Contenu long, lu en plusieurs appels : où en est la lecture. */
+  reading?: Reading & { busy: boolean };
   /** Vrai quand rien ne fera avancer ce contenu (ou ce lien) sans une relance. */
   retry?: boolean;
 }
@@ -208,14 +218,17 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
        status IN ('pending','classified')
          AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
          AND (status = 'pending' OR EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status = 'failed')) AS retry,
+       EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused')) AS busy,
        (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill,
        (SELECT s.url FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS source_url,
        EXISTS (SELECT 1 FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS anonymous
      FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
+  const readings = await listReadings(db);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,
     summary: (r.summary as string) ?? null, score: (r.score as number) ?? null,
     why: (r.relevance_reason as string) ?? null, skill: (r.skill as string) ?? null, importedAt: r.imported_at as string, retry: Boolean(r.retry),
     ...trustable(r),
+    ...(readings.has(r.id as string) ? { reading: { ...readings.get(r.id as string)!, busy: Boolean(r.busy) } } : {}),
     ...(isXPost(r.canonical_url as string | null) ? { threadUrl: r.canonical_url as string } : {}),
     ...(r.canonical_url && isRefreshable(r.canonical_url as string) && (r.status === "classified" || r.status === "error")
       ? { pageUrl: r.canonical_url as string } : {}) }));
@@ -253,6 +266,8 @@ export async function retryImport(db: Db, queue: Pick<TaskQueue, "enqueue">, id:
     if (item) await queue.enqueue("classify", { itemId: id });
     return;
   }
+  // Les parties dont la réponse était inexploitable sont à relire ; celles déjà lues restent.
+  await db.run("DELETE FROM item_part WHERE item_id = ? AND state = 'failed'", [id]);
   // Une analyse complète et un rattrapage peuvent avoir échoué tous les deux : chacun repart une fois.
   const seen = new Set<string>();
   for (const t of failed) {

@@ -6,7 +6,7 @@ import { FakeProvider, TYPOLOGIES } from "@bbl/demo";
 import fixture from "./fixtures/subagents.json";
 import { buildExtractorInput, checkQuotes, EXTRACTOR_PROMPT_VERSION, MAX_INPUT_CHARS, relevanceScore, runExtractor, saveExtraction, type ExtractedClaim, type ExtractorContext } from "./index";
 
-const migration = ["001_init", "002_relevance_reason", "005_skill_link_refused"]
+const migration = ["001_init", "002_relevance_reason", "005_skill_link_refused", "006_item_part"]
   .map((f) => readFileSync(new URL(`../../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 const route = PRESETS.balanced.extractor;
 

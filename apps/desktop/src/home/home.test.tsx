@@ -8,7 +8,7 @@ import { HomeView, loadHome } from "./HomeView";
 
 afterEach(cleanup);
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((n) => readFileSync(`${__dirname}/../../../../packages/contracts/migrations/${n}.sql`, "utf8")).join("\n");
 
 function setup() {

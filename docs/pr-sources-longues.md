@@ -5,5 +5,18 @@ But : un texte de plus de 60 000 caractères était coupé à l'import ; les lon
 ## PR 1 : contrat (migration 006)
 - Table `item_part` : une ligne par partie lue, avec la réponse de Claude. Elle permet de reprendre après une fermeture ou une limite
   d'abonnement sans repayer, et de dire ce qui n'a pas été lu. Elle part avec son contenu.
-- Fichiers : packages/contracts/migrations/006_item_part.sql, src-tauri/src/lib.rs. Rien ne l'utilise encore.
-- Tests : application après les autres migrations, unicité, états, effacement en cascade.
+
+## PR 2 : lecture par parties (`extractor_part@1`)
+- Jusqu'à 40 000 caractères, rien ne change : un appel, `extractor@6`. Au-delà, des parties de 30 000 caractères environ, coupées entre deux
+  paragraphes, sans recouvrement.
+- Chaque partie reçoit le résumé, la compétence et les affirmations déjà relevées. Elle est gardée dès sa réponse ; la tâche repart ensuite
+  dans la file (`more`), si bien qu'un cours ou une correction passe entre deux parties.
+- Quand tout est lu, les parties sont réunies : redites retirées (même citation, ou mêmes mots, mêmes chiffres et même négation), une seule
+  compétence, un seul résumé, puis enregistrées comme avant.
+- Usage : 10 analyses au plus sans rien demander (environ 300 000 caractères). Au-delà, la Boîte de réception dit quelle part a été lue et où
+  commence le reste, avec un bouton « Lire la suite (N analyses Claude) ». Il apparaît aussi sur les contenus coupés par une ancienne version.
+- Une réponse inexploitable ne bloque pas les autres parties : la sienne compte comme non lue et se relit par le même bouton.
+- Page relue : les passages inchangés ne repassent pas par Claude.
+- Juge de relations : 150 paires au plus par contenu, comme le maximum d'avant.
+- PDF : 500 pages au plus au lieu de 200 ; au-delà il est refusé avec un message, la fin n'est plus ignorée en silence.
+- Fichiers : packages/import (extractor/parts.ts, prompt.ts, run.ts, pipeline.ts), file d'attente, classer.ts, runtime.ts, InboxView.tsx.

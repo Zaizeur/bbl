@@ -12,6 +12,9 @@ export interface StatusDeps {
   emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
 }
 
+/** Paires comparées au plus pour un contenu : 5 par affirmation jusqu'à 30, puis moins, pour qu'une longue source ne lance pas des centaines d'appels. */
+const MAX_PAIRS = 150;
+
 interface Row extends ClaimRef { status: ClaimStatus; date: string | null; published: boolean; trust: Trust }
 
 async function loadClaims(db: SqlDb, where: string, params: string[]): Promise<Row[]> {
@@ -84,6 +87,8 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
   const isStored = (p: Pair) => stored.has(`${p.fresh.id} ${p.old.id}`);
   const judge = (list: Pair[]) => judgePairs(list.filter((p) => !isStored(p)), deps);
 
+  const perClaim = Math.max(1, Math.min(5, Math.floor(MAX_PAIRS / (fresh.length || 1))));
+
   // Page modifiée : ce qu'elle ne dit plus, comparé à ce qu'elle dit maintenant (l'ordre est certain). Jugé en premier :
   // une redite est fusionnée avant que la nouvelle affirmation ait la moindre autre relation.
   const revisions = fresh.flatMap((f) => nearbyClaims({ ...f, itemId: "" }, gone).map((o) => ({ old: byId.get(o.id)!, fresh: f })));
@@ -97,7 +102,7 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     kept.add(oldId);
   }
 
-  const others: Pair[] = fresh.filter((f) => !merged.has(f.id)).flatMap((f) => nearbyClaims(f, known).map((o) => {
+  const others: Pair[] = fresh.filter((f) => !merged.has(f.id)).flatMap((f) => nearbyClaims(f, known, perClaim).map((o) => {
     const { earlier, later } = byDate(byId.get(o.id)!, f);
     return { old: earlier, fresh: later };
   }));

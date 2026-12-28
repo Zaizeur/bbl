@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import type { Db } from "../queue/task-queue";
 import { createClasser, toInput, resumeLabel } from "./runtime";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 const TEXT = "Le cache de prompt réduit le coût des appels répétés quand le début du prompt reste identique d'un appel à l'autre. "
   + "Il faut placer les instructions et les documents stables au début, puis la question variable à la fin du message envoyé.";
@@ -205,4 +205,34 @@ test("page relue : rien sans changement, puis l'analyse repart sur la page modif
   body = body.replace("</article>", "<p>Depuis peu, le cache reste actif une heure entière.</p></article>");
   expect((await api.refresh(row!.pageUrl!)).message).toContain("La page a changé");
   expect(sqlite.prepare("SELECT kind FROM task_queue").all()).toEqual([{ kind: "classify" }]);
+});
+
+test("un contenu long est lu en plusieurs fois, puis sa suite à la demande", async () => {
+  const provider = new FakeProvider();
+  let calls = 0;
+  provider.call = (async (req: { agent: string; input: string }) => {
+    if (req.agent !== "extractor") throw new Error("inattendu");
+    calls++;
+    const quote = /Le réglage numéro \d+ vaut \d+ jetons\./.exec(req.input.slice(req.input.lastIndexOf("<contenu>")))![0];
+    return { ok: true, attempts: 1, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, durationMs: 0 }, value: {
+      summary: "Résumé", claims: [{ quote, text: quote, sort: "fact", product: null }], typology: "agents_tools", links: [],
+      skill: { existing: false, slug: "reglages", title: "Réglages", level: "beginner" }, relevance: { profile: 3, actionability: 3, why: "Utile" } } };
+  }) as never;
+  const { api, kick, sqlite } = setup(provider);
+  sqlite.exec(readFileSync(new URL("../../../../packages/contracts/migrations/005_skill_link_refused.sql", import.meta.url), "utf8"));
+  const text = Array.from({ length: 550 }, (_, n) => `Le réglage numéro ${n} vaut ${n * 3} jetons. ${"Suite du paragraphe sans intérêt. ".repeat(16)}`).join("\n\n");
+  expect((await api.submit(text)).message).toBe("Importé : ce contenu est long, Claude va le lire en 10 fois.");
+  await kick();
+  expect(calls).toBe(10);
+  const [row] = await api.list();
+  expect(row).toMatchObject({ status: "classified", retry: false, reading: { done: 10, busy: false, from: expect.any(String) } });
+  const left = row!.reading!.left;
+  expect(left).toBeGreaterThan(0);
+  await Promise.all([api.readMore(row!.id), api.readMore(row!.id)]);
+  await kick();
+  expect(calls).toBe(10 + left);
+  expect(await api.list()).toMatchObject([{ reading: { percent: 100, left: 0 } }]);
+  expect(sqlite.prepare("SELECT count(*) AS n FROM claim").get()).toEqual({ n: 10 + left });
+  await api.remove(row!.id);
+  expect(sqlite.prepare("SELECT count(*) AS n FROM item_part").get()).toEqual({ n: 0 });
 });

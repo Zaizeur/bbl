@@ -1,4 +1,4 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, rankWatch, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, watchSignals, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, rankWatch, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, plannedCalls, watchSignals, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -11,7 +11,7 @@ import { TaskQueue, type Db, type Handler, type TaskKind } from "../queue/task-q
 import { loadSettings, resolveRoute } from "../settings/agent-settings";
 import { createVideos, type Videos } from "../video/videos";
 import { readImage } from "../images/tiles";
-import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, refreshImport, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
+import { attachUnattached, listImages, listUnattached, importAndQueue, listImports, listFailedLinks, queueMore, refreshImport, registerClasser, retryImport, syncProfile, type ClasserDeps, type InboxRow } from "./classer";
 import { deleteImport } from "./delete";
 import { submitMessage, type Submission } from "./InboxView";
 
@@ -40,6 +40,8 @@ export interface Classer {
   submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry(id: string): Promise<void>;
+  /** Lit la suite d'un contenu trop long pour avoir été lu en entier. */
+  readMore(id: string): Promise<void>;
   /** Supprime un contenu importé ou un lien abandonné. */
   remove(id: string): Promise<void>;
   /** Nombre de contenus analysés qui ne sont dans aucune compétence, et leur rattrapage. */
@@ -96,7 +98,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     queue.on(kind, async (payload) => {
       const result = await handler(payload);
       if (result.status === "failed") failure = result.message;
-      else if (result.status === "done") failure = null;
+      else if (result.status === "done" || result.status === "more") failure = null;
       return result;
     });
   const deps: ClasserDeps = {
@@ -142,6 +144,8 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
     if (input.kind === "url" && r.status === "imported" && new URL(r.item.canonicalUrl!).hostname === "x.com") {
       message = "Seul ce post a été lu. S'il fait partie d'un fil, colle tout le fil avec « Coller le fil complet ».";
     }
+    const calls = r.status === "imported" ? plannedCalls(r.item.text) : 1;
+    if (calls > 1) message = `Importé : ce contenu est long, Claude va le lire en ${calls} fois.`;
     let accepted = r.status !== "error" && r.status !== "unsupported";
     if (input.kind === "url" && r.status === "error" && r.message.startsWith("Page injoignable")) {
       await queue.enqueue("import", input);
@@ -231,6 +235,14 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       retrying.add(id);
       await retryImport(platform.db, queue, id).finally(() => retrying.delete(id));
       failure = null;
+      changed();
+      void kick();
+    },
+    readMore: async (id) => {
+      // Un double clic ne doit pas lancer deux lectures.
+      if (retrying.has(id)) return;
+      retrying.add(id);
+      await queueMore(platform.db, queue, id).finally(() => retrying.delete(id));
       changed();
       void kick();
     },

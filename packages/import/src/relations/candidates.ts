@@ -10,7 +10,8 @@ export interface ClaimRef {
 /** Mots vides ignorés pour comparer deux affirmations. */
 const STOP = new Set("le la les un une des de du et ou en au aux est sont pour par sur dans avec que qui the a an of to and or is are in on for with".split(" "));
 
-const bag = (t: string) => new Set(tokens(t).filter((w) => !STOP.has(w)));
+/** Mots utiles d'une affirmation, pour mesurer un recouvrement. */
+export const bag = (t: string) => new Set(tokens(t).filter((w) => !STOP.has(w)));
 
 /**
  * Paires proches (code, gratuit) : autre contenu, recouvrement de mots suffisant, k meilleures.
