@@ -45,7 +45,7 @@ export function SkillLinks({ skill, others, edges, link, onDone }: SkillLinksPro
       setOther("");
       onDone();
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
     setBusy(false);
   };

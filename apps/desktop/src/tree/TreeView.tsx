@@ -87,7 +87,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
     try {
       await edit!.link(from, other, null);
     } catch (e) {
-      setLinkError(String(e));
+      setLinkError(e instanceof Error ? e.message : String(e));
     }
     await reload();
   };
