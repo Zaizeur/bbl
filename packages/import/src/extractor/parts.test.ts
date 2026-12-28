@@ -5,7 +5,7 @@ import { PRESETS, type LlmRequest, type LlmResult, type Provider } from "@bbl/co
 import { TYPOLOGIES } from "@bbl/demo";
 import { classifyItem, type ClassifyDeps } from "../pipeline";
 import {
-  alreadyRead, EXTRACTOR_PROMPT_VERSION, listReadings, loadParts, MAX_AUTO_PARTS, mergeParts, nextPart, PART_CHARS, PART_PROMPT_VERSION, plannedCalls, planMore, readText,
+  alreadyRead, EXTRACTOR_PROMPT_VERSION, listReadings, MAX_AUTO_PARTS, mergeParts, nextPart, PART_CHARS, PART_PROMPT_VERSION, plannedCalls, planMore, readText,
   SINGLE_CHARS, type ExtractorOutput, type Part,
 } from "./index";
 
@@ -80,7 +80,7 @@ describe("découpe", () => {
   test("un texte sans espace est coupé sans casser un emoji", () => {
     const text = `a${"😀".repeat(PART_CHARS)}`;
     const p = nextPart(text, [])!;
-    expect(text.slice(p.start, p.end).isWellFormed()).toBe(true);
+    expect(() => encodeURIComponent(text.slice(p.start, p.end))).not.toThrow();
   });
 });
 
