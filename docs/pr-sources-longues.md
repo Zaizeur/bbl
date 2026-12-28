@@ -20,3 +20,20 @@ But : un texte de plus de 60 000 caractères était coupé à l'import ; les lon
 - Juge de relations : 150 paires au plus par contenu (les plus proches), comme le maximum d'avant.
 - PDF : 500 pages au plus au lieu de 200 ; au-delà il est refusé avec un message, la fin n'est plus ignorée en silence.
 - Fichiers : packages/import (extractor/parts.ts, prompt.ts, run.ts, pipeline.ts), file d'attente, classer.ts, runtime.ts, InboxView.tsx.
+
+## Mesure (29 déc., vrai Claude, seuils écrits avant les appels)
+Trois sources neuves de 87 000 à 162 000 caractères, 67 faits attendus tirés de passages choisis au hasard, notation à l'aveugle par Opus.
+24 lectures par le vrai code de l'app (Sonnet 5.6) et 3 notations.
+
+| | avant (coupé) | parties de 60 000 | parties de 30 000 (retenu) |
+|---|---|---|---|
+| Faits retrouvés | 22 % | 42 % | **70 %** |
+| Faits situés après 60 000 caractères | 0 % | 34 % | **66 %** (seuil 50) |
+| Affirmations fidèles à leur extrait | 98 % | 95 % | 93 % (seuil 90) |
+| Redites | 0 % | 0,5 % | 0,3 % (seuil 5) |
+| Coût pour les trois sources (équivalent API) | 0,44 $ | 0,96 $ | 1,48 $ |
+
+- Citations exactes : 337 sur 338. Coût : 0,41 $ pour 100 000 caractères (seuil 0,50).
+- Arrêt forcé en cours de lecture : à la reprise, aucune partie déjà lue n'a été repayée.
+- Limites : les écarts de fidélité signalés sont surtout des précisions prises ailleurs dans la source, hors de l'extrait cité ; sur un essai
+  dense (l'article de 87 000 caractères), la moitié des faits attendus manque encore.
