@@ -1,4 +1,4 @@
-# Repérer plus de faits dans les sources (`extractor@5`)
+# Repérer plus de faits dans les sources (`extractor@6`)
 
 But : l'analyse d'une source perdait une partie de ses faits (73 % retrouvés le 24 décembre, 57 % sur le groupe de contrôle).
 

@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 export const ExtractedClaim = z.object({
+  // L'extrait d'abord : le modèle remplit les champs dans cet ordre, et l'affirmation doit partir de sa preuve.
+  quote: z.string().min(1).max(1000),
   text: z.string().min(1).max(400),
-  quote: z.string().min(1).max(600),
   sort: z.enum(["fact", "practice"]),
   product: z.string().min(1).nullable(),
 });
