@@ -1,5 +1,6 @@
 import { followedSource, WATCH_DAYS, WATCH_SOURCES, type WatchResult, type WatchSource } from "@bbl/import";
 import { useState } from "react";
+import { settingsStore } from "../db/settings-store";
 import type { Submission } from "../classer/InboxView";
 import { GlassPanel } from "../ui/GlassPanel";
 
@@ -18,7 +19,7 @@ interface Choice {
 
 function loadChoice(): Choice {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<Choice> | null;
+    const v = JSON.parse(settingsStore.getItem(KEY) ?? "null") as Partial<Choice> | null;
     const strings = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === "string") : []);
     const names = Object.entries(v?.names ?? {}).filter(([, n]) => typeof n === "string");
     return { off: strings(v?.off), feeds: strings(v?.feeds), names: Object.fromEntries(names) };
@@ -46,7 +47,7 @@ export function WatchPanel({ watch, submit }: WatchPanelProps) {
 
   const save = (next: Choice) => {
     setChoice(next);
-    localStorage.setItem(KEY, JSON.stringify(next));
+    settingsStore.setItem(KEY, JSON.stringify(next));
   };
   const sources = [...WATCH_SOURCES.filter((s) => !choice.off.includes(s.id)), ...choice.feeds.map((url) => followedSource(url, choice.names[url]))];
 

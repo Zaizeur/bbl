@@ -1,5 +1,6 @@
 import { AgentId, Effort, LlmRoute, Model, PRESETS, Preset, type AgentId as AgentIdT, type LlmRoute as Route } from "@bbl/contracts";
 import { z } from "zod";
+import { settingsStore } from "../db/settings-store";
 
 /** Libellés français des 8 agents (Spec v2, section Agents). */
 export const AGENT_LABELS: Record<AgentIdT, { label: string; stage: string; role: string }> = {
@@ -58,8 +59,8 @@ export const isCustomized = (s: AgentSettings, agent: AgentIdT) => agent in s.ov
 
 const KEY = "bbl.agent-settings.v1";
 
-/** Stockage local à la machine (webview). Une valeur illisible revient aux réglages par défaut. */
-export function loadSettings(storage: Pick<Storage, "getItem"> = localStorage): AgentSettings {
+/** Enregistré dans la base locale. Une valeur illisible revient aux réglages par défaut. */
+export function loadSettings(storage: Pick<Storage, "getItem"> = settingsStore): AgentSettings {
   try {
     const parsed = AgentSettings.safeParse(JSON.parse(storage.getItem(KEY) ?? "null"));
     return parsed.success ? parsed.data : DEFAULT_SETTINGS;
@@ -68,6 +69,6 @@ export function loadSettings(storage: Pick<Storage, "getItem"> = localStorage): 
   }
 }
 
-export function saveSettings(s: AgentSettings, storage: Pick<Storage, "setItem"> = localStorage) {
+export function saveSettings(s: AgentSettings, storage: Pick<Storage, "setItem"> = settingsStore) {
   storage.setItem(KEY, JSON.stringify(s));
 }

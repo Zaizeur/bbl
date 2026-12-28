@@ -1,5 +1,6 @@
 import { loadDossier, type Dossier } from "../lesson/dossier";
-import { dueCards, reviewCard, type ReviewCard } from "../mastery/repo";
+import { applyReview, dueCards, type ReviewCard } from "../mastery/repo";
+import type { Grade } from "../mastery/schedule";
 import type { Db } from "../queue/task-queue";
 import { isCorrect, isExpired, Question, type Answer } from "../quiz/quiz";
 
@@ -22,9 +23,14 @@ export interface Review {
 /** Ce que l'écran de révision voit. */
 export interface Reviews {
   load(): Promise<Review>;
-  /** Corrige et replanifie ; sans effet si la carte n'est plus due. */
-  answer(cardId: string, question: Question, answer: Answer, selfGrade?: boolean): Promise<void>;
+  /**
+   * Corrige et replanifie ; sans effet si la carte n'est plus due.
+   * Une bonne réponse compte « bien » : la fonction rendue permet de la dire difficile ou facile.
+   */
+  answer(cardId: string, question: Question, answer: Answer, selfGrade?: Grade): Promise<Regrade | undefined>;
 }
+
+export type Regrade = (grade: "hard" | "easy") => Promise<void>;
 
 function parseQuestion(card: ReviewCard): Question | null {
   try {
@@ -72,13 +78,17 @@ export function createReviews(open: () => Promise<Db>, now: () => Date = () => n
       // Aucun appel à Claude ici : une réponse écrite se note par la personne.
       if (question.kind === "short" && selfGrade === undefined) throw new Error("réponse non notée.");
       // Un double clic ne doit pas compter deux révisions.
-      if (busy.has(cardId)) return;
+      if (busy.has(cardId)) return undefined;
       busy.add(cardId);
       try {
         const db = await open();
         const at = now();
-        if (!(await dueCards(db, at)).some((c) => c.id === cardId)) return;
-        await reviewCard(db, cardId, (selfGrade ?? isCorrect(question, answer)) ? "good" : "again", at);
+        const card = (await dueCards(db, at)).find((c) => c.id === cardId);
+        if (!card) return undefined;
+        const grade: Grade = selfGrade ?? (isCorrect(question, answer) ? "good" : "again");
+        await applyReview(db, card, grade, at);
+        if (selfGrade !== undefined || grade === "again") return undefined;
+        return async (other) => void (await applyReview(db, card, other, at));
       } finally {
         busy.delete(cardId);
       }

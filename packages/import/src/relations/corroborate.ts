@@ -35,19 +35,16 @@ function isStrong(side: Node[]): boolean {
   return b.some((x, i) => b.slice(i + 1).some((y) => independent(x, y)));
 }
 
-/**
- * Corroboration automatique (code, sans LLM) des contradictions que touchent ces affirmations.
- * Le côté seul à être assez appuyé repasse « current ». L'autre ne devient obsolète que si une source
- * officielle, publiée après lui, appuie le gagnant ; sinon il reste contesté, à arbitrer.
- */
-export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDeps): Promise<number> {
+/** Affirmations vivantes, leurs contradictions et les « côtés » qui disent la même chose. */
+async function graph(db: SqlDb) {
   const rows = await db.all(
     `SELECT c.id, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id
      WHERE c.status NOT IN ('rejected','obsolete')`, []);
   const nodes = new Map<string, Node>(rows.map((r) => [r.id as string, {
     id: r.id as string, status: r.status as ClaimStatus, domain: (r.domain as string) ?? null,
-    person: (r.source_url as string | null)?.startsWith(PERSON_SOURCE) ? (r.source_url as string) : null, url: (r.canonical_url as string) ?? null,
+    // Les adresses d'une même source de l'utilisateur (avant « # ») comptent pour une seule personne.
+    person: (r.source_url as string | null)?.startsWith(PERSON_SOURCE) ? (r.source_url as string).split("#")[0]! : null, url: (r.canonical_url as string) ?? null,
     text: r.text as string, published: (r.published_at as string) ?? null,
     trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }]));
@@ -74,6 +71,16 @@ export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDep
     return isStrong(mine) && against.every((x) => !isStrong(side(x)));
   };
 
+  return { nodes, conflicts, side, wins };
+}
+
+/**
+ * Corroboration automatique (code, sans LLM) des contradictions que touchent ces affirmations.
+ * Le côté seul à être assez appuyé repasse « current ». L'autre ne devient obsolète que si une source
+ * officielle, publiée après lui, appuie le gagnant ; sinon il reste contesté, à arbitrer.
+ */
+export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDeps): Promise<number> {
+  const { nodes, conflicts, side, wins } = await graph(db);
   const touched = new Set(claimIds);
   let changes = 0;
   const set = async (n: Node, to: ClaimStatus) => {
@@ -96,6 +103,25 @@ export async function corroborate(db: SqlDb, claimIds: string[], deps: StatusDep
         await db.run("UPDATE claim SET superseded_by = ? WHERE id = ?", [official.id, lost.id]);
       }
     }
+  }
+  return changes;
+}
+
+/**
+ * Une source perd la confiance de l'utilisateur : une affirmation que seule la corroboration avait remise « current »
+ * redevient contestée si son côté ne l'emporte plus. Un arbitrage ou une vérification ne sont jamais défaits.
+ */
+export async function uncorroborate(db: SqlDb, deps: StatusDeps): Promise<number> {
+  const { nodes, conflicts, side, wins } = await graph(db);
+  let changes = 0;
+  for (const id of new Set(conflicts.flatMap((r) => [r.from, r.to]))) {
+    const n = nodes.get(id)!;
+    if (n.status !== "current" || wins(side(id))) continue;
+    const [last] = await db.all("SELECT old_status, new_status, cause FROM claim_event WHERE claim_id = ? ORDER BY rowid DESC LIMIT 1", [id]);
+    if (last?.cause !== "source" || last.old_status !== "contested" || last.new_status !== "current") continue;
+    await setStatus(db, id, "current", "contested", "source", deps);
+    n.status = "contested";
+    changes++;
   }
   return changes;
 }

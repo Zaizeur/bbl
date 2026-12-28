@@ -3,7 +3,10 @@ import { Component, lazy, Suspense, useEffect, useMemo, useState, type ReactNode
 import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 import { EDGE_STYLE } from "./layout";
+import type { LinkFinder } from "./link-finder";
+import { LinkProposalsPanel } from "./LinkProposalsPanel";
 import { SkillActions, type SkillActionsProps } from "./SkillActions";
+import { LINK_GROUPS, SkillLinks, type SkillLinksProps } from "./SkillLinks";
 import type { SkillGraphProps } from "./SkillGraph";
 import { typologyMeta, type Tree, type TreeSkill } from "./tree-data";
 
@@ -50,15 +53,18 @@ export interface TreeViewProps {
   onOpenCourse?(skillId: string): void;
   /** Ouvre l'atelier d'une compétence, absent de l'arbre de démonstration. */
   onOpenProject?(skillId: string): void;
-  /** Retrait et fusion, absents de l'arbre de démonstration. */
-  edit?: Pick<SkillActionsProps, "retire" | "merge">;
+  /** Liens, retrait et fusion, absents de l'arbre de démonstration. */
+  edit?: Pick<SkillActionsProps, "retire" | "merge"> & Pick<SkillLinksProps, "link">;
+  /** Liens proposés par Claude à la demande, avec `edit`. */
+  finder?: LinkFinder;
 }
 
-export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenProject }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, onOpenProject }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const reload = () => load().then(setTree, (e: unknown) => setError(String(e)));
   useEffect(() => {
     void reload();
@@ -73,12 +79,22 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
   const skill = tree.skills.find((s) => s.id === selected) ?? null;
   const typologies = [...new Set(tree.skills.map((s) => s.typology))];
   const button = (s: TreeSkill) => (
-    <button key={s.id} type="button" aria-pressed={s.id === selected} onClick={() => setSelected(s.id)}
+    <button key={s.id} type="button" aria-pressed={s.id === selected} onClick={() => { setSelected(s.id); setLinkError(null); }}
       className={`flex items-center gap-2 rounded-lg px-2 py-1 text-left text-sm ${s.id === selected ? "bg-white/10" : "hover:bg-white/5"}`}>
       <Diode color={s.diode} size={16} />
       {s.title}
     </button>
   );
+
+  const unlink = async (from: string, other: string) => {
+    setLinkError(null);
+    try {
+      await edit!.link(from, other, null);
+    } catch (e) {
+      setLinkError(e instanceof Error ? e.message : String(e));
+    }
+    await reload();
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -118,6 +134,9 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
               </span>
             ))}
           </p>
+          {edit && finder && !tree.demo && tree.skills.length > 1 && (
+            <LinkProposalsPanel tree={tree} finder={finder} link={edit.link} reload={reload} />
+          )}
         </GlassPanel>
         <GlassPanel className="!p-4" aria-label="Compétence choisie">
           {skill ? (
@@ -137,11 +156,22 @@ export function TreeView({ load, Graph = LazyGraph, edit, onOpenCourse, onOpenPr
               {relations(tree, skill.id).map((r) => (
                 <div key={r.title} className="flex flex-col">
                   <h3 className="text-xs font-semibold uppercase text-[var(--color-text-2)]">{r.title}</h3>
-                  {r.skills.map(button)}
+                  {r.skills.map((s) => edit && !tree.demo && LINK_GROUPS.includes(r.title) ? (
+                    <div key={s.id} className="flex items-center justify-between gap-2">
+                      {button(s)}
+                      <button type="button" aria-label={`Retirer le lien avec ${s.title}`} title="Retirer ce lien"
+                        onClick={() => void unlink(skill.id, s.id)} className="rounded-lg px-2 py-1 text-sm hover:bg-white/10">×</button>
+                    </div>
+                  ) : button(s))}
                 </div>
               ))}
+              {linkError && <p role="alert" className="text-sm">{linkError}</p>}
               {edit && !tree.demo && (
-                <SkillActions key={skill.id} skill={skill} others={tree.skills.filter((s) => s.id !== skill.id)} {...edit}
+                <SkillLinks key={`links-${skill.id}`} skill={skill} others={tree.skills.filter((s) => s.id !== skill.id)} edges={tree.edges}
+                  link={edit.link} onDone={() => { setLinkError(null); void reload(); }} />
+              )}
+              {edit && !tree.demo && (
+                <SkillActions key={skill.id} skill={skill} others={tree.skills.filter((s) => s.id !== skill.id)} retire={edit.retire} merge={edit.merge}
                   onDone={(next) => {
                     setFilter(null);
                     setSelected(next);

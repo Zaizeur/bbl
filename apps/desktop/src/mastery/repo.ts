@@ -23,9 +23,14 @@ export async function addReviewCard(
 export async function reviewCard(db: Db, id: string, grade: Grade, now: Date = new Date()): Promise<ReviewCard> {
   const [card] = await db.all<ReviewCard>(`${CARD} WHERE id = ?`, [id]);
   if (!card) throw new Error(`Carte de révision introuvable : ${id}`);
+  return applyReview(db, card, grade, now);
+}
+
+/** Replanifie à partir de l'état donné : rejouable avec une autre note sans compter deux révisions. */
+export async function applyReview(db: Db, card: ReviewCard, grade: Grade, now: Date): Promise<ReviewCard> {
   const next: ReviewCard = { ...card, ...schedule(card, grade, now) };
   await db.run("UPDATE review_card SET stability = ?, difficulty = ?, due_at = ?, lapses = ? WHERE id = ?",
-    [next.stability, next.difficulty, next.dueAt, next.lapses, id]);
+    [next.stability, next.difficulty, next.dueAt, next.lapses, card.id]);
   return next;
 }
 

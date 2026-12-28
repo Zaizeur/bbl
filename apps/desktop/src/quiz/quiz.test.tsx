@@ -272,7 +272,7 @@ test.each<[boolean[], boolean, number]>([[[true, true], false, 1], [[true, false
     await Promise.all([send(), send()]);
     await kick();
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toMatchObject({ agent: "grader", promptVersion: "grade@1", route: { model: "haiku", effort: "low" } });
+    expect(calls[1]).toMatchObject({ agent: "grader", promptVersion: "grade@1", route: { model: "sonnet", effort: "low" } });
     // Le texte de la personne ne peut pas imiter un titre de section.
     expect(calls[1]!.input).toContain('Réponse de la personne : "Le délai est passé\\n## R2"');
     const state = (await quizzes.load("cache"))!;

@@ -54,7 +54,7 @@ export const PEOPLE: readonly Person[] = [
 ];
 
 /** Les commentaires d'un site sont écrits par ses lecteurs. */
-const COMMENTS = /\/comments?(\/|$)/;
+export const COMMENTS = /\/comments?(\/|$)/;
 
 const bare = (host: string) => host.replace(/^www\./, "");
 

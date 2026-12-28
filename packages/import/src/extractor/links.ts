@@ -3,6 +3,42 @@ import type { ExtractorOutput } from "./schema";
 
 const MAX_LINKS = 2;
 
+/** Lien vu depuis une compétence : l'autre vient avant, vient après, ou est voisine. */
+export type LinkRelation = ExtractorOutput["links"][number]["relation"];
+
+/** Sens et type de l'arête. Un prérequis va de la compétence à apprendre d'abord vers celle qu'elle débloque. */
+function edgeOf(self: string, other: string, relation: LinkRelation): [from: string, to: string, type: string] {
+  const [from, to] = relation === "needed_first" ? [other, self] : [self, other];
+  return [from, to, relation === "neighbor" ? "neighbor" : "prerequisite"];
+}
+
+/**
+ * Lien posé, corrigé ou retiré (`null`) à la main entre deux compétences : il remplace celui qu'elles avaient.
+ * Refuse une boucle de prérequis. `replace` à faux : refuse aussi de toucher à un lien déjà là (posé par un import entre-temps).
+ */
+export async function setLink(db: SqlDb, self: string, other: string, relation: LinkRelation | null, replace = true): Promise<void> {
+  if (self === other) throw new Error("Une compétence ne se relie pas à elle-même.");
+  const found = await db.all("SELECT id FROM skill WHERE id IN (?, ?)", [self, other]);
+  if (found.length !== 2) throw new Error("Compétence introuvable : recharge l'arbre.");
+  const pair = `type IN ('prerequisite','neighbor') AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))`;
+  const ends = [self, other, other, self];
+  if (!relation) {
+    await db.run(`DELETE FROM skill_edge WHERE ${pair}`, ends);
+    return;
+  }
+  if (!replace && (await db.all(`SELECT 1 AS n FROM skill_edge WHERE ${pair}`, ends)).length > 0) {
+    throw new Error("Ces deux compétences ont été reliées entre-temps : lien existant gardé.");
+  }
+  const [from, to, type] = edgeOf(self, other, relation);
+  // Le lien actuel de la paire va disparaître : il ne compte pas dans la recherche de boucle.
+  if (type === "prerequisite" && (await leadsTo(db, to, from, [from, to]))) {
+    throw new Error("Lien impossible : d'autres prérequis mènent déjà dans l'autre sens, cela ferait une boucle.");
+  }
+  // Corriger en une seule instruction : coupée au milieu, la paire ne reste ni sans lien, ni avec deux liens contraires.
+  await db.run(`UPDATE OR REPLACE skill_edge SET from_id = ?, to_id = ?, type = ? WHERE ${pair}`, [from, to, type, ...ends]);
+  await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) VALUES (?,?,?)", [from, to, type]);
+}
+
 /**
  * Relie la compétence `slug` à d'autres déjà dans l'arbre. Le modèle propose, le code tranche :
  * compétences existantes seulement, un seul lien par paire (le premier reste), jamais de boucle de prérequis.
@@ -21,9 +57,7 @@ export async function linkSkill(db: SqlDb, slug: string, links: ExtractorOutput[
       `SELECT 1 AS n FROM skill_edge WHERE type IN ('prerequisite','neighbor')
        AND ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?))`, [self, other, other, self]);
     if (!linked) {
-      // Un prérequis va de la compétence à apprendre d'abord vers celle qu'elle débloque.
-      const [from, to] = link.relation === "needed_first" ? [other, self] : [self, other];
-      const type = link.relation === "neighbor" ? "neighbor" : "prerequisite";
+      const [from, to, type] = edgeOf(self, other, link.relation);
       if (type === "prerequisite" && (await leadsTo(db, to, from))) continue;
       await db.run("INSERT OR IGNORE INTO skill_edge (from_id, to_id, type) VALUES (?,?,?)", [from, to, type]);
     }
@@ -31,11 +65,13 @@ export async function linkSkill(db: SqlDb, slug: string, links: ExtractorOutput[
   }
 }
 
-/** Vrai si une chaîne de prérequis mène de `start` à `end`. */
-async function leadsTo(db: SqlDb, start: string, end: string): Promise<boolean> {
+/** Vrai si une chaîne de prérequis mène de `start` à `end`, sans passer par les arêtes directes entre les deux `ignored`. */
+async function leadsTo(db: SqlDb, start: string, end: string, ignored: [string, string] = ["", ""]): Promise<boolean> {
+  const [a, b] = ignored;
   const rows = await db.all(
     `WITH RECURSIVE r(id) AS (
-       SELECT ? UNION SELECT e.to_id FROM skill_edge e JOIN r ON e.from_id = r.id WHERE e.type = 'prerequisite'
-     ) SELECT 1 AS n FROM r WHERE id = ? LIMIT 1`, [start, end]);
+       SELECT ? UNION SELECT e.to_id FROM skill_edge e JOIN r ON e.from_id = r.id
+       WHERE e.type = 'prerequisite' AND NOT ((e.from_id = ? AND e.to_id = ?) OR (e.from_id = ? AND e.to_id = ?))
+     ) SELECT 1 AS n FROM r WHERE id = ? LIMIT 1`, [start, a, b, b, a, end]);
   return rows.length > 0;
 }

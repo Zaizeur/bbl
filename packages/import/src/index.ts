@@ -12,4 +12,5 @@ export * from "./relations";
 export * from "./verify";
 export * from "./pipeline";
 export * from "./watch";
+export * from "./trust-choices";
 export * from "./transcribe";
