@@ -50,6 +50,8 @@ export const CourseDraft = z.object({
   pitfalls: z.array(DraftPassage).max(6),
   essentials: z.array(DraftPassage).min(3).max(5),
 });
+/** Le même format, limité à quelques parties. */
+export const shortDraft = (parts: number) => CourseDraft.extend({ concept: CourseDraft.shape.concept.element.array().min(1).max(parts) });
 export type CourseDraft = z.infer<typeof CourseDraft>;
 
 export const Proof = z.object({

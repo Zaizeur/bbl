@@ -6,7 +6,7 @@ import { runAuthor } from "./author";
 import { followCards } from "../review/follow";
 import { isReplaceable, parseCourse, planUpdate, type Changes } from "./changes";
 import { Course, type Proof } from "./course";
-import { appendParts, narrowDossier, retireFigures } from "./extend";
+import { appendParts, maxParts, narrowDossier, retireFigures } from "./extend";
 import { readImpact, type Impact } from "./impact";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
@@ -129,13 +129,14 @@ export function createLessons(deps: LessonsDeps): Lessons {
       const route = resolveRoute(deps.settings(), "author");
       if (!route.enabled) return giveUp(skillId, "L'Auteur est désactivé dans les réglages.");
 
-      const res = await runAuthor(dossier, { provider: deps.provider, route });
+      const res = await runAuthor(dossier, { provider: deps.provider, route, ...(target && { maxParts: maxParts(dossier) }) });
       if (!res.ok) {
         if (res.error === "rate_limited") return { status: "rate_limited", resumeAt: res.resumeAt };
         if (res.error !== "cli_error") return giveUp(skillId, res.message);
         return { status: "failed", message: res.message };
       }
-      draft = { course: res.course, model: res.model, claimIds: dossier.claims.filter(isUsable).map((c) => c.id), promptVersion: AUTHOR_COURSE_PROMPT_VERSION, skillId };
+      draft = { course: res.course, model: res.model, // Un ajout ne note que ce que l'Auteur a reçu : au-delà du plafond, le reste est proposé au clic suivant.
+        claimIds: (target ? usableClaims(dossier) : dossier.claims.filter(isUsable)).map((c) => c.id), promptVersion: AUTHOR_COURSE_PROMPT_VERSION, skillId };
       // Avant la relecture : une pause d'abonnement ou une fermeture ne fait pas repayer l'écriture.
       await db.run("UPDATE task_queue SET payload = json_set(payload, '$.draft', json(?)) WHERE kind = 'lesson' AND json_extract(payload, '$.lessonId') = ?",
         [JSON.stringify(draft), lessonId]);
@@ -161,9 +162,12 @@ export function createLessons(deps: LessonsDeps): Lessons {
       // Relu au dernier moment : des passages ont pu être remplacés pendant l'écriture.
       const [lesson, dossier] = [await latest(skillId), await loadDossier(db, skillId)];
       if (lesson && dossier && !lesson.stale && lesson.id === target) {
-        const { seen } = await planUpdate(db, dossier, lesson.course, lesson.seen);
+        const plan = await planUpdate(db, dossier, lesson.course, lesson.seen);
+        // Coupée juste après l'enregistrement, ou points ignorés entre-temps : la partie n'est pas ajoutée une seconde fois.
+        const written = draft.claimIds;
+        if (!toTeach(plan).some((id) => written.includes(id))) return { status: "done" };
         await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?",
-          [JSON.stringify(appendParts(lesson.course, course, dossier, new Date().toISOString())), JSON.stringify([...new Set([...seen, ...draft.claimIds])]), target]);
+          [JSON.stringify(appendParts(lesson.course, course, dossier, new Date().toISOString())), JSON.stringify([...new Set([...plan.seen, ...written])]), target]);
       }
     } else await db.run(
       `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model, stale)

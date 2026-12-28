@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { createClasser } from "../classer/runtime";
 import { COURSE, database } from "../quiz/quiz-fixtures";
-import { DEFAULT_SETTINGS } from "../settings/agent-settings";
+import { DEFAULT_SETTINGS, type AgentSettings } from "../settings/agent-settings";
 import type { Course, CourseDraft } from "./course";
 import { loadDossier } from "./dossier";
 import { narrowDossier } from "./extend";
@@ -23,7 +23,7 @@ const OK = (value: unknown): LlmResult<never> => ({ ok: true, value: value as ne
   usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, durationMs: 1, model: "m" } });
 
 const LONG = "x".repeat(3000);
-function setup(course: Course = COURSE, answers = [OK(added)]) {
+function setup(course: Course = COURSE, answers = [OK(added)], settings: AgentSettings = DEFAULT_SETTINGS) {
   const { sqlite, db } = database();
   sqlite.prepare("UPDATE lesson SET course = ?, quiz = ?").run(JSON.stringify(course), '{"id":"z","promptVersion":"p","model":"m","questions":[]}');
   sqlite.prepare("INSERT INTO knowledge_item (id, source_id, title, imported_at, text, status) VALUES ('n','s','Notes','2026-12-28T10:00:00Z',?,'classified')")
@@ -32,7 +32,7 @@ function setup(course: Course = COURSE, answers = [OK(added)]) {
     INSERT INTO skill_claim (skill_id, claim_id) VALUES ('cache','n1')`);
   const calls: LlmRequest<unknown>[] = [];
   const { api, kick } = createClasser({
-    db, settings: () => DEFAULT_SETTINGS, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
+    db, settings: () => settings, workspace: { create: async () => null, read: async () => null, open: async () => {} }, extractPdf: async () => null,
     provider: { id: "fake", status: async () => ({ ready: true, detail: "" }), call: async (req) => {
       calls.push(req as LlmRequest<unknown>);
       return req.agent === "pedagogy_verifier" ? OK({ findings: [] }) : answers[Math.min(calls.length, answers.length) - 1]!;
@@ -47,7 +47,7 @@ test("le dossier réduit ne garde que les points à ajouter, le voisinage de leu
   expect(d.claims.map((c) => c.id)).toEqual(["n1", "c3"]);
   expect(d.items.map((i) => i.id)).toEqual(["n"]);
   expect(d.items[0]!.text).toContain("Images can be cached too.");
-  expect(d.items[0]!.text.length).toBeLessThan(1500);
+  expect(d.items[0]!.text.length).toBeLessThan(700);
 });
 
 test("ajoute une partie au cours en place, une seule fois, sans toucher au reste ni au quiz", async () => {
@@ -55,6 +55,9 @@ test("ajoute une partie au cours en place, une seule fois, sans toucher au reste
   await Promise.all([lessons.extend("cache"), lessons.extend("cache")]);
   await kick();
   expect(calls.map((c) => c.promptVersion)).toEqual(["author_course@2", "verify_course@1"]);
+  // Un ajout, pas un second cours : le format n'accepte qu'une partie pour un point.
+  expect(calls[0]!.schema.safeParse(added).success).toBe(true);
+  expect(calls[0]!.schema.safeParse({ ...added, concept: [added.concept[0], added.concept[0]] }).success).toBe(false);
   const { course, changes, pending } = (await lessons.load("cache"))!;
   expect([pending, changes]).toEqual([false, null]);
   expect(course!.concept[0]).toEqual(COURSE.concept[0]);
@@ -79,6 +82,18 @@ test("un cours réécrit pendant l'attente n'est ni complété ni payé deux foi
   await kick();
   expect(calls).toHaveLength(1);
   expect((await lessons.load("cache"))!.course!.concept).toHaveLength(1);
+});
+
+test("coupée juste après l'enregistrement, sans Vérificateur : la partie n'est pas ajoutée deux fois", async () => {
+  const { sqlite, lessons, kick, calls } = setup(COURSE, undefined, { preset: "balanced", overrides: { pedagogy_verifier: { enabled: false } } });
+  await lessons.extend("cache");
+  // La tâche garde son brouillon, comme si l'app s'était fermée avant de l'effacer.
+  sqlite.exec("CREATE TRIGGER coupe BEFORE UPDATE ON task_queue WHEN OLD.payload LIKE '%\"draft\"%' AND NEW.payload NOT LIKE '%\"draft\"%' BEGIN SELECT RAISE(IGNORE); END");
+  await kick();
+  sqlite.exec("UPDATE task_queue SET status = 'queued'");
+  await kick();
+  expect(calls).toHaveLength(1);
+  expect((await lessons.load("cache"))!.course!.concept).toHaveLength(2);
 });
 
 test("refus de l'Auteur : le cours reste, la raison s'affiche, les points restent signalés", async () => {

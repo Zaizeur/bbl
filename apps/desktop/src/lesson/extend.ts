@@ -5,7 +5,7 @@ import { excludedClaims, isUsable, type Dossier } from "./dossier";
 import { isUnsafe } from "./lessons";
 
 /** Texte de la source gardé de chaque côté d'une citation. */
-const AROUND = 700;
+const AROUND = 300;
 
 /**
  * Dossier réduit aux points à ajouter : ces affirmations et le voisinage de leur citation dans la source. L'Auteur écrit
@@ -30,6 +30,9 @@ export function narrowDossier(d: Dossier, ids: string[]): Dossier {
   });
   return { ...d, claims: [...claims, ...excludedClaims(d)], items };
 }
+
+/** Un ajout, pas un second cours : une partie pour un ou deux points, trois au plus. */
+export const maxParts = (d: Dossier) => Math.min(3, Math.ceil(d.claims.filter(isUsable).length / 2));
 
 /** Ajoute au cours les parties écrites sur les points nouveaux. Objectifs, « pourquoi » et passages existants ne bougent pas. */
 export function appendParts(course: Course, added: Course, d: Dossier, at: string): Course {
