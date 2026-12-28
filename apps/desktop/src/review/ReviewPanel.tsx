@@ -78,11 +78,14 @@ export function ReviewPanel({ reviews }: { reviews: Reviews }) {
     if (session && session.at + 1 === session.questions.length) void refresh();
   };
   const nextAs = async (grade: "hard" | "easy") => {
+    if (!session?.regrade) return;
     setError(null);
     setSaving(true);
     try {
-      await session?.regrade?.(grade);
-      next();
+      await session.regrade(grade);
+      // La révision a pu être arrêtée et relancée entre-temps.
+      setSession((s) => s && s.questions === session.questions && s.at === session.at ? { ...s, at: s.at + 1, answer: undefined, corrected: false, regrade: undefined } : s);
+      if (session.at + 1 === session.questions.length) void refresh();
     } catch (e) {
       setError(`Note non enregistrée : ${String(e)}`);
     } finally {
