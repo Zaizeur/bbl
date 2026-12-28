@@ -5,6 +5,8 @@ export interface Extracted {
   author: string | null;
   publishedAt: string | null;
   text: string;
+  /** Blocs de code sortis de leur habillage, absents des lectures faites avant qu'on sache les garder. */
+  codes?: string[];
 }
 
 /** Texte minimal pour qu'un import soit utile (en caractères). */
@@ -55,10 +57,76 @@ function flattenRows(box: Element): void {
   });
 }
 
-/** Vrai si seuls les espaces et les séparateurs de cases diffèrent : la page n'a pas changé, sa mise en texte si. */
-export function sameWords(a: string, b: string): boolean {
+/**
+ * Vrai si seuls les espaces, les séparateurs de cases ou les blocs de code de `codes` diffèrent :
+ * la page n'a pas changé, sa mise en texte si.
+ */
+export function sameWords(a: string, b: string, codes: string[] = []): boolean {
   const bare = (s: string) => s.replace(/[\s|]+/g, "");
-  return bare(a) === bare(b);
+  const prose = (s: string) => codes.reduce((t, c) => t.replace(bare(c), () => ""), bare(s));
+  return bare(a) === bare(b) || prose(a) === prose(b);
+}
+
+/** Onglet non choisi d'un exemple (le même code dans un autre langage), ou bloc réservé à un autre affichage. */
+function isHidden(el: Element): boolean {
+  const classes = el.classList;
+  return el.hasAttribute("hidden") || /display:\s*none/i.test(el.getAttribute("style") ?? "")
+    || (classes.contains("hidden") && !Array.from(classes).some((c) => /:(block|flex|grid|contents|inline)/.test(c)));
+}
+
+/** Texte d'un bloc de code, une ligne par ligne, même quand la page numérote les lignes ou les range dans des balises. */
+function codeText(pre: Element): string {
+  const raw = pre.textContent ?? "";
+  if (raw.trim().includes("\n") || pre.children.length < 2) return raw;
+  const inner = Array.from(pre.children);
+  if (inner.some((c) => /^(code|br)$/i.test(c.tagName))) {
+    pre.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+    return pre.textContent ?? "";
+  }
+  // Des morceaux colorés d'une même ligne ne sont pas des lignes : seuls des blocs ou une numérotation complète en font.
+  const lines = inner.map((c) => c.textContent ?? "");
+  const numbered = lines.every((l, i) => l.trimStart().startsWith(String(i + 1)));
+  if (numbered) return lines.map((l, i) => l.trimStart().slice(String(i + 1).length)).join("\n");
+  return inner.every((c) => /^(div|p|li)$/i.test(c.tagName) || c.classList.contains("line")) ? lines.join("\n") : raw;
+}
+
+/** Contenu qui n'est pas l'habillage d'un bloc de code. */
+const PROSE = "p, ul, ol, table, blockquote, img, h1, h2, h3, h4, h5, h6";
+/** Bouton « copier », nom du langage ou du fichier : au-delà, le bloc contient autre chose que son code. */
+const MAX_FRAME_CHARS = 80;
+
+/**
+ * Sort chaque bloc de code de son habillage (cadre défilant, bouton, onglets) : Readability prend ces cadres pour
+ * des éléments de page et les retire avec leur code. Retourne les textes gardés.
+ */
+function unwrapCode(doc: Document): string[] {
+  const kept: string[] = [];
+  // D'abord les onglets cachés : ils empêcheraient de reconnaître le cadre du bloc visible.
+  for (const pre of Array.from(doc.querySelectorAll("pre"))) {
+    for (let el: Element | null = pre; el; el = el.parentElement) {
+      if (!isHidden(el)) continue;
+      pre.remove();
+      break;
+    }
+  }
+  for (const pre of Array.from(doc.querySelectorAll("pre"))) {
+    // Un tableau qui met en page du code numéroté garde sa forme, comme un bloc dans un bloc.
+    if (!pre.isConnected || pre.closest("table") || pre.parentElement?.closest("pre")) continue;
+    const text = codeText(pre);
+    if (!text.trim()) continue;
+    const size = (el: Element) => (el.textContent ?? "").replace(/\s+/g, "").length;
+    const own = size(pre);
+    let box: Element = pre;
+    for (let up = pre.parentElement; up && !/^(body|main|article|section|li|td|dd|details)$/i.test(up.tagName); up = up.parentElement) {
+      if (up.querySelectorAll("pre").length > 1 || up.querySelector(PROSE) || size(up) - own > MAX_FRAME_CHARS) break;
+      box = up;
+    }
+    const clean = doc.createElement("pre");
+    clean.textContent = text;
+    box.replaceWith(clean);
+    kept.push(text);
+  }
+  return kept;
 }
 
 /**
@@ -69,6 +137,7 @@ export function extractArticle(doc: Document): Extracted | null {
   const meta = (sel: string) => doc.querySelector<HTMLMetaElement>(sel)?.content ?? null;
   const published = meta('meta[property="article:published_time"]') ?? meta('meta[name="date"]')
     ?? openaiHeroDate(doc) ?? ownTime(doc);
+  const codes = unwrapCode(doc);
   const article = new Readability(doc).parse();
   if (!article?.content) return null;
   // Un saut de ligne après chaque bloc, sinon textContent colle les paragraphes. `doc` est inerte (DOMParser).
@@ -82,6 +151,6 @@ export function extractArticle(doc: Document): Extracted | null {
     title: cleanText(article.title ?? "") || "Sans titre",
     author: article.byline ? cleanText(article.byline) : null,
     publishedAt: isoOrNull(article.publishedTime ?? published),
-    text,
+    text, codes,
   };
 }

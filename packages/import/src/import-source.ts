@@ -165,8 +165,8 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   // Un dépôt GitHub donne la date du dernier changement de son README : après une lecture manquée, elle peut revenir.
   const since = existing.publishedAt ?? (/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(url) ? existing.importedAt : null);
   const newer = date && since && date > since ? date : null;
-  // Même page, tableaux mieux lus qu'à l'import (cases séparées) : sa date reste bonne.
-  const publishedAt = sameWords(text, existing.text) ? existing.publishedAt ?? newer : newer;
+  // Même page, tableaux ou exemples de code mieux lus qu'à l'import : sa date reste bonne.
+  const publishedAt = sameWords(text, existing.text, found.extracted?.codes) ? existing.publishedAt ?? newer : newer;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
