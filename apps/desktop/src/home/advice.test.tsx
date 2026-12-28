@@ -78,6 +78,12 @@ test("le chemin vient dans l'ordre d'apprentissage, sans l'acquis, même avec un
   expect(await ids()).toEqual(["b", "c"]);
 });
 
+test("un maillon sans cours possible ne fait pas oublier ce qu'il demandait", async () => {
+  const { db } = setup([{ id: "a" }, { id: "b", status: "obsolete" }, { id: "c" }], [["a", "b"], ["b", "c"]]);
+  expect(await steps(db)).toEqual(["start a"]);
+  expect(pathTo(await loadTree(db, now), "c").map((s) => s.id)).toEqual(["a"]);
+});
+
 test("l'Accueil ouvre le cours conseillé, et la fiche de l'arbre montre le chemin", async () => {
   const { db } = setup([{ id: "a" }, { id: "b" }, { id: "c" }], [["a", "b"], ["b", "c"]]);
   const open = vi.fn();

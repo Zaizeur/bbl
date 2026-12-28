@@ -16,10 +16,11 @@ export function pathTo(tree: Tree, id: string): TreeSkill[] {
   const out: TreeSkill[] = [];
   const visit = (of: string) => {
     for (const s of prerequisites(tree, of)) {
-      if (seen.has(s.id) || s.acquired || !isTeachable(tree, s)) continue;
+      if (seen.has(s.id) || s.acquired) continue;
       seen.add(s.id);
+      // Même sans cours possible, ce qu'elle demande reste à apprendre.
       visit(s.id);
-      out.push(s);
+      if (isTeachable(tree, s)) out.push(s);
     }
   };
   visit(id);

@@ -85,9 +85,10 @@ const NextSteps = ({ steps, hasSkills, onOpenCourse, onOpenProject }: Pick<Home,
 export function HomeView({ load, reviews, ...open }: { load(): Promise<Home>; reviews: Reviews } & Open) {
   const [home, setHome] = useState<Home | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const refresh = () => void load().then(setHome, (e: unknown) => setError(String(e)));
+  // Une relecture qui échoue garde l'écran en place : une révision peut être en cours.
+  const refresh = () => void load().then((h) => { setHome(h); setError(null); }, (e: unknown) => setError(String(e)));
   useEffect(refresh, []);
-  if (error) return <p role="alert" className="px-2 text-sm">Base locale indisponible : {error}</p>;
+  if (error && !home) return <p role="alert" className="px-2 text-sm">Base locale indisponible : {error}</p>;
   if (!home) return <p className="px-2 text-sm">Chargement…</p>;
 
   return (
