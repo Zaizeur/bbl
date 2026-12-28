@@ -2,7 +2,7 @@ import { normalizeForQuote } from "@bbl/import";
 import { z } from "zod";
 import { numbersIn } from "../lesson/author";
 import { allPassages, frenchSpaces, type Course, type Passage } from "../lesson/course";
-import { excludedClaims, usableClaims, type Dossier } from "../lesson/dossier";
+import { excludedClaims, isUsable, type Dossier } from "../lesson/dossier";
 import { isUnsafe } from "../lesson/lessons";
 
 export const PASS_SCORE = 0.8;
@@ -114,7 +114,7 @@ function coverage(claim: string, text: Set<string>): number {
 export function echoesExcluded(text: string, d: Dossier): boolean {
   const w = words(text);
   const nearest = Math.max(0, ...excludedClaims(d).map((c) => coverage(c.text, w)));
-  return nearest >= ECHO && nearest > Math.max(0, ...usableClaims(d).map((c) => coverage(c.text, w)));
+  return nearest >= ECHO && nearest > Math.max(0, ...d.claims.filter(isUsable).map((c) => coverage(c.text, w)));
 }
 
 export interface CheckedQuiz {

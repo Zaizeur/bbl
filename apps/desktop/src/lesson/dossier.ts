@@ -36,8 +36,20 @@ export const MAX_SOURCE_CHARS = 60_000;
 const MAX_CLAIMS = 60;
 
 export const isUsable = (c: DossierClaim) => c.status === "current" || c.status === "to_test";
-/** Affirmations que le cours peut enseigner, les plus récentes d'abord. */
-export const usableClaims = (d: Dossier) => d.claims.filter(isUsable).slice(0, MAX_CLAIMS);
+/**
+ * Affirmations transmises pour écrire un cours ou un projet, les plus récentes d'abord. Au-delà du plafond, la place est
+ * partagée entre les sources et chacune est échantillonnée du début à la fin : une longue doc récente n'efface pas les autres.
+ * Le choix change avec le dossier : pour un contenu déjà écrit, se fier au statut (`isUsable`), pas à cette liste.
+ */
+export function usableClaims(d: Dossier): DossierClaim[] {
+  const usable = d.claims.filter(isUsable);
+  if (usable.length <= MAX_CLAIMS) return usable;
+  const bySource = new Map<string, DossierClaim[]>();
+  for (const c of usable) bySource.set(c.itemId, [...(bySource.get(c.itemId) ?? []), c]);
+  const groups = [...bySource.values()];
+  const share = shareChars(groups.map((g) => g.length), MAX_CLAIMS);
+  return groups.flatMap((g, i) => Array.from({ length: share[i]! }, (_, n) => g[Math.floor((n * g.length) / share[i]!)]!));
+}
 /** Affirmations contestées, obsolètes ou écartées : jamais enseignées comme un fait. */
 export const excludedClaims = (d: Dossier) => d.claims.filter((c) => !isUsable(c));
 /** Sources d'au moins une affirmation enseignable. */
@@ -84,7 +96,7 @@ export async function loadDossier(db: Db, skillId: string): Promise<Dossier | nu
   };
 }
 
-/** Partage la place entre les sources : les courtes entières, les longues coupées à parts égales. */
+/** Partage la place (caractères ou affirmations) entre les sources : les courtes entières, les longues coupées à parts égales. */
 export function shareChars(lengths: number[], total: number): number[] {
   const out = lengths.map(() => 0);
   let left = total;
@@ -139,4 +151,4 @@ export function overlaps(a: string, b: string): boolean {
 
 /** Un extrait qui recoupe un point à ne pas affirmer, sans qu'une affirmation sûre couvre le même endroit. */
 export const isBlockedQuote = (quote: string, d: Dossier) =>
-  excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !usableClaims(d).some((c) => overlaps(quote, c.quote));
+  excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !d.claims.some((c) => isUsable(c) && overlaps(quote, c.quote));

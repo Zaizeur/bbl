@@ -1,7 +1,7 @@
 import type { LlmRoute, Provider } from "@bbl/contracts";
 import { z } from "zod";
-import { allPassages, type Course, type Passage, type Proof } from "./course";
-import { excludedClaims, usableClaims, type Dossier } from "./dossier";
+import { allPassages, allProofs, type Course, type Passage, type Proof } from "./course";
+import { excludedClaims, isUsable, usableClaims, type Dossier } from "./dossier";
 import { VERIFY_COURSE_PROMPT_VERSION, VERIFY_COURSE_SYSTEM_PROMPT } from "./prompt";
 
 /** Au-delà de cette part de passages retirés, le cours ne vaut plus d'être montré. */
@@ -46,7 +46,10 @@ function walk(c: Course, v: Visitors): Course {
 const line = (s: string) => s.replace(/\s+/g, " ");
 
 export function buildVerifierInput(course: Course, d: Dossier): string {
-  const claims = usableClaims(d);
+  // Une affirmation citée peut être sortie du choix si le dossier a bougé depuis l'écriture : elle reste une preuve.
+  const cited = new Set(allProofs(course).flatMap((p) => p.claimIds));
+  const sample = usableClaims(d);
+  const claims = [...sample, ...d.claims.filter((c) => cited.has(c.id) && isUsable(c) && !sample.includes(c))];
   const claimNo = new Map(claims.map((c, i) => [c.id, `A${i + 1}`]));
   const quotes: string[] = [];
   const proofs = (p: Proof) => {

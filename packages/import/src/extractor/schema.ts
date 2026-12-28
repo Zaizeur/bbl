@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 export const ExtractedClaim = z.object({
+  // L'extrait d'abord : le modèle remplit les champs dans cet ordre, et l'affirmation doit partir de sa preuve.
+  quote: z.string().min(1).max(1000),
   text: z.string().min(1).max(400),
-  quote: z.string().min(1).max(600),
   sort: z.enum(["fact", "practice"]),
   product: z.string().min(1).nullable(),
 });
@@ -12,8 +13,8 @@ export type ExtractedClaim = z.infer<typeof ExtractedClaim>;
 export function extractorSchema(typologies: readonly [string, ...string[]]) {
   return z.object({
     summary: z.string().min(1).max(1200),
-    /** Vide si le contenu n'apprend rien de vérifiable. */
-    claims: z.array(ExtractedClaim).max(12),
+    /** Vide si le contenu n'apprend rien de vérifiable. La consigne en demande 30 au plus ; un léger dépassement ne fait pas tout perdre. */
+    claims: z.array(ExtractedClaim).max(40),
     typology: z.enum(typologies),
     skill: z.object({
       existing: z.boolean(),
