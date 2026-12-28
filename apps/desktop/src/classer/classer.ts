@@ -197,7 +197,7 @@ const isXPost = (url: string | null) => Boolean(url && /^https:\/\/x\.com\/\w+\/
 function trustable(r: Record<string, unknown>): Pick<InboxRow, "source"> {
   const url = (r.source_url as string | null) ?? "";
   if (!r.anonymous || !r.canonical_url || (url.startsWith(PERSON_SOURCE) && !url.startsWith(MINE_SOURCE))) return {};
-  const key = importedKey(url, r.canonical_url as string, (r.author as string) ?? null);
+  const key = importedKey(url, r.canonical_url as string);
   return key ? { source: { key, trusted: url.startsWith(MINE_SOURCE) } } : {};
 }
 
@@ -209,7 +209,7 @@ export async function listImports(db: Db, limit = 50): Promise<InboxRow[]> {
          AND NOT EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status IN ('queued','running','paused'))
          AND (status = 'pending' OR EXISTS (SELECT 1 ${TASK_OF_ITEM} AND t.status = 'failed')) AS retry,
        (SELECT s.title FROM claim c JOIN skill_claim sc ON sc.claim_id = c.id JOIN skill s ON s.id = sc.skill_id WHERE c.item_id = knowledge_item.id LIMIT 1) AS skill,
-       author, (SELECT s.url FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS source_url,
+       (SELECT s.url FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS source_url,
        EXISTS (SELECT 1 FROM source s WHERE s.id = knowledge_item.source_id AND s.product IS NULL AND s.kind = 'manual') AS anonymous
      FROM knowledge_item ORDER BY imported_at DESC LIMIT ?`, [limit]);
   return rows.map((r) => ({ id: r.id as string, title: r.title as string, status: r.status as string,

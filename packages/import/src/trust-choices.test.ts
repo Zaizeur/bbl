@@ -81,6 +81,13 @@ describe("choix de l'utilisateur", () => {
     expect(t.source(id)).toMatchObject({ url: "bbl:unkeyed", mine: 0 });
   });
 
+  test("un post X importé avant les clés n'est pas reclassé : il peut avoir été recouvert d'un fil collé", async () => {
+    const t = setup();
+    t.sqlite.exec(`INSERT INTO source (id, kind, url, domain, trust_level) VALUES ('old','manual','https://x.com','x.com','C')`);
+    t.sqlite.exec(`INSERT INTO knowledge_item (id, source_id, canonical_url, title, author, imported_at, text) VALUES ('k','old','https://x.com/ada/status/1','T','Ada','d','t')`);
+    expect((await trustSource(t.db, "x.com/ada", "Ada", t.status))?.moved).toBe(0);
+  });
+
   test("retirer puis remettre une personne du catalogue", async () => {
     const t = setup();
     const post = await t.add("https://simonwillison.net/2026/billet");

@@ -45,12 +45,12 @@ export function trustKey(address: string): string | null {
 }
 
 /** Clé d'un contenu déjà importé, d'après l'adresse de sa source (`source.url`) et la sienne. */
-export function importedKey(sourceUrl: string, pageUrl: string, author: string | null): string | null {
+export function importedKey(sourceUrl: string, pageUrl: string): string | null {
   if (sourceUrl === UNKEYED_SOURCE) return null;
   if (sourceUrl.startsWith(KEY_SOURCE)) return sourceUrl.slice(KEY_SOURCE.length);
   if (sourceUrl.startsWith(MINE_SOURCE)) return sourceUrl.slice(sourceUrl.lastIndexOf("#") + 1);
-  // Importé avant les clés. Un post sans auteur a été collé.
-  return new URL(pageUrl).hostname === "x.com" && author == null ? null : trustKey(pageUrl);
+  // Importé avant les clés. Sur X, rien ne distingue un post lu par l'app d'un fil collé par-dessus : pas de clé.
+  return new URL(pageUrl).hostname === "x.com" ? null : trustKey(pageUrl);
 }
 
 /** Personne du catalogue à laquelle appartient cette clé. */
@@ -125,7 +125,7 @@ export async function reclassify(db: SqlDb, deps: StatusDeps): Promise<number> {
     return r ? { name: r.domain as string, trusted: Boolean(r.user_trusted) } : null;
   };
   const items = await db.all(
-    `SELECT k.id, k.canonical_url, k.author, s.id AS source_id, s.url, s.domain, s.trust_level, s.user_trusted
+    `SELECT k.id, k.canonical_url, s.id AS source_id, s.url, s.domain, s.trust_level, s.user_trusted
      FROM knowledge_item k JOIN source s ON s.id = k.source_id
      WHERE k.canonical_url IS NOT NULL AND s.product IS NULL AND s.kind = 'manual'`, []);
   const moved: string[] = [];
@@ -137,7 +137,7 @@ export async function reclassify(db: SqlDb, deps: StatusDeps): Promise<number> {
     const fromPerson = personId ? PEOPLE.find((p) => p.id === personId) ?? null : null;
     // Un post de personne vient de son compte, quel que soit celui écrit dans le lien.
     const key = fromPerson?.x && new URL(pageUrl).hostname === "x.com" ? `x.com/${fromPerson.x.toLowerCase()}`
-      : importedKey(sourceUrl, pageUrl, item.author as string | null);
+      : importedKey(sourceUrl, pageUrl);
     let person = fromPerson;
     if (!person && key) {
       const other = personOfKey(key, pageUrl);
