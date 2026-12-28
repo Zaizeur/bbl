@@ -2,11 +2,12 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { settingsStore } from "../db/settings-store";
 
 const AUTO_KEY = "bbl.updates.auto";
 
-export const loadAutoCheck = () => localStorage.getItem(AUTO_KEY) !== "off";
-export const saveAutoCheck = (on: boolean) => localStorage.setItem(AUTO_KEY, on ? "on" : "off");
+export const loadAutoCheck = () => settingsStore.getItem(AUTO_KEY) !== "off";
+export const saveAutoCheck = (on: boolean) => settingsStore.setItem(AUTO_KEY, on ? "on" : "off");
 
 export interface AvailableUpdate {
   version: string;
