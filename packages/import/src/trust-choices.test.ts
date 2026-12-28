@@ -45,7 +45,8 @@ describe("clé d'une source", () => {
     expect(trustKey("twitter.com/Ada")).toBe("x.com/ada");
     expect(trustKey("https://x.com/ada/status/1")).toBe("x.com/ada");
     expect(trustKey("www.exemple.dev/billet")).toBe("exemple.dev");
-    for (const refused of ["github.com", "https://github.com/ada/outil/issues/1", "https://x.com/i/status/1",
+    expect(trustKey("huggingface.co/datasets/ada/jeu")).toBe("huggingface.co/ada");
+    for (const refused of ["github.com", "github.com/orgs/x", "medium.com/publication/billet", "dev.to/t/ai", "huggingface.co/papers/1", "https://github.com/ada/outil/issues/1", "https://x.com/i/status/1",
       "https://youtube.com/watch?v=a", "reddit.com/r/x", "exemple.dev/comments/2", "pas une adresse"]) {
       expect(trustKey(refused), refused).toBeNull();
     }

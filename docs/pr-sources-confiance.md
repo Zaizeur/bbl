@@ -16,4 +16,5 @@ ou défaite (jamais un arbitrage ni une vérification).
 **Fichiers.** PR 1 : `packages/import` (`trust-choices.ts`, import, corroboration). PR 2 : écran Sources et Boîte de réception.
 **Tests.** `packages/import/src/trust-choices.test.ts`.
 
-**Limites.** Contenus d'avant cette PR : le compte X est lu dans le lien, le score de pertinence n'est pas recalculé.
+**Limites.** Contenus d'avant cette PR : le compte X est lu dans le lien, le score de pertinence n'est pas recalculé,
+le README d'un fork n'est pas reconnu.

@@ -14,6 +14,14 @@ const SHARED = ["github.com", "gist.github.com", "huggingface.co", "x.com", "med
 /** Tout le monde y écrit, ou BBL n'en lit jamais le texte : aucune clé. */
 const NEVER = ["youtube.com", "youtu.be", "reddit.com", "news.ycombinator.com", "linkedin.com", "stackoverflow.com", "threadreaderapp.com"];
 
+/** Premiers éléments de chemin qui ne sont pas des comptes. */
+const RESERVED: Record<string, readonly string[]> = {
+  "x.com": ["i", "home", "search", "intent", "hashtag"],
+  "github.com": ["orgs", "sponsors", "topics", "collections", "marketplace", "features", "about", "blog", "resources", "solutions"],
+  "huggingface.co": ["papers", "collections", "docs", "learn", "posts", "models", "organizations"],
+  "dev.to": ["t", "search"],
+};
+
 /** Clé de confiance d'une adresse (page importée ou adresse saisie), ou null. */
 export function trustKey(address: string): string | null {
   const raw = address.trim();
@@ -24,11 +32,16 @@ export function trustKey(address: string): string | null {
   if (host === "twitter.com") host = "x.com";
   if (!host.includes(".") || NEVER.includes(host) || COMMENTS.test(u.pathname)) return null;
   if (!SHARED.includes(host)) return host;
-  const [owner, , ...rest] = u.pathname.split("/").filter(Boolean);
-  if (!owner || (host === "x.com" && ["i", "home", "search", "intent", "hashtag"].includes(owner.toLowerCase()))) return null;
+  let segments = u.pathname.split("/").filter(Boolean);
+  // Jeux de données, Spaces et billets de Hugging Face : l'auteur vient après.
+  if (host === "huggingface.co" && ["datasets", "spaces", "blog"].includes(segments[0]?.toLowerCase() ?? "")) segments = segments.slice(1);
+  const [owner, , ...rest] = segments;
+  const name = owner?.toLowerCase();
+  // Sur Medium, seul « @compte » désigne un auteur : une publication en a plusieurs.
+  if (!name || RESERVED[host]?.includes(name) || (host === "medium.com" && !name.startsWith("@"))) return null;
   // Comme pour le catalogue : ni issues, ni pull requests, ni discussions.
   if ((host === "github.com" || host === "huggingface.co") && !isPublisherPage(rest, true)) return null;
-  return `${host}/${owner.toLowerCase()}`;
+  return `${host}/${name}`;
 }
 
 /** Personne du catalogue à laquelle appartient cette clé. */
@@ -140,14 +153,14 @@ export async function reclassify(db: SqlDb, deps: StatusDeps): Promise<number> {
     await db.run("DELETE FROM source WHERE id = ? AND NOT EXISTS (SELECT 1 FROM knowledge_item WHERE source_id = source.id)", [item.source_id as string]);
     moved.push(item.id as string);
   }
-  await settleStatuses(db, moved, deps);
+  await settleStatuses(db, deps);
   return moved.length;
 }
 
 /** « À tester » suit le niveau de la source ; la corroboration est refaite, ou défaite. */
-async function settleStatuses(db: SqlDb, moved: string[], deps: StatusDeps): Promise<void> {
+async function settleStatuses(db: SqlDb, deps: StatusDeps): Promise<void> {
   const claims = await db.all(
-    `SELECT c.id, c.item_id, c.status, c.sort, s.url, s.trust_level, s.user_trusted
+    `SELECT c.id, c.status, c.sort, s.trust_level, s.user_trusted
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id
      WHERE s.product IS NULL AND s.url LIKE 'bbl:%'`, []);
   for (const c of claims) {
@@ -161,6 +174,6 @@ async function settleStatuses(db: SqlDb, moved: string[], deps: StatusDeps): Pro
     if (to) await setStatus(db, c.id as string, c.status as ClaimStatus, to, "source", deps);
   }
   await uncorroborate(db, deps);
-  const touched = claims.filter((c) => moved.includes(c.item_id as string) || (c.url as string).startsWith(MINE_SOURCE));
-  await corroborate(db, touched.map((c) => c.id as string), deps);
+  // Toutes les sources reconnues, pas seulement celles déplacées : un passage coupé doit pouvoir finir.
+  await corroborate(db, claims.map((c) => c.id as string), deps);
 }
