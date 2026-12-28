@@ -93,3 +93,18 @@ test("la migration 005 garde un refus par paire et l'efface avec sa compétence"
   db.exec("DELETE FROM skill WHERE id = 'b'");
   expect(db.prepare("SELECT count(*) AS n FROM skill_link_refused").get()).toEqual({ n: 0 });
 });
+
+test("la migration 006 garde une ligne par partie lue et l'efface avec son contenu", () => {
+  const db = new DatabaseSync(":memory:");
+  for (const f of ["001_init", "002_relevance_reason", "003_practice", "004_app_setting", "005_skill_link_refused", "006_item_part"]) db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8"));
+  db.exec(`PRAGMA foreign_keys = ON; INSERT INTO source (id, kind, trust_level) VALUES ('s','manual','C');
+    INSERT INTO knowledge_item (id, source_id, title, imported_at, text) VALUES ('i','s','T','2026-12-29','long')`);
+  const part = (start: number, end: number, state = "read") => db.exec(`INSERT INTO item_part VALUES ('i', ${start}, ${end}, '${state}', NULL)`);
+  part(0, 10);
+  part(10, 20, "failed");
+  expect(() => part(0, 5)).toThrow(/UNIQUE/);
+  expect(() => part(30, 30)).toThrow(/CHECK/);
+  expect(() => part(20, 30, "peut-être")).toThrow(/CHECK/);
+  db.exec("DELETE FROM knowledge_item WHERE id = 'i'");
+  expect(db.prepare("SELECT count(*) AS n FROM item_part").get()).toEqual({ n: 0 });
+});
