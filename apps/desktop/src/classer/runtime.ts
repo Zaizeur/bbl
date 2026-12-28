@@ -1,4 +1,4 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, rankWatch, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, watchSignals, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
@@ -33,7 +33,8 @@ export interface Classer {
   /** Relit une page déjà importée. */
   refresh(url: string): Promise<Submission>;
   /** Nouveautés des sources choisies ; rien n'est importé ni analysé. */
-  watch(sources: readonly WatchSource[]): Promise<WatchResult>;
+  /** « skip » : les adresses écartées, qui ne prennent la place de rien. */
+  watch(sources: readonly WatchSource[], skip?: ReadonlySet<string>): Promise<WatchResult>;
   /** Capture d'écran : découpée ici, transcrite par la file, puis importée comme un texte. */
   submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
@@ -250,11 +251,14 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       void kick();
       return result;
     },
-    watch: (sources) => runWatch(sources, {
-      fetch: platform.fetch, now: deps.now,
-      parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),
-      known: async (url) => Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
-    }),
+    watch: async (sources, skip) => {
+      const { items, errors } = await runWatch(sources, {
+        fetch: platform.fetch, now: deps.now,
+        parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),
+        known: async (url) => skip?.has(url) || Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
+      });
+      return { items: rankWatch(items, await watchSignals(platform.db)), errors };
+    },
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     submitImage: async (name, file) => {
       let images;
