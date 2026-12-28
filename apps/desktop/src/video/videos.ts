@@ -2,6 +2,7 @@ import { Course } from "../lesson/course";
 import { loadDossier } from "../lesson/dossier";
 import { isUnsafe, type LessonsDeps } from "../lesson/lessons";
 import { Project } from "../practice/project";
+import { updatedSince } from "../quiz/quiz";
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import { VIDEO_PROMPT_VERSION, VIDEO_SYSTEM_PROMPT } from "./prompt";
@@ -19,6 +20,8 @@ export interface VideoState {
   removed: number;
   /** Trop de scènes ont perdu leur preuve : il faut une autre vidéo. */
   expired: boolean;
+  /** Passages du cours mis à jour depuis cette vidéo. */
+  updated: number;
   /** Cours reçu d'une compétence fusionnée : à mettre à jour d'abord. */
   stale: boolean;
   /** Titre et site de chaque source. */
@@ -75,6 +78,7 @@ export function createVideos(deps: LessonsDeps): Videos {
       .some((t) => (JSON.parse(t.payload) as Payload).lessonId === lessonId);
 
   const write = async ({ lessonId, videoId }: Payload): Promise<HandlerResult> => {
+    const at = new Date().toISOString();
     const [row] = await db.all<{ skillId: string }>("SELECT skill_id AS skillId FROM lesson WHERE id = ?", [lessonId]);
     const lesson = row ? await latestLesson(row.skillId) : null;
     // Cours retiré, réécrit ou reçu d'une fusion entre-temps, ou tâche rejouée après une coupure : rien à payer.
@@ -100,7 +104,7 @@ export function createVideos(deps: LessonsDeps): Videos {
     }
     const { scenes, refusal } = checkVideo(res.value, lesson.course, dossier, project);
     if (refusal) return giveUp(refusal);
-    const video: Video = { id: videoId, promptVersion: VIDEO_PROMPT_VERSION, model: res.usage.model ?? route.model, scenes };
+    const video: Video = { id: videoId, promptVersion: VIDEO_PROMPT_VERSION, model: res.usage.model ?? route.model, scenes, at };
     await db.run("UPDATE lesson SET video_scenes = ? WHERE id = ?", [JSON.stringify(video), lessonId]);
     failures.delete(lessonId);
     return { status: "done" };
@@ -127,6 +131,7 @@ export function createVideos(deps: LessonsDeps): Videos {
       return {
         videoId: lesson.video?.id ?? null, scenes, removed: all.length - scenes.length, stale: lesson.stale, pending, sources,
         expired: lesson.video !== null && scenes.length < all.length * MIN_SAFE,
+        updated: lesson.video ? updatedSince(lesson.course, dossier, lesson.video.at) : 0,
         claimSources: Object.fromEntries(dossier.claims.map((c) => [c.id, sources[c.itemId] ?? ""])),
         toTest: dossier.claims.filter((c) => c.status === "to_test").map((c) => c.id),
         notice: pending ? deps.paused() : (failures.get(lesson.id) ?? null),

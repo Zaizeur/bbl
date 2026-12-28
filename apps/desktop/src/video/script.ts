@@ -28,7 +28,9 @@ export const Scene = z.object({
 export type Scene = z.infer<typeof Scene>;
 
 /** Format JSON de la colonne lesson.video_scenes. */
-export const Video = z.object({ id: z.string(), promptVersion: z.string(), model: z.string(), scenes: z.array(Scene).min(1) });
+export const Video = z.object({ id: z.string(), promptVersion: z.string(), model: z.string(), scenes: z.array(Scene).min(1),
+  /** Début de l'écriture : un passage mis à jour ensuite n'y est pas expliqué. */
+  at: z.string().optional() });
 export type Video = z.infer<typeof Video>;
 
 export type Look = "hidden" | "active" | "shown";
