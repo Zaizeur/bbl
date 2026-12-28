@@ -17,6 +17,6 @@ But : un texte de plus de 60 000 caractères était coupé à l'import ; les lon
   commence le reste, avec un bouton « Lire la suite (N analyses Claude) ». Il apparaît aussi sur les contenus coupés par une ancienne version.
 - Une réponse inexploitable ne bloque pas les autres parties : la sienne compte comme non lue et se relit par le même bouton.
 - Page relue : les passages inchangés ne repassent pas par Claude.
-- Juge de relations : 150 paires au plus par contenu, comme le maximum d'avant.
+- Juge de relations : 150 paires au plus par contenu (les plus proches), comme le maximum d'avant.
 - PDF : 500 pages au plus au lieu de 200 ; au-delà il est refusé avec un message, la fin n'est plus ignorée en silence.
 - Fichiers : packages/import (extractor/parts.ts, prompt.ts, run.ts, pipeline.ts), file d'attente, classer.ts, runtime.ts, InboxView.tsx.

@@ -13,6 +13,21 @@ const STOP = new Set("le la les un une des de du et ou en au aux est sont pour p
 /** Mots utiles d'une affirmation, pour mesurer un recouvrement. */
 export const bag = (t: string) => new Set(tokens(t).filter((w) => !STOP.has(w)));
 
+/** Part de mots communs, de 0 à 1. */
+export function overlap(a: Set<string>, b: Set<string>): number {
+  let inter = 0;
+  for (const w of a) if (b.has(w)) inter++;
+  return inter / (a.size + b.size - inter || 1);
+}
+
+/** Les `max` paires les plus proches, dans leur ordre d'origine : le même choix à chaque reprise. */
+export function closestPairs<P extends { old: { text: string }; fresh: { text: string } }>(pairs: P[], max: number): P[] {
+  if (pairs.length <= max) return pairs;
+  const near = new Map(pairs.map((p) => [p, overlap(bag(p.old.text), bag(p.fresh.text))]));
+  const kept = new Set([...pairs].sort((x, y) => near.get(y)! - near.get(x)!).slice(0, max));
+  return pairs.filter((p) => kept.has(p));
+}
+
 /**
  * Paires proches (code, gratuit) : autre contenu, recouvrement de mots suffisant, k meilleures.
  * Pas de filtre sur le produit : les noms varient (« Claude », « Claude Code », « Claude Opus 5.6 ») et le filtre
@@ -22,12 +37,7 @@ export function nearbyClaims(fresh: ClaimRef, known: ClaimRef[], k = 5, minJacca
   const a = bag(fresh.text);
   return known
     .filter((c) => c.itemId !== fresh.itemId)
-    .map((c) => {
-      const b = bag(c.text);
-      let inter = 0;
-      for (const w of a) if (b.has(w)) inter++;
-      return { c, j: inter / (a.size + b.size - inter || 1) };
-    })
+    .map((c) => ({ c, j: overlap(a, bag(c.text)) }))
     .filter((x) => x.j >= minJaccard)
     .sort((x, y) => y.j - x.j)
     .slice(0, k)

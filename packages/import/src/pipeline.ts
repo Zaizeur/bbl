@@ -117,13 +117,15 @@ async function readLong(row: Record<string, unknown>, deps: ClassifyDeps, limit:
   }
   const trust = trustOf(row);
   const output = { ...merged, claims: checkQuotes(text, merged.claims).kept };
-  if (again) output.typology = (row.typology as string) ?? output.typology;
+  // Suite d'une lecture, ou page relue dont une partie n'a pas changé : le début, déjà jugé, compte toujours.
+  const partial = again || parts.some((p) => p.state === "read" && !p.output);
+  if (partial) output.typology = (row.typology as string) ?? output.typology;
   // Une suite moins utile que le début ne fait pas baisser la note du contenu.
   const before = row.score as number | null;
   const score = relevanceScore(output, trust);
-  if (again && before !== null && before >= score) output.relevance = { ...output.relevance, why: (row.relevance_reason as string) ?? output.relevance.why };
+  if (partial && before !== null && before >= score) output.relevance = { ...output.relevance, why: (row.relevance_reason as string) ?? output.relevance.why };
   await saveExtraction(db, itemOf(row), {
-    ok: true, output, rejected: [], score: again && before !== null ? Math.max(before, score) : score, trust,
+    ok: true, output, rejected: [], score: partial && before !== null ? Math.max(before, score) : score, trust,
     usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, durationMs: 0 },
   }, deps, replaced);
   return null;

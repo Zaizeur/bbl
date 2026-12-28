@@ -1,7 +1,7 @@
 import type { BblEvents, ClaimStatus, LlmRoute, Provider } from "@bbl/contracts";
 import { bareQuote, normalizeForQuote } from "../extractor/quotes";
 import type { SqlDb } from "../repo";
-import { nearbyClaims, type ClaimRef } from "./candidates";
+import { closestPairs, nearbyClaims, type ClaimRef } from "./candidates";
 import { corroborate, SAME_MARK } from "./corroborate";
 import { judgePairs, type Judgement } from "./judge";
 import { decide, effectiveTrust, type Trust } from "./trust";
@@ -12,7 +12,7 @@ export interface StatusDeps {
   emit<K extends keyof BblEvents>(name: K, data: BblEvents[K]): void;
 }
 
-/** Paires comparées au plus pour un contenu : 5 par affirmation jusqu'à 30, puis moins, pour qu'une longue source ne lance pas des centaines d'appels. */
+/** Paires comparées au plus entre un contenu et les autres (un appel chacune) : une longue source en trouverait des centaines. */
 const MAX_PAIRS = 150;
 
 interface Row extends ClaimRef { status: ClaimStatus; date: string | null; published: boolean; trust: Trust }
@@ -87,8 +87,6 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
   const isStored = (p: Pair) => stored.has(`${p.fresh.id} ${p.old.id}`);
   const judge = (list: Pair[]) => judgePairs(list.filter((p) => !isStored(p)), deps);
 
-  const perClaim = Math.max(1, Math.min(5, Math.floor(MAX_PAIRS / (fresh.length || 1))));
-
   // Page modifiée : ce qu'elle ne dit plus, comparé à ce qu'elle dit maintenant (l'ordre est certain). Jugé en premier :
   // une redite est fusionnée avant que la nouvelle affirmation ait la moindre autre relation.
   const revisions = fresh.flatMap((f) => nearbyClaims({ ...f, itemId: "" }, gone).map((o) => ({ old: byId.get(o.id)!, fresh: f })));
@@ -102,10 +100,10 @@ export async function relateItemClaims(db: SqlDb, itemId: string,
     kept.add(oldId);
   }
 
-  const others: Pair[] = fresh.filter((f) => !merged.has(f.id)).flatMap((f) => nearbyClaims(f, known, perClaim).map((o) => {
+  const others: Pair[] = closestPairs(fresh.filter((f) => !merged.has(f.id)).flatMap((f) => nearbyClaims(f, known).map((o) => {
     const { earlier, later } = byDate(byId.get(o.id)!, f);
     return { old: earlier, fresh: later };
-  }));
+  })), MAX_PAIRS);
   const second = first.rateLimited ? { judged: [], failed: [], usage: [], rateLimited: first.rateLimited } : await judge(others);
   const pairs = [...revisions, ...others];
   const again = pairs.filter(isStored).map((p) => ({ newId: p.fresh.id, oldId: p.old.id, judgement: stored.get(`${p.fresh.id} ${p.old.id}`)! }));

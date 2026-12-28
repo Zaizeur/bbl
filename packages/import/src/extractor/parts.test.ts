@@ -182,10 +182,12 @@ describe("contenu long", () => {
     expect((await readText(t.db, item)).replace(/\s+/g, "")).toBe(before.replace(/\s+/g, ""));
     const after = `${before}\n\nLe paramètre numéro 999 vaut 1 jetons par défaut.`;
     t.sqlite.exec("DELETE FROM item_part");
-    t.sqlite.prepare("UPDATE knowledge_item SET text = ?, status = 'pending'").run(after);
+    t.sqlite.prepare("UPDATE knowledge_item SET text = ?, status = 'pending', score = 0.8, typology = 'prompting'").run(after);
     await t.run({ replaced: { text: before, claimIds: [] } as never });
     expect(t.calls).toHaveLength(4);
     expect(t.claims().at(-1)).toBe(999);
+    // Le début, inchangé, a déjà été jugé : sa note et sa typologie restent.
+    expect(t.item()).toMatchObject({ score: 0.8, typology: "prompting" });
     expect(t.claims().filter((n) => n === 1)).toHaveLength(1);
   });
 
@@ -211,6 +213,10 @@ describe("réunion des parties", () => {
       ["Le cache de prompt de Claude n'expire pas après 5 minutes", "it does not expire after 5 minutes"],
       ["Tout autre chose", "the cache expires after 5 minutes without a read"],
     ]))).toEqual([base, "Le cache de prompt de Claude expire après 60 minutes sans lecture", "Le cache de prompt de Claude n'expire pas après 5 minutes"]);
+  });
+  test("un mot qui commence comme une négation n'en est pas une", () => {
+    const words = "les longues données importées avant leur analyse par le modèle choisi";
+    expect(merged(out([[`L'outil nettoie ${words}`, "the tool cleans long imported data first"]]), out([[`L'outil ne nettoie pas ${words}`, "the tool does not clean them at all"]]))).toHaveLength(2);
   });
   test("deux affirmations d'une même partie peuvent partager leur citation", () => {
     expect(merged(out([["Entrée : 3 $", "3 $ in, 15 $ out"], ["Sortie : 15 $", "3 $ in, 15 $ out"]]))).toHaveLength(2);

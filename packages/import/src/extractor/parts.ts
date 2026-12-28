@@ -1,4 +1,4 @@
-import { bag } from "../relations/candidates";
+import { bag, overlap } from "../relations/candidates";
 import type { SqlDb } from "../repo";
 import { bareQuote } from "./quotes";
 import type { ExtractedClaim, ExtractorOutput } from "./schema";
@@ -89,7 +89,7 @@ export function alreadyRead(passage: string, before: string): boolean {
 
 type Known = Pick<ExtractedClaim, "text" | "quote">;
 
-const NEGATION = /(^|[^\p{L}])(ne|n['’]|pas|jamais|aucune?|sans|non)(?=$|[^\p{L}]|\p{L})/iu;
+const NEGATION = /(^|[^\p{L}])(n['’]|(ne|pas|jamais|aucune?|sans|non)(?!\p{L}))/iu;
 const figures = (s: string) => (s.match(/\d+(?:[.,]\d+)*/g) ?? []).sort().join(" ");
 const print = (c: Known) => ({ quote: bareQuote(c.quote), words: bag(c.text), figures: figures(c.text), not: NEGATION.test(c.text) });
 type Print = ReturnType<typeof print>;
@@ -98,9 +98,7 @@ type Print = ReturnType<typeof print>;
 function repeats(a: Print, b: Print): boolean {
   if (a.quote.includes(b.quote) || b.quote.includes(a.quote)) return true;
   if (a.figures !== b.figures || a.not !== b.not) return false;
-  let inter = 0;
-  for (const w of a.words) if (b.words.has(w)) inter++;
-  return inter / (a.words.size + b.words.size - inter || 1) >= 0.8;
+  return overlap(a.words, b.words) >= 0.8;
 }
 
 /**
