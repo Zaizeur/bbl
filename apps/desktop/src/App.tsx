@@ -1,4 +1,5 @@
 import type { UserProfile } from "@bbl/contracts";
+import { setLink, type LinkRelation } from "@bbl/import";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Capture, CaptureBookmark } from "./capture/Capture";
@@ -34,6 +35,7 @@ const defaultTree = async () => loadTree(await openAppDb());
 const treeEdit = {
   retire: async (id: string) => retireSkill(await openAppDb(), id),
   merge: async (from: string, into: string) => mergeSkill(await openAppDb(), from, into),
+  link: async (self: string, other: string, relation: LinkRelation | null) => setLink(await openAppDb(), self, other, relation),
 };
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);

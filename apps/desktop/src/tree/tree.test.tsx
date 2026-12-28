@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { DEMO_SKILLS, seedDemo } from "@bbl/demo";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { setLink } from "@bbl/import";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Db } from "../queue/task-queue";
 import { buildGraph } from "./layout";
@@ -138,7 +139,7 @@ test("l’écran demande confirmation avant de fusionner", async () => {
   const merge = vi.fn(async () => {});
   const tree = { ...demoTree(), demo: false };
   const load = vi.fn(async () => tree);
-  render(<TreeView load={load} Graph={() => <div />} edit={{ merge, retire: async () => {} }} />);
+  render(<TreeView load={load} Graph={() => <div />} edit={{ merge, retire: async () => {}, link: async () => {} }} />);
   const list = await screen.findByRole("region", { name: "Liste des compétences" });
   fireEvent.click(within(list).getByRole("button", { name: /Boucle d’agent/ }));
   const target = tree.skills.find((s) => s.title.startsWith("Sous-agents"))!;
@@ -203,4 +204,31 @@ test("une fusion qui bouclerait les prérequis est refusée sans rien changer", 
   await expect(mergeSkill(db, "a", "b")).rejects.toThrow("prérequis");
   await expect(mergeSkill(db, "b", "a")).rejects.toThrow("prérequis");
   expect(rows("SELECT * FROM skill_claim ORDER BY skill_id, claim_id")).toEqual(before);
+});
+
+test("les liens s'ajoutent, se corrigent et se retirent depuis la fiche", async () => {
+  const { sqlite, db } = database();
+  sqlite.exec("INSERT INTO skill (id, slug, title, typology, level) VALUES ('a','a','Alpha','t','beginner'), ('b','b','Beta','t','beginner')");
+  const rows = () => sqlite.prepare("SELECT from_id || type || to_id AS e FROM skill_edge").all().map((r) => r.e);
+  render(<TreeView load={() => loadTree(db)} Graph={() => null} edit={{
+    retire: async () => {}, merge: async () => {}, link: (self, other, relation) => setLink(db, self, other, relation),
+  }} />);
+  const list = await screen.findByRole("region", { name: "Liste des compétences" });
+  fireEvent.click(within(list).getByRole("button", { name: /Alpha/ }));
+  const detail = screen.getByRole("region", { name: "Compétence choisie" });
+
+  fireEvent.change(within(detail).getByLabelText("Relier à"), { target: { value: "b" } });
+  fireEvent.click(within(detail).getByRole("button", { name: "Ajouter le lien" }));
+  await within(detail).findByRole("button", { name: "Retirer le lien avec Beta" });
+  expect(rows()).toEqual(["bprerequisitea"]);
+
+  fireEvent.change(within(detail).getByLabelText("Relier à"), { target: { value: "b" } });
+  fireEvent.change(within(detail).getByLabelText("Cette autre compétence est"), { target: { value: "neighbor" } });
+  fireEvent.click(within(detail).getByRole("button", { name: "Corriger le lien" }));
+  await within(detail).findByText("Voisines");
+  expect(rows()).toEqual(["aneighborb"]);
+
+  fireEvent.click(within(detail).getByRole("button", { name: "Retirer le lien avec Beta" }));
+  await vi.waitFor(() => expect(within(detail).queryByText("Voisines")).toBeNull());
+  expect(rows()).toEqual([]);
 });
