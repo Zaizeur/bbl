@@ -90,6 +90,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
     setLinkError(null);
     try {
       await edit!.link(from, other, null);
+      finder?.drop(from, other);
     } catch (e) {
       setLinkError(e instanceof Error ? e.message : String(e));
     }
@@ -159,7 +160,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
                   {r.skills.map((s) => edit && !tree.demo && LINK_GROUPS.includes(r.title) ? (
                     <div key={s.id} className="flex items-center justify-between gap-2">
                       {button(s)}
-                      <button type="button" aria-label={`Retirer le lien avec ${s.title}`} title="Retirer ce lien"
+                      <button type="button" aria-label={`Retirer le lien avec ${s.title}`} title="Retirer ce lien (un import ne le remettra pas)"
                         onClick={() => void unlink(skill.id, s.id)} className="rounded-lg px-2 py-1 text-sm hover:bg-white/10">×</button>
                     </div>
                   ) : button(s))}

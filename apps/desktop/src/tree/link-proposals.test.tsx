@@ -15,17 +15,19 @@ const done = (...proposals: LinkProposal[]): LinkProposals => ({ status: "done",
 function setup(propose: () => Promise<LinkProposals>) {
   const tree: Tree = { demo: false, edges: [], skills: [skill("a", "Alpha"), skill("b", "Beta"), skill("c", "Gamma")] };
   const link = vi.fn(async (self: string, other: string, relation: string | null) => {
+    if (!relation) return void (tree.edges = []);
     tree.edges = [...tree.edges, relation === "neighbor" ? { fromId: self, toId: other, type: "neighbor" } : { fromId: other, toId: self, type: "prerequisite" }];
   });
-  const finder = createLinkFinder(propose);
+  const refuse = vi.fn(async () => {});
+  const finder = createLinkFinder(propose, refuse);
   const show = () => render(<TreeView load={async () => ({ ...tree })} Graph={() => null} finder={finder} edit={{ retire: async () => {}, merge: async () => {}, link }} />);
-  return { tree, link, finder, show };
+  return { tree, link, refuse, show };
 }
 const panel = () => screen.findByRole("region", { name: "Liens proposés" });
 
-test("rien sans clic ; ajouter pose le lien dans le bon sens, ignorer n'écrit rien", async () => {
+test("rien sans clic ; ajouter pose le lien dans le bon sens, ignorer retient le refus", async () => {
   const propose = vi.fn(async () => done(need, near));
-  const { link, show } = setup(propose);
+  const { link, refuse, show } = setup(propose);
   show();
   const p = within(await panel());
   expect(propose).not.toHaveBeenCalled();
@@ -36,12 +38,33 @@ test("rien sans clic ; ajouter pose le lien dans le bon sens, ignorer n'écrit r
   await vi.waitFor(() => expect(p.getAllByRole("listitem")).toHaveLength(1));
   expect(link.mock.calls).toEqual([["b", "a", "needed_first", false]]);
   fireEvent.click(p.getByRole("button", { name: "Ignorer le lien entre Beta et Gamma" }));
-  expect(p.queryAllByRole("listitem")).toHaveLength(0);
-  // Une proposition ignorée ne revient pas à la recherche suivante.
-  fireEvent.click(p.getByRole("button", { name: "Proposer les liens manquants" }));
-  await vi.waitFor(() => expect(propose).toHaveBeenCalledTimes(2));
   await p.findByText("Aucun lien à proposer.");
+  expect(refuse.mock.calls).toEqual([["b", "c"]]);
   expect(link).toHaveBeenCalledTimes(1);
+});
+
+test("un refus non enregistré garde la proposition et le dit", async () => {
+  const { refuse, show } = setup(async () => done(near));
+  refuse.mockRejectedValueOnce(new Error("base occupée"));
+  show();
+  const p = within(await panel());
+  fireEvent.click(p.getByRole("button", { name: "Proposer les liens manquants" }));
+  fireEvent.click(await p.findByRole("button", { name: /^Ignorer/ }));
+  expect((await p.findByRole("alert")).textContent).toBe("base occupée");
+  expect(p.getAllByRole("listitem")).toHaveLength(1);
+});
+
+test("ajouter une proposition puis retirer le lien ne la fait pas réapparaître", async () => {
+  const { show } = setup(async () => done(need));
+  show();
+  const p = within(await panel());
+  fireEvent.click(p.getByRole("button", { name: "Proposer les liens manquants" }));
+  fireEvent.click(await p.findByRole("button", { name: /^Ajouter/ }));
+  await p.findByText("Aucun lien à proposer.");
+  fireEvent.click(within(screen.getByRole("region", { name: "Liste des compétences" })).getByRole("button", { name: /Beta/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Retirer le lien avec Alpha" }));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Retirer le lien avec Alpha" })).toBeNull());
+  expect(p.queryAllByRole("listitem")).toHaveLength(0);
 });
 
 test("changer d'écran pendant la recherche ne perd ni ne refait l'appel", async () => {
