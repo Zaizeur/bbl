@@ -282,6 +282,16 @@ test("un fichier de la personne ne referme pas sa balise, un travail trop long n
   expect(buildReviewInput(project, d, { "a.md": "x".repeat(60_001) }, null)).toBeNull();
 });
 
+test("le Relecteur reçoit les fichiers de départ que le projet cite, et eux seuls", async () => {
+  const d = await dossier();
+  const { project } = checkProject(DRAFT, d);
+  const cites = (instruction: string) => buildReviewInput(
+    { ...project, testbed: "tickets", steps: [{ ...project.steps[0]!, instruction }], criteria: [] }, d, { "a.md": "texte" }, null)!;
+  expect(cites("Compare avec consigne-depart.md.")).toContain('<fichier_depart nom="consigne-depart.md">\nClasse chaque ticket');
+  expect(cites("Compare avec consigne-depart.md.")).not.toContain('<fichier_depart nom="tickets.csv">');
+  expect(cites("Écris un bilan.")).not.toContain("<fichier_depart");
+});
+
 test("du projet à la compétence validée : deux appels, mesures gardées", async () => {
   const { sqlite, practices, kick, calls, ready } = setup();
   await ready();
@@ -289,7 +299,7 @@ test("du projet à la compétence validée : deux appels, mesures gardées", asy
   expect((await practices.verify("effort")).flat().every((r) => r.ok)).toBe(true);
   await Promise.all([practices.requestReview("effort"), practices.requestReview("effort")]);
   await kick();
-  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@3"], ["reviewer", "reviewer@1"]]);
+  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@3"], ["reviewer", "reviewer@2"]]);
   expect(calls[1]!.input).toContain("Avant : 96 %");
   const state = (await practices.load("effort"))!;
   expect(state).toMatchObject({ pending: null, notice: null, run: { passed: true, score: 4.25 }, comparisons: [{ near: true, metrics: { after: { score: 1 } } }] });

@@ -10,6 +10,9 @@ export interface CaptureProps {
   links?: LinkSource;
 }
 
+/** Le temps de lire l'annonce la plus longue. */
+const NOTICE_MS = 10_000;
+
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 const supported = (f: File) => IMAGE_TYPES.includes(f.type) || isPdf(f);
@@ -153,6 +156,13 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     (opener.current.isConnected ? opener.current : trigger.current)?.focus();
     opener.current = null;
   }, [open]);
+
+  // L'annonce d'un import s'efface seule : sinon elle reste sur tous les écrans, par-dessus le lecteur vidéo.
+  useEffect(() => {
+    if (open || !message) return;
+    const timer = setTimeout(() => setMessage(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [open, message]);
 
   const cancel = () => {
     setOpen(false);

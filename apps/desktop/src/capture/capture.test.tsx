@@ -27,6 +27,28 @@ test("Ctrl+I ouvre la fenêtre ; « Importer » envoie, ferme et annonce le rés
   expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
 });
 
+test("l'annonce d'un import s'efface seule, pas un refus affiché dans la fenêtre", async () => {
+  vi.useFakeTimers();
+  try {
+    render(<Capture submit={ok("Lien ajouté.")} />);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.change(field(), { target: { value: "https://a.dev/x" } });
+    await act(async () => void fireEvent.click(importButton()));
+    expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+    render(<Capture submit={vi.fn(async () => ({ message: "Texte trop court.", accepted: false }))} />);
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    fireEvent.change(field(), { target: { value: "court" } });
+    await act(async () => void fireEvent.click(importButton()));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole("alert").textContent).toBe("Texte trop court.");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("coller hors d'un champ ouvre la fenêtre sans rien envoyer", async () => {
   const submit = ok("");
   const submitImage = ok("Image ajoutée.");
