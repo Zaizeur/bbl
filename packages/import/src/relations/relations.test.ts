@@ -134,13 +134,13 @@ describe("Juge de relations et journal des statuts", () => {
     expect(claim("c-new")).toMatchObject({ status: "current" });
   });
 
-  test("page officielle relue : ce qu'elle ne dit plus n'est pas daté de sa dernière version, donc ne rend rien obsolète", async () => {
-    const { sql, deps, claim, sqlite } = setup("A", "A", replaces, undefined, { newPublished: "2025-06-01T00:00:00Z" });
+  test.each(["A", "B"])("page officielle relue : ce qu'elle ne dit plus n'est pas daté de sa dernière version, donc ne rend rien obsolète (face à %s)", async (trust) => {
+    const { sql, deps, claim, sqlite } = setup("A", trust, replaces, undefined, { newPublished: "2025-06-01T00:00:00Z" });
     // « i-old », datée après « i-new », a été relue depuis : sa phrase n'y est plus.
     sqlite.exec("UPDATE knowledge_item SET text = 'La page parle maintenant d''autre chose.' WHERE id = 'i-old'");
     await relateItemClaims(sql, "i-new", deps);
-    expect(claim("c-new")).toMatchObject({ status: "current", superseded_by: null });
-    expect(claim("c-old")).toMatchObject({ status: "contested" });
+    expect(claim("c-new")).toEqual({ status: trust === "A" ? "current" : "contested", superseded_by: null });
+    expect(claim("c-old")).toMatchObject({ status: trust === "A" ? "contested" : "current" });
   });
 
   test("une source marquée fiable compte comme B : contre une C, les deux sont contestées", async () => {

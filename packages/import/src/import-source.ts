@@ -159,10 +159,10 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
     return { status: "error", message: "La page lue paraît incomplète : le texte déjà importé est gardé." };
   }
   if (normalizeForQuote(text) === normalizeForQuote(existing.text)) return { status: "unchanged", item: existing };
-  // Les nouveaux passages ne datent pas de la première version : sans date plus récente sur la page, elle devient inconnue,
+  // Les nouveaux passages ne datent pas de la première version : sans date plus récente sur la page, elle devient inconnue (et le reste),
   // sinon une affirmation plus ancienne qu'eux pourrait les rendre obsolètes.
   const date = found.extracted?.publishedAt ?? null;
-  const publishedAt = date && (!existing.publishedAt || date > existing.publishedAt) ? date : null;
+  const publishedAt = date && existing.publishedAt && date > existing.publishedAt ? date : null;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };

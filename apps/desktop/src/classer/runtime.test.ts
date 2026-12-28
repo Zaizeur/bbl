@@ -66,6 +66,9 @@ test("plusieurs liens, un par ligne, sont importés un par un", async () => {
     .toEqual([X, "https://blog.example.com/a", "https://blog.example.com/b"]);
   // Jamais le second lien pris pour le texte du post.
   expect(sqlite.prepare("SELECT count(*) AS n FROM knowledge_item").get()).toEqual({ n: 0 });
+  // Le même lien collé deux fois n'en fait qu'un ; les espaces autour ne comptent pas.
+  await api.submit(`${X}\n${X} `);
+  expect(sqlite.prepare("SELECT count(*) AS n FROM knowledge_item").get()).toEqual({ n: 0 });
   expect(await api.submit("https://blog.example.com/c\nhttps://youtu.be/abc")).toMatchObject({ accepted: false, message: expect.stringContaining("https://youtu.be/abc : ") });
 });
 

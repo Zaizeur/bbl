@@ -238,6 +238,10 @@ describe("page relue", () => {
     pages[URL_A] = { body: dated("Depuis la version 4, chacun garde aussi sa propre mémoire.", "2026-11-02T00:00:00.000Z") };
     await refresh();
     expect(published()).toEqual({ at: null });
+    // La même vieille date ne revient pas à la modification suivante.
+    pages[URL_A] = { body: dated("Depuis la version 5, chacun choisit son modèle et son effort.", "2026-11-02T00:00:00.000Z") };
+    expect((await refresh()).status).toBe("replaced");
+    expect(published()).toEqual({ at: null });
   });
 
   test("déplacée ou incomplète : le texte connu est gardé", async () => {

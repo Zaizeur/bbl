@@ -12,7 +12,7 @@ function setup(opts: { trustS?: string; domainS?: string; textS?: string } = {})
   const add = (id: string, trust: string, domain: string, date: string, status: string, text = "x") => {
     sqlite.prepare("INSERT INTO source (id, kind, domain, product, trust_level) VALUES (?, 'manual', ?, 'Claude', ?)").run(`s-${id}`, domain, trust);
     sqlite.prepare("INSERT INTO knowledge_item (id, source_id, canonical_url, title, published_at, imported_at, text) VALUES (?,?,?,?,?,?,?)")
-      .run(`i-${id}`, `s-${id}`, `https://${domain}/${id}`, `Titre ${id}`, date, date, text);
+      .run(`i-${id}`, `s-${id}`, `https://${domain}/${id}`, `Titre ${id}`, date, date, `${text} q`);
     sqlite.prepare("INSERT INTO claim (id, item_id, text, quote, sort, product, status) VALUES (?,?,?,'q','fact','Claude',?)")
       .run(id, `i-${id}`, `Affirmation ${id}`, status);
   };
