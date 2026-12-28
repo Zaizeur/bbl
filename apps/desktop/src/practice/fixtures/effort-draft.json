@@ -3,7 +3,7 @@
  "objective": "À la fin, tu sais choisir un niveau d'effort à partir d'une mesure, et non d'une impression.",
  "minutes": 50,
  "scenario": "Une petite boutique en ligne reçoit des centaines de messages par jour. Elle veut les trier avec Claude, au plus juste coût. Le tri semble simple : faut-il baisser l'effort pour aller plus vite, ou est-ce que ça casse les cas difficiles ? Tu vas répondre avec 12 tickets, dont plusieurs trompeurs.",
- "usesTestbed": true,
+ "testbed": "tickets",
  "starter": [],
  "steps": [
   {
