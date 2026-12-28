@@ -1,7 +1,8 @@
-import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
+import { arbitrate, canonicalUrl, isPastable, listConflicts, listChoices, rankWatch, runWatch, setPersonTrusted, sqlImportRepo, trustSource, untrustSource, verifyConflict, watchSignals, type Choice, type Conflict, type ImportInput, type ImportResult, type TrustedSource, type Verification, type WatchResult, type WatchSource } from "@bbl/import";
 import type { UserProfile } from "@bbl/contracts";
 import { invoke } from "@tauri-apps/api/core";
 import { openAppDb } from "../db/app-db";
+import { createKeep } from "../db/keep";
 import { createLessons, type Lessons } from "../lesson/lessons";
 import { createPractices, type Practices, type Workspace } from "../practice/practices";
 import { ClaudeCodeProvider, sqlTraceSink } from "../llm/claude-code-provider";
@@ -33,7 +34,8 @@ export interface Classer {
   /** Relit une page déjà importée. */
   refresh(url: string): Promise<Submission>;
   /** Nouveautés des sources choisies ; rien n'est importé ni analysé. */
-  watch(sources: readonly WatchSource[]): Promise<WatchResult>;
+  /** « skip » : les adresses écartées, qui ne prennent la place de rien. */
+  watch(sources: readonly WatchSource[], skip?: ReadonlySet<string>): Promise<WatchResult>;
   /** Capture d'écran : découpée ici, transcrite par la file, puis importée comme un texte. */
   submitImage(fileName: string, file: Blob): Promise<Submission>;
   /** Relance un lien abandonné ou une analyse en échec. */
@@ -50,7 +52,7 @@ export interface Classer {
   arbitrate(conflict: Conflict, choice: Choice): Promise<() => Promise<void>>;
   /** Cherche une source officielle qui tranche (un appel Claude avec accès au web, à la demande). */
   verify(conflict: Conflict): Promise<Verification>;
-  /** Réponses déjà obtenues, par paire, tant que l'app reste ouverte. */
+  /** Réponses déjà obtenues, par paire ; celles d'avant la fermeture sont reprises avec `conflicts`. */
   verification(conflict: Conflict): Verification | Promise<Verification> | undefined;
   applyVerification(conflict: Conflict, result: Verification): Promise<() => Promise<void>>;
   subscribe(listener: () => void): () => void;
@@ -74,6 +76,8 @@ export function resumeLabel(at: Date, now: Date): string {
   const time = at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   return at.toDateString() === now.toDateString() ? `à ${time}` : `${at.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à ${time}`;
 }
+
+const WEB_ANSWER_MS = 7 * 24 * 60 * 60_000;
 
 /** Assemble file, gestionnaires et exécution en série à partir des accès à la plateforme. */
 export function createClasser(platform: Platform, clock: { now(): number } = { now: () => Date.now() }) {
@@ -172,12 +176,24 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
   };
   const lessons = createLessons(teaching);
   const practices = createPractices({ ...teaching, workspace: platform.workspace, now: deps.now });
-  const quizzes = createQuizzes(teaching);
+  const keep = createKeep(platform.db);
+  const quizzes = createQuizzes({ ...teaching, keep });
   const videos = createVideos(teaching);
 
-  // Gardées hors de l'écran : changer d'écran ne doit ni perdre une réponse ni repayer l'appel.
+  // Gardées hors de l'écran et dans la base : ni changer d'écran ni fermer l'app ne fait repayer l'appel.
   const verifications = new Map<string, Verification | Promise<Verification>>();
   const pairKey = (c: Conflict) => `${c.old.id} ${c.fresh.id}`;
+  const verifKey = (c: Conflict) => `web.${pairKey(c)}`;
+  /** Reprend les réponses d'avant la fermeture ; au-delà d'une semaine, la page officielle a pu changer. */
+  const recall = async (conflicts: Conflict[]) => {
+    for (const c of conflicts) {
+      if (verifications.has(pairKey(c))) continue;
+      const saved = await keep.read<{ at: number; result: Verification }>(verifKey(c));
+      // Une demande lancée pendant la lecture l'emporte.
+      if (saved && clock.now() - saved.at < WEB_ANSWER_MS && !verifications.has(pairKey(c))) verifications.set(pairKey(c), saved.result);
+    }
+    return conflicts;
+  };
   const verify = async (c: Conflict): Promise<Verification> => {
     const route = resolveRoute(platform.settings(), "web_verifier");
     if (!route.enabled) return { status: "disabled" };
@@ -223,7 +239,7 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       failure = null;
       changed();
     },
-    conflicts: () => listConflicts(platform.db),
+    conflicts: async () => recall(await listConflicts(platform.db)),
     arbitrate: (c, choice) => arbitrate(platform.db, c.old.id, c.fresh.id, choice, deps),
     verification: (c) => verifications.get(pairKey(c)),
     verify: (c) => {
@@ -233,6 +249,8 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       if (open instanceof Promise) return open;
       const call = verify(c).then((result) => {
         verifications.set(key, result);
+        // Seules les réponses de Claude sont gardées : une panne ou une limite se réessaie.
+        if (result.status === "verified" || result.status === "inconclusive") keep.write(verifKey(c), { at: clock.now(), result });
         return result;
       });
       verifications.set(key, call);
@@ -250,11 +268,14 @@ export function createClasser(platform: Platform, clock: { now(): number } = { n
       void kick();
       return result;
     },
-    watch: (sources) => runWatch(sources, {
-      fetch: platform.fetch, now: deps.now,
-      parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),
-      known: async (url) => Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
-    }),
+    watch: async (sources, skip) => {
+      const { items, errors } = await runWatch(sources, {
+        fetch: platform.fetch, now: deps.now,
+        parseXml: (xml) => new DOMParser().parseFromString(xml, "application/xml"),
+        known: async (url) => skip?.has(url) || Boolean(await sqlImportRepo(platform.db).findItemByUrl(url)),
+      });
+      return { items: rankWatch(items, await watchSignals(platform.db)), errors };
+    },
     submitPdf: (fileName, data) => run({ kind: "pdf", fileName, data }),
     submitImage: async (name, file) => {
       let images;

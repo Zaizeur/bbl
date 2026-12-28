@@ -19,7 +19,7 @@ function setup() {
 }
 
 test("base vide : aucune alerte tirée de l'arbre de démonstration", async () => {
-  expect(await loadHome(setup().db)).toEqual({ alerts: [], imports: [] });
+  expect(await loadHome(setup().db)).toEqual({ alerts: [], imports: [], steps: [], hasSkills: false });
 });
 
 test("montre les compétences contestées, le panneau de révision et les imports", async () => {

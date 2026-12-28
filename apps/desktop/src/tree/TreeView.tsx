@@ -4,6 +4,7 @@ import { Diode, DIODE_META } from "../ui/Diode";
 import { GlassPanel } from "../ui/GlassPanel";
 import { EDGE_STYLE } from "./layout";
 import type { LinkFinder } from "./link-finder";
+import { pathTo } from "./path";
 import { LinkProposalsPanel } from "./LinkProposalsPanel";
 import { SkillActions, type SkillActionsProps } from "./SkillActions";
 import { LINK_GROUPS, SkillLinks, type SkillLinksProps } from "./SkillLinks";
@@ -78,6 +79,7 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
 
   const skill = tree.skills.find((s) => s.id === selected) ?? null;
   const typologies = [...new Set(tree.skills.map((s) => s.typology))];
+  const path = skill && !skill.acquired && !tree.demo ? pathTo(tree, skill.id) : [];
   const button = (s: TreeSkill) => (
     <button key={s.id} type="button" aria-pressed={s.id === selected} onClick={() => { setSelected(s.id); setLinkError(null); }}
       className={`flex items-center gap-2 rounded-lg px-2 py-1 text-left text-sm ${s.id === selected ? "bg-white/10" : "hover:bg-white/5"}`}>
@@ -156,6 +158,17 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
               )}
               {onOpenProject && !tree.demo && (
                 <button type="button" onClick={() => onOpenProject(skill.id)} className="self-start rounded-lg px-3 py-1.5 text-sm glass-2">Ouvrir le projet</button>
+              )}
+              {path.length > 0 && (
+                <div className="flex flex-col">
+                  <h3 className="text-xs font-semibold uppercase text-[var(--color-text-2)]">Chemin pour y arriver</h3>
+                  <ol aria-label="Chemin de prérequis" className="flex flex-col">
+                    {path.map((s, i) => (
+                      <li key={s.id} className="flex items-center gap-1 text-sm"><span aria-hidden>{i + 1}.</span>{button(s)}</li>
+                    ))}
+                  </ol>
+                  <p className="text-xs text-[var(--color-text-2)]">Puis celle-ci.</p>
+                </div>
               )}
               {relations(tree, skill.id).map((r) => (
                 <div key={r.title} className="flex flex-col">

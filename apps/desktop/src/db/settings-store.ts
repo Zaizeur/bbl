@@ -1,7 +1,7 @@
 import type { Db } from "../queue/task-queue";
 
 /** Réglages autrefois gardés seulement dans le localStorage de la webview. */
-export const SETTING_KEYS = ["bbl.onboarding.v1", "bbl.agent-settings.v1", "bbl.veille.v1", "bbl.updates.auto"];
+export const SETTING_KEYS = ["bbl.onboarding.v1", "bbl.agent-settings.v1", "bbl.veille.v1", "bbl.veille.ecartes.v1", "bbl.updates.auto"];
 
 let base: Db | null = null;
 let cache = new Map<string, string>();

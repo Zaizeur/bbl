@@ -26,6 +26,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
   const [searching, setSearching] = useState(known instanceof Promise);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [, setRestored] = useState(false);
   const shown = useRef(true);
   const search = async () => {
     setSearching(true);
@@ -40,6 +41,7 @@ export function LinkProposalsPanel({ tree, finder, link, reload }: LinkProposals
     shown.current = true;
     // Appel lancé avant un changement d'écran : on attend sa réponse, sans en refaire un.
     if (finder.current() instanceof Promise) void search();
+    else void finder.restore().then(() => shown.current && setRestored(true), () => {});
     return () => {
       shown.current = false;
     };

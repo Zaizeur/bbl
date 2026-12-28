@@ -1,3 +1,4 @@
+import type { Keep } from "../db/keep";
 import { Course } from "../lesson/course";
 import { loadDossier, type Dossier } from "../lesson/dossier";
 import type { LessonsDeps } from "../lesson/lessons";
@@ -82,6 +83,8 @@ export interface Quizzes {
   /** Réponses en cours, gardées quand on change d'écran. */
   draft(quizId: string): Answers;
   reasons(quizId: string): Reasons;
+  /** À appeler après chaque changement de `draft` ou `reasons` : la saisie survit à la fermeture. */
+  keep(quizId: string): void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -89,6 +92,13 @@ interface Payload {
   lessonId: string;
   quizId: string;
 }
+
+/** Saisie en cours d'un quiz. */
+interface Typed {
+  answers: Answers;
+  reasons?: Reasons;
+}
+const draftKey = (quizId: string) => `quiz.${quizId}`;
 
 /** Une ligne de quiz_attempt.answers. */
 interface AttemptAnswer extends PastQuestion {
@@ -144,7 +154,7 @@ const parse = <T,>(schema: { safeParse(v: unknown): { success: true; data: T } |
 };
 
 /** Branche la tâche « quiz » sur la file et rend l'accès de l'écran aux quiz. */
-export function createQuizzes(deps: LessonsDeps): Quizzes {
+export function createQuizzes(deps: LessonsDeps & { keep: Keep }): Quizzes {
   const { db } = deps;
   const failures = new Map<string, string>();
   const busy = new Set<string>();
@@ -238,6 +248,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       await settle(lesson, saved, score);
       drafts.delete(quizId);
       reasonDrafts.delete(quizId);
+      deps.keep.remove(draftKey(quizId));
     });
   };
 
@@ -355,6 +366,8 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
     }
     const { questions, refusal } = checkQuiz(res.value, lesson.course, dossier, deps.newId);
     if (refusal) return giveUp(refusal);
+    // Le quiz remplacé emporte ses réponses en cours.
+    if (lesson.quiz) deps.keep.remove(draftKey(lesson.quiz.id));
     const quiz: Quiz = { id: quizId, promptVersion: QUIZ_PROMPT_VERSION, model: res.usage.model ?? route.model, questions };
     await db.run("UPDATE lesson SET quiz = ? WHERE id = ?", [JSON.stringify(quiz), lessonId]);
     failures.delete(lessonId);
@@ -399,7 +412,8 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       const pending = await isPending(lesson.id);
       const grading = !attempt && (await isPending(lesson.id, "grade"));
       if (lesson.quiz && !attempt && !Object.keys(drafts.get(lesson.quiz.id) ?? {}).length) {
-        const saved = await sent(lesson.quiz.id);
+        // La saisie gardée est la plus récente ; sinon les réponses envoyées à corriger.
+        const saved = (await deps.keep.read<Typed>(draftKey(lesson.quiz.id))) ?? (await sent(lesson.quiz.id));
         if (saved) {
           drafts.set(lesson.quiz.id, { ...saved.answers });
           reasonDrafts.set(lesson.quiz.id, { ...saved.reasons });
@@ -475,6 +489,7 @@ export function createQuizzes(deps: LessonsDeps): Quizzes {
       await deps.queue.enqueue("grade", { lessonId: lesson.id, quizId, questionIds: questions.map((q) => q.id), answers, reasons } satisfies GradePayload);
       void deps.kick();
     }),
+    keep: (quizId) => deps.keep.write(draftKey(quizId), { answers: drafts.get(quizId) ?? {}, reasons: reasonDrafts.get(quizId) ?? {} } satisfies Typed),
     reasons: (quizId) => {
       if (!reasonDrafts.has(quizId)) reasonDrafts.set(quizId, {});
       return reasonDrafts.get(quizId)!;

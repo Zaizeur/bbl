@@ -18,7 +18,7 @@ export const COURSE: Course = {
 
 export function database() {
   const sqlite = new DatabaseSync(":memory:");
-  for (const m of ["001_init.sql", "002_relevance_reason.sql", "003_practice.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
+  for (const m of ["001_init.sql", "002_relevance_reason.sql", "003_practice.sql", "004_app_setting.sql"]) sqlite.exec(readFileSync(join(__dirname, "../../../../packages/contracts/migrations", m), "utf8"));
   const db: Db = {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),

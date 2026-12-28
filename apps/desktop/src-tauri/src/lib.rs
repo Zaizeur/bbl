@@ -1,8 +1,12 @@
+mod backup;
 mod claude;
 mod fetch;
 mod practice;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_sql::{Migration, MigrationKind};
 
 /// Version de l'app exposée à la webview (sert de test de fumée de l'IPC).
@@ -37,9 +41,14 @@ async fn llm_call(
 ) -> claude::LlmCallResult {
     let images = images.unwrap_or_default();
     let args = claude::LlmCallArgs { call_id, agent, route, system_prompt, input, json_schema, images, web_domains };
-    tauri::async_runtime::spawn_blocking(move || claude::call(args))
+    let result = tauri::async_runtime::spawn_blocking(move || claude::call(args))
         .await
-        .unwrap_or_else(|e| claude::LlmCallResult::Err { error: format!("cli_error: {e}"), resume_at: None })
+        .unwrap_or_else(|e| claude::LlmCallResult::Err { error: format!("cli_error: {e}"), resume_at: None });
+    // Fermeture en cours : répondre « annulé » ferait clore ou échouer la tâche. Restée « running », elle sera rejouée.
+    if claude::closing() {
+        std::future::pending::<()>().await;
+    }
+    result
 }
 
 /// Arrête un appel `llm_call` en cours (bouton Annuler, tâche retirée de la file).
@@ -62,6 +71,31 @@ fn updates_configured(app: tauri::AppHandle) -> bool {
 
 fn has_updater(config: &tauri::Config) -> bool {
     config.plugins.0.contains_key("updater")
+}
+
+/// Une seule question à la fois, même si la croix est cliquée deux fois.
+static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Fermer pendant que Claude travaille : la personne choisit, puis ses appels sont arrêtés proprement.
+fn ask_before_closing(window: tauri::Window) {
+    if ASKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = window.clone();
+    window
+        .dialog()
+        .message("Claude travaille encore. Si tu fermes maintenant, ce travail est perdu : les tâches en file seront refaites à la prochaine ouverture, sur ton abonnement.")
+        .title("Fermer BBL ?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Fermer quand même".into(), "Laisser Claude finir".into()))
+        .parent(&window)
+        .show(move |quit| {
+            ASKING.store(false, Ordering::SeqCst);
+            if quit {
+                claude::stop_all(Duration::from_secs(3));
+                let _ = app.destroy();
+            }
+        });
 }
 
 /// Base locale de l'app ; les migrations versionnées viennent de packages/contracts.
@@ -102,6 +136,11 @@ fn migrations() -> Vec<Migration> {
     ]
 }
 
+/// Numéro et SQL de chaque migration, pour vérifier une sauvegarde.
+fn scripts() -> Vec<(i64, &'static str)> {
+    migrations().iter().map(|m| (m.version, m.sql)).collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -114,15 +153,25 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
+        // Avant le plugin SQL : la restauration et la copie d'avant mise à jour se font base fermée.
+        .plugin(backup::plugin(migrations().len()))
         .plugin(tauri_plugin_sql::Builder::default().add_migrations(DB_URL, migrations()).build())
         // Utilisé par Rust seulement : aucune permission de dialogue n'est donnée à la webview.
-        .plugin(tauri_plugin_dialog::init());
+        .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if claude::busy() {
+                    api.prevent_close();
+                    ask_before_closing(window.clone());
+                }
+            }
+        });
     // Sans sa configuration, le plugin ferait échouer le lancement : il n'est chargé que s'il est configuré.
     if has_updater(context.config()) {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
-        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured, practice::practice_create, practice::practice_read, practice::practice_open])
+        .invoke_handler(tauri::generate_handler![app_version, claude_status, llm_call, llm_cancel, http_fetch, updates_configured, practice::practice_create, practice::practice_read, practice::practice_open, backup::sauvegarde_etat, backup::sauvegarde_exporter, backup::sauvegarde_choisir, backup::sauvegarde_confirmer])
         .run(context)
         .expect("échec du lancement de BBL");
 }
