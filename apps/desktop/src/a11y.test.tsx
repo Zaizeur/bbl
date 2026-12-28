@@ -99,7 +99,10 @@ test("la fenêtre de capture garde le focus, puis le rend", async () => {
   expect(document.activeElement).toBe(field);
   fireEvent.keyDown(field, { key: "Tab", shiftKey: true });
   expect(document.activeElement).toBe(cancel);
-  fireEvent.keyDown(cancel, { key: "Escape" });
+  cancel.blur();
+  fireEvent.keyDown(document.body, { key: "Tab" });
+  expect(document.activeElement).toBe(field);
+  fireEvent.keyDown(field, { key: "Escape" });
   expect(document.activeElement).toBe(settings);
 });
 

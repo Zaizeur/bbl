@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Submission } from "../classer/InboxView";
 import { BOOKMARKLET, parseCaptureLink, type LinkSource } from "./link";
 
@@ -24,11 +24,11 @@ function droppedText(data: DataTransfer): string {
 }
 
 /** Fenêtre modale : Tab et Maj+Tab tournent entre ses champs, sans passer dans l'écran derrière. */
-function keepFocusInside(e: ReactKeyboardEvent<HTMLElement>) {
-  if (e.key !== "Tab") return;
-  const items = e.currentTarget.querySelectorAll<HTMLElement>("textarea:not(:disabled), input:not(:disabled), button:not(:disabled)");
+function keepFocusInside(e: KeyboardEvent, dialog: HTMLElement) {
+  const items = dialog.querySelectorAll<HTMLElement>("textarea:not(:disabled), input:not(:disabled), button:not(:disabled)");
   const edge = items[e.shiftKey ? 0 : items.length - 1];
-  if (document.activeElement !== edge) return;
+  // Focus retombé sur la page (clic sur un texte, bouton désactivé pendant l'envoi) : on le ramène.
+  if (dialog.contains(document.activeElement) && document.activeElement !== edge) return;
   e.preventDefault();
   items[e.shiftKey ? items.length - 1 : 0]?.focus();
 }
@@ -48,6 +48,7 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
   /** Élément qui avait le focus avant la fenêtre : il le retrouve à la fermeture. */
   const opener = useRef<HTMLElement | null>(null);
@@ -79,6 +80,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     const onDragStart = () => void (internal = true);
     const onDragEnd = () => void (internal = false);
     const onKey = (e: KeyboardEvent) => {
+      // Sur `window` et non sur la fenêtre : la touche arrive même quand le focus n'y est plus.
+      if (e.key === "Tab" && dialog.current) keepFocusInside(e, dialog.current);
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         add("", []);
@@ -204,7 +207,7 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   }
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--veil)] p-4 pt-24">
-      <div role="dialog" aria-modal="true" aria-labelledby="capture-title" className="w-full max-w-xl" onKeyDown={keepFocusInside}>
+      <div role="dialog" aria-modal="true" aria-labelledby="capture-title" className="w-full max-w-xl" ref={dialog}>
       <form className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-[var(--color-bg-1)] p-6"
         onSubmit={(e) => {
           e.preventDefault();
