@@ -219,7 +219,7 @@ test("un contenu long est lu en plusieurs fois, puis sa suite à la demande", as
       skill: { existing: false, slug: "reglages", title: "Réglages", level: "beginner" }, relevance: { profile: 3, actionability: 3, why: "Utile" } } };
   }) as never;
   const { api, kick, sqlite } = setup(provider);
-  sqlite.exec(readFileSync(new URL("../../../../packages/contracts/migrations/005_skill_link_refused.sql", import.meta.url), "utf8"));
+  for (const m of ["003_practice", "005_skill_link_refused"]) sqlite.exec(readFileSync(new URL(`../../../../packages/contracts/migrations/${m}.sql`, import.meta.url), "utf8"));
   const text = Array.from({ length: 550 }, (_, n) => `Le réglage numéro ${n} vaut ${n * 3} jetons. ${"Suite du paragraphe sans intérêt. ".repeat(16)}`).join("\n\n");
   expect((await api.submit(text)).message).toBe("Importé : ce contenu est long, Claude va le lire en 10 fois.");
   await kick();
