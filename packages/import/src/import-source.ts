@@ -2,9 +2,10 @@ import { KnowledgeItem, type Source } from "@bbl/contracts";
 import { publisherFor } from "./catalog";
 import { normalizeForQuote } from "./extractor/quotes";
 import { personFor, personForHandle, type Person } from "./people";
+import { sourceIdentity, trustKey } from "./trust-choices";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, type Extracted } from "./extract";
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
-import { PERSON_SOURCE, type ImportRepo } from "./repo";
+import { UNKEYED_SOURCE, type ImportRepo } from "./repo";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, isThreadReaderLink, type UrlFormat } from "./url";
 
@@ -53,6 +54,8 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   let extracted: Extracted | null;
   // Seule une page récupérée par l'app peut désigner une personne du catalogue.
   let person: Person | null = null;
+  // Clé de confiance d'une page lue par l'app ; null pour un texte collé ou un fork.
+  let key: string | null = null;
   if (input.kind === "url") {
     try {
       url = canonicalUrl(input.url);
@@ -83,6 +86,8 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     // Le README d'un fork est écrit par les auteurs du dépôt d'origine.
     const fork = "fork" in found && found.fork === true;
     person = format === "x" ? (account ? personForHandle(account) : null) : fork ? null : personFor(url);
+    // Sur X, le compte est celui que X donne, jamais celui écrit dans le lien.
+    key = format === "x" ? (account ? trustKey(`https://x.com/${account}`) : null) : fork ? null : trustKey(url);
   } else if (input.kind === "pdf") {
     try {
       extracted = await deps.extractPdf(input.data, input.fileName);
@@ -123,7 +128,7 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   // SimHash peu fiable sur un texte court : un post avec un lien n'est dédoublonné que par son adresse.
   const near = (url || input.kind === "image") && extracted.text.length < MIN_TEXT_CHARS ? undefined
     : (await deps.repo.listSimhashes()).find((s) => hamming(s.simhash, hash) <= NEAR_DUPLICATE_BITS);
-  const source = await manualSource(url ? domainOf(url) : null, url, person, deps);
+  const source = await manualSource(url ? domainOf(url) : null, url, person, key, deps);
   const item = KnowledgeItem.parse({
     id: deps.newId(), sourceId: source.id, canonicalUrl: url, title: extracted.title, author: extracted.author,
     publishedAt: extracted.publishedAt, importedAt: deps.now(), text: extracted.text, summary: null, typology: null,
@@ -171,7 +176,7 @@ async function replaceWithThread(existing: KnowledgeItem, text: string, deps: Im
   }
   if (after.length <= before.length) return { status: "already_imported", item: existing };
   // Le texte devient celui que l'utilisateur colle : il perd le niveau « crédible » du post récupéré.
-  const source = await manualSource(domainOf(existing.canonicalUrl!), existing.canonicalUrl, null, deps);
+  const source = await manualSource(domainOf(existing.canonicalUrl!), existing.canonicalUrl, null, null, deps);
   const item: KnowledgeItem = { ...existing, sourceId: source.id, text, simhash: simhash(text), status: "pending" };
   await deps.repo.replaceItemText(existing, item);
   return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
@@ -203,17 +208,21 @@ async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: strin
 }
 
 /**
- * Source manuelle par domaine et par éditeur (deux organisations de github.com restent séparées) :
- * niveau A si le catalogue reconnaît l'éditeur, B pour une personne du catalogue (une source par personne), sinon C.
+ * Source manuelle par domaine, éditeur et identité : niveau A si le catalogue reconnaît l'éditeur, B pour une
+ * personne du catalogue non retirée, « fiable » si l'utilisateur l'a choisie (au moins B), sinon C.
  */
-async function manualSource(domain: string | null, url: string | null, person: Person | null, deps: ImportDeps): Promise<Source> {
+async function manualSource(domain: string | null, url: string | null, person: Person | null, key: string | null,
+  deps: ImportDeps): Promise<Source> {
   const product = (url && publisherFor(url)?.name) || null;
-  const personUrl = !product && person ? `${PERSON_SOURCE}${person.id}` : null;
-  const found = await deps.repo.findManualSource(domain, product, personUrl);
+  // Un texte collé ou sans adresse n'a pas de clé : il reste anonyme.
+  const identity = product ? { url: null, trustLevel: "A" as const, userTrusted: false }
+    : await sourceIdentity(person, key, (k) => deps.repo.findChoice(k));
+  const mark = identity.url ?? (!product && url ? UNKEYED_SOURCE : null);
+  const found = await deps.repo.findManualSource(domain, product, mark);
   if (found) return found;
   const source: Source = {
-    id: deps.newId(), kind: "manual", url: personUrl ?? (url ? new URL(url).origin : null), domain, product,
-    trustLevel: product ? "A" : personUrl ? "B" : "C", userTrusted: false,
+    id: deps.newId(), kind: "manual", url: mark ?? (url ? new URL(url).origin : null), domain, product,
+    trustLevel: identity.trustLevel, userTrusted: identity.userTrusted,
   };
   await deps.repo.insertSource(source);
   return source;
