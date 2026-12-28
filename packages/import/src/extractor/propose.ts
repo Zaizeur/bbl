@@ -107,14 +107,15 @@ export async function proposeLinks(db: SqlDb, deps: { provider: Provider; route:
   const route: LlmRoute = deps.route.model === "haiku" ? { ...deps.route, model: "sonnet" } : deps.route;
   const skills = (await db.all("SELECT id, slug, title, typology, level FROM skill ORDER BY slug", [])) as unknown as SkillInfo[];
   if (skills.length < 2) return { status: "done", proposals: [] };
-  const edges = (await db.all("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", [])) as unknown as SkillEdge[];
-  const refused = (await db.all("SELECT a_id AS aId, b_id AS bId FROM skill_link_refused", [])) as unknown as { aId: string; bId: string }[];
+  const edges = async () => (await db.all("SELECT from_id AS fromId, to_id AS toId, type FROM skill_edge", [])) as unknown as SkillEdge[];
   const res = await deps.provider.call({
     agent: "extractor", promptVersion: LINKS_PROMPT_VERSION, route,
-    systemPrompt: LINKS_SYSTEM_PROMPT, input: linksInput(skills, edges), schema: Answer, signal: deps.signal,
+    systemPrompt: LINKS_SYSTEM_PROMPT, input: linksInput(skills, await edges()), schema: Answer, signal: deps.signal,
   });
   if (!res.ok) {
     return res.error === "rate_limited" ? { status: "rate_limited", resumeAt: res.resumeAt } : { status: "error", message: res.message };
   }
-  return { status: "done", proposals: checkProposals(skills, edges, res.value.links, refused) };
+  // Lus après la réponse : un lien a pu être posé ou refusé pendant que Claude cherchait.
+  const refused = (await db.all("SELECT a_id AS aId, b_id AS bId FROM skill_link_refused", [])) as unknown as { aId: string; bId: string }[];
+  return { status: "done", proposals: checkProposals(skills, await edges(), res.value.links, refused) };
 }
