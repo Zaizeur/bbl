@@ -6,6 +6,7 @@ import { runAuthor } from "./author";
 import { followCards } from "../review/follow";
 import { isReplaceable, parseCourse, planUpdate, type Changes } from "./changes";
 import { Course, type Proof } from "./course";
+import { appendParts, narrowDossier, retireFigures } from "./extend";
 import { readImpact, type Impact } from "./impact";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
@@ -39,6 +40,8 @@ export interface Lessons {
   request(skillId: string): Promise<void>;
   /** Remplace les passages dépassés dans le cours en place : le quiz, la vidéo et la progression restent. Aucun appel à Claude. */
   update(skillId: string): Promise<void>;
+  /** Fait écrire par Claude une partie sur les points nouveaux et les schémas dépassés, ajoutée au cours en place. */
+  extend(skillId: string): Promise<void>;
   /** Garde le cours sans ses nouveautés : elles ne sont plus signalées. */
   dismiss(skillId: string): Promise<void>;
   subscribe(listener: () => void): () => void;
@@ -62,6 +65,8 @@ interface Payload {
   skillId: string;
   /** Choisi à la demande : une tâche rejouée reconnaît son cours, même renuméroté par une fusion de compétences. */
   lessonId: string;
+  /** Présent pour compléter un cours en place plutôt qu'en écrire un : l'identifiant de ce cours. */
+  extends?: string;
   /** Cours déjà payé dont la relecture reste à faire : gardé dans la tâche, l'app peut fermer. */
   draft?: Draft;
 }
@@ -95,12 +100,30 @@ export function createLessons(deps: LessonsDeps): Lessons {
     return { status: "done" };
   };
 
-  const write = async ({ skillId, lessonId, draft: saved }: Payload): Promise<HandlerResult> => {
+  const latest = async (skillId: string) => {
+    const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
+      "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+    const course = parseCourse(row?.course ?? null);
+    return row && course ? { id: row.id, course, seen: JSON.parse(row.claimIds) as string[], stale: row.stale === 1 } : null;
+  };
+  const toTeach = (plan: Changes) => [...new Set([...plan.fresh, ...plan.redraw].map((f) => f.id))];
+
+  const write = async ({ skillId, lessonId, extends: target, draft: saved }: Payload): Promise<HandlerResult> => {
     // Tâche rejouée après une coupure : le cours est déjà là.
     if ((await db.all("SELECT 1 FROM lesson WHERE id = ?", [lessonId])).length > 0) return { status: "done" };
+    /** Dossier à enseigner : entier, ou réduit aux points à ajouter. Null s'il n'y a plus rien à faire. */
+    const load = async (): Promise<Dossier | null> => {
+      const dossier = await loadDossier(db, skillId);
+      if (!target || !dossier) return dossier;
+      // Cours réécrit, fusionné, déjà complété ou points ignorés entre-temps : rien à payer.
+      const lesson = await latest(skillId);
+      if (!lesson || lesson.stale || lesson.id !== target) return null;
+      const ids = toTeach(await planUpdate(db, dossier, lesson.course, lesson.seen));
+      return ids.length > 0 ? narrowDossier(dossier, ids) : null;
+    };
     let draft = saved && Course.safeParse(saved.course).success ? saved : null;
     if (!draft) {
-      const dossier = await loadDossier(db, skillId);
+      const dossier = await load();
       if (!dossier) return { status: "done" };
       if (usableClaims(dossier).length === 0) return giveUp(skillId, "Aucune affirmation sûre à enseigner pour cette compétence.");
       const route = resolveRoute(deps.settings(), "author");
@@ -122,7 +145,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
     const route = resolveRoute(deps.settings(), "pedagogy_verifier");
     if (route.enabled) {
       // Relu avec les statuts du moment : une affirmation a pu être contestée pendant une pause.
-      const dossier = await loadDossier(db, skillId);
+      const dossier = await load();
       // Compétence supprimée pendant l'écriture : ni relecture à payer, ni cours à enregistrer.
       if (!dossier) return { status: "done" };
       const checked = await runVerifier(course, dossier, { provider: deps.provider, route });
@@ -134,7 +157,15 @@ export function createLessons(deps: LessonsDeps): Lessons {
       }
       // Toute autre panne : le cours déjà payé est gardé, et annoncé comme non relu.
     }
-    await db.run(
+    if (target) {
+      // Relu au dernier moment : des passages ont pu être remplacés pendant l'écriture.
+      const [lesson, dossier] = [await latest(skillId), await loadDossier(db, skillId)];
+      if (lesson && dossier && !lesson.stale && lesson.id === target) {
+        const { seen } = await planUpdate(db, dossier, lesson.course, lesson.seen);
+        await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?",
+          [JSON.stringify(appendParts(lesson.course, course, dossier, new Date().toISOString())), JSON.stringify([...new Set([...seen, ...draft.claimIds])]), target]);
+      }
+    } else await db.run(
       `INSERT INTO lesson (id, skill_id, version, course, claim_ids, prompt_version, model, stale)
        VALUES (?, ?, (SELECT COALESCE(MAX(version), 0) + 1 FROM lesson WHERE skill_id = ?), ?, ?, ?, ?, ?)`,
       [lessonId, skillId, skillId, JSON.stringify(course), JSON.stringify(draft.claimIds), draft.promptVersion, draft.model,
@@ -160,12 +191,6 @@ export function createLessons(deps: LessonsDeps): Lessons {
     (await db.all<{ payload: string }>("SELECT payload FROM task_queue WHERE kind = 'lesson' AND status IN ('queued','running','paused')", []))
       .some((t) => (JSON.parse(t.payload) as Payload).skillId === skillId);
 
-  const latest = async (skillId: string) => {
-    const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
-      "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
-    const course = parseCourse(row?.course ?? null);
-    return row && course ? { id: row.id, course, seen: JSON.parse(row.claimIds) as string[], stale: row.stale === 1 } : null;
-  };
   /** Un double clic ne doit rien faire deux fois. */
   const once = async (skillId: string, action: () => Promise<void>) => {
     if (requesting.has(skillId)) return;
@@ -190,7 +215,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
         dossier, course: lesson?.course ?? null, pending, stale: lesson?.stale ?? false,
         known: lesson && diagnostic?.lessonId === lesson.id ? diagnostic.known : [],
         changes: plan && plan.touched.length + plan.fresh.length + plan.cards > 0
-          ? { touched: plan.touched, fresh: plan.fresh, cards: plan.cards, impact: await readImpact(db, dossier, lesson!.id) }
+          ? { touched: plan.touched, fresh: plan.fresh, redraw: plan.redraw, cards: plan.cards, impact: await readImpact(db, dossier, lesson!.id) }
           : null,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };
@@ -212,12 +237,19 @@ export function createLessons(deps: LessonsDeps): Lessons {
       }
       deps.changed();
     }),
+    extend: (skillId) => once(skillId, async () => {
+      const lesson = await latest(skillId);
+      if (!lesson || lesson.stale || (await isPending(skillId))) return;
+      failures.delete(skillId);
+      await deps.queue.enqueue("lesson", { skillId, lessonId: deps.newId(), extends: lesson.id } satisfies Payload);
+      void deps.kick();
+    }),
     dismiss: (skillId) => once(skillId, async () => {
       const lesson = await latest(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson || !dossier) return;
       const { fresh, seen } = await planUpdate(db, dossier, lesson.course, lesson.seen);
-      await db.run("UPDATE lesson SET claim_ids = ? WHERE id = ?", [JSON.stringify([...seen, ...fresh.map((f) => f.id)]), lesson.id]);
+      await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?", [JSON.stringify(retireFigures(lesson.course, dossier)), JSON.stringify([...seen, ...fresh.map((f) => f.id)]), lesson.id]);
       deps.changed();
     }),
   };

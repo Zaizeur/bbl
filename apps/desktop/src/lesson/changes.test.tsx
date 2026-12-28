@@ -138,7 +138,7 @@ test("les révisions suivent : une carte sur la nouvelle version, due tout de su
   await addReviewCard(db, { skillId: "cache", question: JSON.stringify(question), grade: "good" }, long);
   claim("c9", "Le cache dure une heure.");
   replace("c2", "c9");
-  expect((await lessons.load("cache"))!.changes!.impact).toEqual({ questions: 0, scenes: 0, steps: 0, cards: 1 });
+  expect((await lessons.load("cache"))!.changes!).toMatchObject({ cards: 1, impact: { questions: 0, scenes: 0, steps: 0 } });
   expect(await loadReview(db)).toMatchObject({ due: [], skipped: 1 });
   await lessons.update("cache");
   sqlite.exec("UPDATE lesson SET course = '" + JSON.stringify(COURSE).replace(/'/g, "''") + "'");

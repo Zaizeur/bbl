@@ -79,7 +79,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
         {p.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs">Non confirmé par tes sources</span>}
         {!p.doubt && refs.of(p).length === 0 && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs text-[var(--color-text-2)]">Sans source</span>}
       </p>
-      {p.at && (
+      {p.at && p.was !== undefined && (
         <p className="text-xs text-[var(--color-text-2)]">
           Mis à jour le {date(p.at)}.{p.was && <> Avant : <s>{p.was.text}</s></>}
         </p>
@@ -112,9 +112,10 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
       <Section title="Le concept">
         {course.concept.map((c) => {
           if (c.passages.every((p) => p.merged && isUnsafe(p, d))) return null;
+          // Une partie entièrement remplacée perd son analogie : elle illustrait l'ancien savoir.
           const body = (
             <>
-              {c.analogy && c.passages.some((p) => !isUnsafe(p, d)) && (
+              {c.analogy && c.passages.some((p) => !isUnsafe(p, d) && !p.was) && (
                 <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
                   <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
                   <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>
@@ -132,7 +133,7 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
             </details>
           ) : (
             <div key={c.heading} className="mb-4 flex flex-col gap-4">
-              <h3 className="font-semibold">{c.heading}</h3>
+              <h3 className="font-semibold">{c.heading}{c.at && <span className="ml-2 rounded-full border border-white/20 px-2 py-0.5 text-xs font-normal">Ajouté le {date(c.at)}</span>}</h3>
               {body}
             </div>
           );
@@ -208,7 +209,7 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: Le
   }, [lessons, skillId]);
 
   const [updating, setUpdating] = useState(false);
-  const amend = async (id: string, action: "update" | "dismiss") => {
+  const amend = async (id: string, action: "update" | "extend" | "dismiss") => {
     setUpdating(true);
     try {
       await lessons[action](id);
@@ -248,7 +249,7 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: Le
         </label>
         {skillId && state && (
           <>
-            {state.pending && <p role="status" className="text-sm">Cours en préparation : tu peux continuer à utiliser l’app.</p>}
+            {state.pending && <p role="status" className="text-sm">{state.course ? "Mise à jour du cours en préparation" : "Cours en préparation"} : tu peux continuer à utiliser l’app.</p>}
             {state.notice && <p role="alert" className="text-sm">{state.notice}</p>}
             {state.stale && <p role="status" className="text-sm">Ce cours vient d’une compétence fusionnée : il ne couvre pas tout ce que celle-ci contient.</p>}
             {state.course && <p className="text-xs text-[var(--color-text-2)]">Cours écrit par une IA à partir de tes sources. Les numéros renvoient aux extraits d’origine.</p>}
@@ -266,7 +267,7 @@ export function LessonView({ lessons, skillId, onSelect, diagnostic, video }: Le
       </GlassPanel>
       {skillId && state?.course && state.changes && !state.stale && (
         <ChangesPanel key={`ChangesPanel-${skillId}`} changes={state.changes} busy={updating || state.pending}
-          onUpdate={() => void amend(skillId, "update")} onDismiss={() => void amend(skillId, "dismiss")} />
+          onUpdate={() => void amend(skillId, "update")} onExtend={() => void amend(skillId, "extend")} onDismiss={() => void amend(skillId, "dismiss")} />
       )}
       {state?.course && diagnostic}
       {state?.course && video}
