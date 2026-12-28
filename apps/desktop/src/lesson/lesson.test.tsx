@@ -9,7 +9,7 @@ import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { checkCourse, numbersIn, withoutKnownVersions } from "./author";
 import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
-import { buildAuthorInput, loadDossier, overlaps, shareChars } from "./dossier";
+import { buildAuthorInput, loadDossier, overlaps, shareChars, usableClaims, type Dossier } from "./dossier";
 import { isUnsafe } from "./lessons";
 import { FigureView } from "./FigureView";
 import { applyFindings, buildVerifierInput } from "./verify";
@@ -101,6 +101,18 @@ test("le dossier numérote les affirmations sûres et sépare les points à ne p
 test("les sources longues se partagent la place, les courtes restent entières", () => {
   expect(shareChars([100, 10, 100], 110)).toEqual([50, 10, 50]);
   expect(shareChars([5, 5], 100)).toEqual([5, 5]);
+});
+
+test("au-delà du plafond, chaque source garde une part d'affirmations, prises du début à la fin", () => {
+  const claims = [["longue", 100], ["courte", 5], ["moyenne", 40]].flatMap(([itemId, n]) =>
+    Array.from({ length: n as number }, (_, i) => ({ id: `${itemId}-${i}`, itemId, status: "current" })));
+  const kept = usableClaims({ claims } as unknown as Dossier).map((c) => c.id);
+  const of = (s: string) => kept.filter((id) => id.startsWith(s));
+  expect([of("longue").length, of("courte").length, of("moyenne").length]).toEqual([28, 5, 27]);
+  expect(of("longue").at(-1)).toBe("longue-96");
+  expect(new Set(kept).size).toBe(60);
+  const few = claims.slice(100);
+  expect(usableClaims({ claims: few } as unknown as Dossier)).toEqual(few);
 });
 
 test("deux extraits se recoupent par inclusion ou par huit mots de suite", () => {
