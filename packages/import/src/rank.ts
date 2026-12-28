@@ -99,9 +99,14 @@ export function rankWatch(items: readonly WatchItem[], signals: WatchSignals): R
     .sort((a, b) => b.points - a.points || b.item.publishedAt.localeCompare(a.item.publishedAt));
   const out: RankedWatchItem[] = [];
   for (const { item, reasons } of scored) {
-    const first = out.find((o) => sameNews(o, item));
-    if (first) first.also.push(item);
-    else out.push({ ...item, reasons, also: [] });
+    const at = out.findIndex((o) => sameNews(o, item));
+    const head = out[at];
+    if (!head) out.push({ ...item, reasons, also: [] });
+    // L'annonce officielle tient la ligne, même si une reprise a autant ou plus de points.
+    else if (publisherFor(item.url) && !publisherFor(head.url)) {
+      const { reasons: _, also, ...repost } = head;
+      out[at] = { ...item, reasons, also: [repost, ...also] };
+    } else head.also.push(item);
   }
   return out;
 }

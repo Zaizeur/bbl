@@ -45,6 +45,14 @@ test("une même annonce est regroupée sous la source officielle ; les versions 
   ]);
 });
 
+test("une reprise plus récente d'une source de confiance ne passe pas devant l'annonce officielle", () => {
+  const [head] = rankWatch([
+    item("Claude Opus 5.5", "https://fiable.fr/opus", "Fiable", 22),
+    item("Introducing Claude Opus 5.5", "https://anthropic.com/news/opus", "Anthropic", 21),
+  ], signals({ trustedKeys: new Set(["fiable.fr"]) }));
+  expect([head!.url, head!.reasons, head!.also.map((o) => o.source)]).toEqual(["https://anthropic.com/news/opus", ["Source officielle : Anthropic"], ["Fiable"]]);
+});
+
 test("les repères viennent de la base : compétences et leurs produits, profil", async () => {
   const sqlite = new DatabaseSync(":memory:");
   for (const f of ["001_init", "002_relevance_reason"]) sqlite.exec(readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8"));
