@@ -19,7 +19,7 @@ export const HELD_FILE = "regles.md";
 /** Banc d'essai : le même matériel pour toutes les compétences qu'il sert, pour comparer les techniques. */
 export interface Bench {
   /** Valeur de practice_project.testbed. */
-  id: "tickets" | "documents";
+  id: "tickets" | "documents" | "agent";
   /** Écrits dans le dossier du projet. Leurs chemins sont aussi listés dans `practice.rs`. */
   files: Files;
   /** Ce que le Concepteur sait du banc. */

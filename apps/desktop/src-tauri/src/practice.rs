@@ -16,8 +16,9 @@ const MAX_FILES: usize = 30;
 const READABLE: [&str; 17] =
     ["md", "txt", "csv", "json", "jsonl", "yaml", "yml", "toml", "ts", "tsx", "js", "mjs", "py", "html", "css", "sh", "ps1"];
 /// Fichiers des bancs d'essai, écrits par l'app.
-const TESTBED: [&str; 11] = [
+const TESTBED: [&str; 14] = [
     "tickets.csv", "regles.md", "consigne-depart.md", "questions.csv",
+    "demandes.csv", "commandes.csv", "outils.md",
     "documents/d1-tarifs-2025.md", "documents/d2-tarifs-2026.md", "documents/d3-conditions.md", "documents/d4-adhesion.md",
     "documents/d5-note-equipe.md", "documents/d6-boutique.md", "documents/d7-message-client.md",
 ];

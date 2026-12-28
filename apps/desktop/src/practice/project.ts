@@ -31,7 +31,7 @@ const Shape = z.object({
   reference: z.array(TextFile).min(1).max(8),
 });
 
-const Testbed = z.enum(["tickets", "documents"]).nullable();
+const Testbed = z.enum(["tickets", "documents", "agent"]).nullable();
 
 /** Le projet tel que le Concepteur le rend : ses preuves et ses vérifications sont encore à contrôler. */
 export const ProjectDraft = Shape.extend({

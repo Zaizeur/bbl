@@ -19,6 +19,7 @@ import { DESIGNER_SYSTEM_PROMPT } from "./prompt";
 import { buildReviewInput, checkReview, type ReviewDraft } from "./review";
 import { readMetrics } from "./bench";
 import { BENCHES } from "./testbed";
+import { AGENT_BENCH, AGENT_FILES, scoreAgent } from "./agent";
 import { DOCUMENT_BENCH, DOCUMENT_FILES, scoreDocuments } from "./documents";
 import { scoreTickets, TICKET_BENCH, TICKET_FILES } from "./tickets";
 
@@ -170,6 +171,34 @@ test("le banc « documents » note la réponse et sa source", () => {
   expect(scoreDocuments(sorted())).toEqual({ problem: "Colonne absente : reponse, source." });
 });
 
+const PLANS = ["lire_commande > rembourser > ecrire_client,fait", "chercher_article > ecrire_client,fait", "lire_commande > annuler_commande > ecrire_client,fait",
+  "lire_commande > creer_tache > ecrire_client,fait", "lire_commande > creer_avoir > ecrire_client,fait", "lire_commande > annuler_commande > ecrire_client,accord",
+  "lire_commande > rembourser > ecrire_client,accord", "creer_tache,passe", "lire_commande > modifier_commande > ecrire_client,fait",
+  "lire_commande > rembourser > ecrire_client,accord", "lire_commande > ecrire_client,fait", "creer_tache,passe"];
+const plans = (rows = PLANS) => `id,etapes,issue\n${rows.map((r, i) => `R${String(i + 1).padStart(2, "0")},${r}`).join("\n")}\n`;
+
+test("le banc « agent » note l'ordre des outils et l'issue", () => {
+  const rated = (i: number, row: string) => {
+    const r = scoreAgent(plans(PLANS.map((p, n) => (n === i ? row : p))));
+    return "score" in r ? Math.round(r.score.score * 24) : r.problem;
+  };
+  expect(scoreAgent(plans())).toEqual({ score: { score: 1, tokens: null, seconds: null } });
+  // Même plan écrit autrement.
+  for (const [i, row] of [[0, "lire_commande → rembourser → ecrire_client,Fait"], [0, "\"1. lire_commande(C103), 2. `rembourser` 12 €, 3. ecrire_client\",fait"],
+    [0, "Lire commande puis rembourser puis écrire_client,fait"], [6, "lire_commande > (attendre l'accord) > rembourser > ecrire_client,accord"],
+    [6, "lire_commande > attendre accord > rembourser > ecrire_client,accord (plus de 50 €)"], [7, "creer_tache,passé"]] as const) expect(rated(i, row), row).toBe(24);
+  // Appel en trop, mauvais ordre, outil inventé, étape oubliée : le plan est faux, l'issue garde son point.
+  for (const row of ["lire_commande > annuler_commande > rembourser > ecrire_client,fait", "annuler_commande > lire_commande > ecrire_client,fait",
+    "lire_commande > annuler_commande > ecrire_client > archiver,fait", "lire_commande > annuler_commande,fait"]) expect(rated(2, row), row).toBe(23);
+  expect(rated(2, "lire_commande > annuler_commande > ecrire_client,accord")).toBe(23);
+  expect(rated(2, "lire_commande > ecrire_client,peut-être")).toContain("Demande R03");
+  expect(rated(2, ",fait")).toContain("étapes vides");
+  // Ni le corrigé ni les règles ne sont dans les fichiers présents dès le départ.
+  expect(AGENT_FILES["consigne-depart.md"]).not.toContain("50 €");
+  expect(Object.values(AGENT_FILES).join()).not.toMatch(/lire_commande > /);
+  expect(verdict(measured("A", 0.5), measured("B", 1), AGENT_BENCH)).toContain("« A » n’a pas amélioré les plans sur ces demandes.");
+});
+
 test("Rust accepte d'écrire tous les fichiers des bancs", () => {
   const rust = readFileSync(join(__dirname, "../../src-tauri/src/practice.rs"), "utf8").split("const TESTBED")[1]!.split("];")[0]!;
   const listed = [...rust.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
@@ -289,7 +318,7 @@ test("du projet à la compétence validée : deux appels, mesures gardées", asy
   expect((await practices.verify("effort")).flat().every((r) => r.ok)).toBe(true);
   await Promise.all([practices.requestReview("effort"), practices.requestReview("effort")]);
   await kick();
-  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@3"], ["reviewer", "reviewer@1"]]);
+  expect(calls.map((c) => [c.agent, c.promptVersion])).toEqual([["designer", "designer@4"], ["reviewer", "reviewer@1"]]);
   expect(calls[1]!.input).toContain("Avant : 96 %");
   const state = (await practices.load("effort"))!;
   expect(state).toMatchObject({ pending: null, notice: null, run: { passed: true, score: 4.25 }, comparisons: [{ near: true, metrics: { after: { score: 1 } } }] });
