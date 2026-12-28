@@ -35,7 +35,7 @@ test("l'entrée donne une ligne par compétence et les liens déjà posés", () 
 
 test("un appel, sans rien écrire ; désactivé ou limité, il le dit", async () => {
   const written: string[] = [];
-  const db: SqlDb = { all: async (sql) => (sql.includes("skill_edge") ? [] : (skills as unknown as Record<string, unknown>[])), run: async (sql) => void written.push(sql) };
+  const db: SqlDb = { all: async (sql) => (sql.includes("skill_edge") ? [] : sql.includes("refused") ? [{ aId: "B", bId: "C" }] : (skills as unknown as Record<string, unknown>[])), run: async (sql) => void written.push(sql) };
   const calls: string[] = [];
   const provider = (result: unknown) => ({
     call: async <T,>(req: LlmRequest<T>) => {
@@ -44,7 +44,7 @@ test("un appel, sans rien écrire ; désactivé ou limité, il le dit", async ()
     },
   }) as Provider;
   const route = { model: "sonnet", effort: "medium", enabled: true } as const;
-  const res = await proposeLinks(db, { provider: provider({ ok: true, value: { links: [need("a", "b")] } }), route });
+  const res = await proposeLinks(db, { provider: provider({ ok: true, value: { links: [need("c", "b"), need("a", "b")] } }), route });
   expect(res).toEqual({ status: "done", proposals: [{ fromId: "A", toId: "B", type: "prerequisite", why: "parce que" }] });
   expect(await proposeLinks(db, { provider: provider({ ok: false, error: "rate_limited", message: "x", resumeAt: "t" }), route: { ...route, model: "haiku" } })).toEqual({ status: "rate_limited", resumeAt: "t" });
   expect(calls).toEqual(["extractor links@1 sonnet", "extractor links@1 sonnet"]);

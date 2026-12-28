@@ -1,5 +1,5 @@
 import type { UserProfile } from "@bbl/contracts";
-import { proposeLinks, setLink, type LinkRelation } from "@bbl/import";
+import { proposeLinks, refuseLink, setLink, type LinkRelation } from "@bbl/import";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { Capture, CaptureBookmark } from "./capture/Capture";
@@ -44,7 +44,7 @@ const linkFinder = createLinkFinder(async () => {
   const db = await openAppDb();
   const provider = new ClaudeCodeProvider(invoke as never, sqlTraceSink(db.run));
   return proposeLinks(db, { provider, route: resolveRoute(loadSettings(), "extractor") });
-});
+}, async (one, other) => refuseLink(await openAppDb(), one, other));
 const defaultHome = async () => loadHome(await openAppDb());
 const reviews = createReviews(openAppDb);
 const defaultSaveProfile = async (profile: UserProfile) => syncProfile(await openAppDb(), profile);

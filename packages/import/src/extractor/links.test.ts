@@ -8,7 +8,7 @@ let sqlite: DatabaseSync;
 let db: SqlDb;
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync(new URL("../../../contracts/migrations/001_init.sql", import.meta.url), "utf8"));
+  for (const m of ["001_init", "005_skill_link_refused"]) sqlite.exec(readFileSync(new URL(`../../../contracts/migrations/${m}.sql`, import.meta.url), "utf8"));
   db = {
     all: async (sql, params) => sqlite.prepare(sql).all(...(params as never[])) as Record<string, unknown>[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...(params as never[])),
@@ -71,6 +71,18 @@ describe("setLink", () => {
     expect(edges()).toEqual(["AprerequisiteB", "Avariant_ofB"]);
     await setLink(db, "A", "B", null);
     expect(edges()).toEqual(["Avariant_ofB"]);
+  });
+
+  test("un lien retiré ne revient pas par un import, sauf si on le repose à la main", async () => {
+    await setLink(db, "B", "A", "needed_first");
+    await setLink(db, "B", "A", null);
+    await linkSkill(db, "a", [unlocks("b"), near("c")]);
+    await linkSkill(db, "b", [near("a")]);
+    expect(edges()).toEqual(["AneighborC"]);
+    await setLink(db, "A", "B", "neighbor");
+    sqlite.exec("DELETE FROM skill_edge");
+    await linkSkill(db, "b", [near("a")]);
+    expect(edges()).toEqual(["BneighborA"]);
   });
 
   test("sans remplacement, garde le lien déjà là", async () => {

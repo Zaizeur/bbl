@@ -20,6 +20,7 @@ function database() {
   sqlite.exec(migration("001_init.sql"));
   sqlite.exec(migration("002_relevance_reason.sql"));
   sqlite.exec(migration("003_practice.sql"));
+  sqlite.exec(migration("005_skill_link_refused.sql"));
   const db: Db = {
     all: async <T,>(sql: string, params: (string | number | null)[]) => sqlite.prepare(sql).all(...params) as T[],
     run: async (sql, params) => void sqlite.prepare(sql).run(...params),
