@@ -17,7 +17,7 @@ export function wrapDb(handle: SqlHandle): Db {
 }
 
 /** Numéro de la dernière migration de cette version (un test le compare aux fichiers). */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export class NewerDatabaseError extends Error {
   override name = "NewerDatabaseError";
