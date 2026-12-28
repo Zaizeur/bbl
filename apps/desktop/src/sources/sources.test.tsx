@@ -23,3 +23,21 @@ test("chaque personne a sa fiche, avec sa justification et la page qui la prouve
   expect(screen.getByText("Créateur de Claude Code.")).toBeTruthy();
   expect(screen.getByText("https://simonwillison.net/about")).toBeTruthy();
 });
+
+test("ajouter une source fiable et retirer une personne dit ce qui a été reclassé", async () => {
+  const calls: unknown[][] = [];
+  const trust = {
+    list: async () => ({ trusted: [{ key: "exemple.dev", name: "Ada" }], removedPeople: ["simon-willison"] }),
+    add: async (...a: unknown[]) => (calls.push(["add", ...a]), 2),
+    remove: async (key: string) => (calls.push(["remove", key]), 0),
+    person: async (...a: unknown[]) => (calls.push(["person", ...a]), 1),
+  };
+  render(<SourcesView trust={trust} />);
+  expect(await screen.findByText("Ada : exemple.dev")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Adresse du site ou du compte"), { target: { value: "github.com/ada" } });
+  fireEvent.click(screen.getByRole("button", { name: "Juger fiable" }));
+  expect(await screen.findByText("Choix enregistré : 2 contenus reclassés.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Remettre Simon Willison", hidden: true }));
+  expect(await screen.findByText("Choix enregistré : 1 contenu reclassé.")).toBeTruthy();
+  expect(calls).toEqual([["add", "github.com/ada", ""], ["person", "simon-willison", true]]);
+});

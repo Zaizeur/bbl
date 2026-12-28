@@ -45,6 +45,7 @@ test("la boîte de réception affiche les imports de la chaîne", async () => {
   const practices = { skills: async () => [], load: async () => null, request: async () => {}, createFolder: async () => false, openFolder: async () => {}, verify: async () => [], requestReview: async () => {}, subscribe: () => () => {} };
   const lessons = { skills: async () => [], load: async () => null, request: async () => {}, subscribe: () => () => {} };
   const classer = async () => ({
+    trust: { list: async () => ({ trusted: [], removedPeople: [] }), add: async () => null, remove: async () => 0, person: async () => 0 },
     lessons, practices, quizzes: { load: async () => null, request: async () => {}, start: async () => {}, submit: async () => {}, diagnose: async () => {}, draft: () => ({}), subscribe: () => () => {} },
     videos: { load: async () => null, request: async () => {}, subscribe: () => () => {} },
     list: async () => [{ id: "1", title: "Le cache de prompt", status: "classified", summary: "Résumé.", score: 0.8, why: "Tu veux réduire tes coûts.", importedAt: "2026-12-23T10:00:00Z" }],
