@@ -1,6 +1,6 @@
 import type { LlmRoute, Provider } from "@bbl/contracts";
 import type { Dossier } from "../lesson/dossier";
-import { buildDesignerInput, checkProject, inert, ProjectDraft, type Project } from "./project";
+import { buildDesignerInput, checkProject, inert, ProjectDraft, type Measured, type Project } from "./project";
 import { DESIGNER_PROMPT_VERSION, DESIGNER_SYSTEM_PROMPT } from "./prompt";
 
 export type DesignerResult =
@@ -14,8 +14,8 @@ export const buildRepairInput = (input: string, draft: ProjectDraft, problems: s
 ].join("\n");
 
 /** Un appel au Concepteur, le contrôle en code, puis une seule correction si besoin. */
-export async function runDesigner(d: Dossier, past: string[], deps: { provider: Provider; route: LlmRoute }): Promise<DesignerResult> {
-  const input = buildDesignerInput(d, past);
+export async function runDesigner(d: Dossier, past: string[], deps: { provider: Provider; route: LlmRoute }, neighbors: Measured[] = []): Promise<DesignerResult> {
+  const input = buildDesignerInput(d, past, neighbors);
   const call = (text: string) => deps.provider.call({
     agent: "designer", promptVersion: DESIGNER_PROMPT_VERSION, route: deps.route, systemPrompt: DESIGNER_SYSTEM_PROMPT, input: text, schema: ProjectDraft,
   });

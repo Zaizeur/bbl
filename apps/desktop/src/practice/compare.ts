@@ -1,9 +1,9 @@
 import { isUnsafe } from "../lesson/lessons";
 import type { Dossier } from "../lesson/dossier";
 import { Course, type Passage } from "../lesson/course";
-import type { Metrics, Score } from "./testbed";
+import type { Bench, Metrics, Score } from "./bench";
 
-/** Deux réponses d'écart sur 24 peuvent venir du hasard : un seul essai, 12 tickets. */
+/** Deux points d'écart peuvent venir du hasard : un seul essai, deux points par ligne du banc. */
 const NOISE = 2;
 /** En deçà de 20 % d'écart, un coût ne départage pas deux techniques. */
 const CHEAPER = 1.2;
@@ -14,10 +14,10 @@ export interface Measured {
 }
 
 const percent = (n: number) => `${Math.round(n * 100)} %`;
-const answers = (s: Score) => Math.round(s.score * 24);
 
 /** Ce que les deux mesures « après » permettent de dire, sans rien ajouter. */
-export function verdict(mine: Measured, other: Measured): string[] {
+export function verdict(mine: Measured, other: Measured, bench: Bench): string[] {
+  const answers = (s: Score) => Math.round(s.score * bench.size * 2);
   const [a, b] = [mine.metrics.after, other.metrics.after];
   const gap = answers(a) - answers(b);
   const [best, worst] = gap > 0 ? [mine, other] : [other, mine];
@@ -31,7 +31,7 @@ export function verdict(mine: Measured, other: Measured): string[] {
     lines.push(`${label} : préfère « ${low.skill} » (${low.metrics.after[key]} ${unit} contre ${high.metrics.after[key]}).`);
   }
   for (const m of [mine, other]) {
-    if (answers(m.metrics.after) <= answers(m.metrics.before)) lines.push(`« ${m.skill} » n’a pas amélioré le tri sur ces tickets.`);
+    if (answers(m.metrics.after) <= answers(m.metrics.before)) lines.push(`« ${m.skill} » n’a pas amélioré ${bench.work} sur ces ${bench.items}.`);
   }
   return lines;
 }

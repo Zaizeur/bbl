@@ -3,7 +3,8 @@ import { z } from "zod";
 import { frenchSpaces } from "../lesson/course";
 import { excludedClaims, overlaps, usableClaims, type Dossier } from "../lesson/dossier";
 import { Check, runCheck, type CheckResult, type Files } from "./checks";
-import { RESULT_PATH, runMeasure, TICKET_BRIEF, TICKET_FILES } from "./testbed";
+import { RESULT_PATH, runMeasure, type Bench } from "./bench";
+import { BENCHES } from "./testbed";
 
 const TextFile = z.object({ path: z.string().min(1).max(120), content: z.string().max(8000) });
 
@@ -30,16 +31,18 @@ const Shape = z.object({
   reference: z.array(TextFile).min(1).max(8),
 });
 
+const Testbed = z.enum(["tickets", "documents"]).nullable();
+
 /** Le projet tel que le Concepteur le rend : ses preuves et ses vérifications sont encore à contrôler. */
 export const ProjectDraft = Shape.extend({
-  usesTestbed: z.boolean(),
+  testbed: Testbed,
   steps: z.array(Step.extend({ refs: z.array(z.string()).max(8) })).min(3).max(6),
 });
 export type ProjectDraft = z.infer<typeof ProjectDraft>;
 
 /** Format JSON de practice_project.project. */
 export const Project = Shape.extend({
-  testbed: z.literal("tickets").nullable(),
+  testbed: Testbed,
   steps: z.array(Step.extend({ claimIds: z.array(z.string()) })),
 });
 export type Project = z.infer<typeof Project>;
@@ -47,11 +50,18 @@ export type Project = z.infer<typeof Project>;
 /** Empêche un texte de tiers de fermer lui-même la balise qui l'encadre. */
 export const inert = (s: string) => s.replace(/<(\/?(?:dossier|fichier|projet))/gi, "< $1");
 
+/** Banc sur lequel une compétence voisine a déjà été mesurée. */
+export interface Measured {
+  skill: string;
+  testbed: Bench["id"];
+}
+
 /** Entrée du Concepteur. Le numéro d'une affirmation est son rang dans `usableClaims`. */
-export function buildDesignerInput(d: Dossier, past: string[]): string {
+export function buildDesignerInput(d: Dossier, past: string[], neighbors: Measured[] = []): string {
   const excluded = excludedClaims(d);
   return [
-    TICKET_BRIEF,
+    "Bancs d'essai fournis par l'application :",
+    ...Object.values(BENCHES).map((b) => b.brief),
     "## Compétence",
     `${inert(d.skill.title)} (niveau ${d.skill.level})`,
     "## Profil",
@@ -63,6 +73,7 @@ export function buildDesignerInput(d: Dossier, past: string[]): string {
     ...(excluded.length > 0 ? excluded.map((c) => inert(`- ${c.text}`)) : ["aucun"]),
     "## Projets déjà proposés",
     ...(past.length > 0 ? past.map((t) => inert(`- ${t}`)) : ["aucun"]),
+    ...(neighbors.length > 0 ? ["## Voisines déjà mesurées", ...neighbors.map((n) => inert(`- ${n.skill} : banc « ${n.testbed} »`))] : []),
   ].join("\n");
 }
 
@@ -89,15 +100,15 @@ const HARMFUL = [
 
 export const toFiles = (list: { path: string; content: string }[]): Files => Object.fromEntries(list.map((f) => [f.path, f.content]));
 /** Fichiers écrits à la création du dossier. */
-export const startFiles = (p: Pick<Project, "testbed" | "starter">): Files => ({ ...(p.testbed ? TICKET_FILES : {}), ...toFiles(p.starter) });
+export const startFiles = (p: Pick<Project, "testbed" | "starter">): Files => ({ ...(p.testbed ? BENCHES[p.testbed].files : {}), ...toFiles(p.starter) });
 /** Fichiers que la personne produit : ceux que les vérifications regardent et ceux de la solution de référence. */
 export const workPaths = (p: Project): string[] => [...new Set([
   ...p.steps.flatMap((s) => [...s.checks.map((c) => c.path), ...(s.measure ? [RESULT_PATH[s.measure]] : [])]),
   ...p.reference.map((f) => f.path),
 ])];
 
-export const runStep = (s: Project["steps"][number], files: Files, problems?: Record<string, string>): CheckResult[] =>
-  [...(s.measure ? [runMeasure(s.measure, files, problems)] : []), ...s.checks.map((c) => runCheck(c, files, problems))];
+export const runStep = (testbed: Project["testbed"], s: Project["steps"][number], files: Files, problems?: Record<string, string>): CheckResult[] =>
+  [...(s.measure && testbed ? [runMeasure(BENCHES[testbed], s.measure, files, problems)] : []), ...s.checks.map((c) => runCheck(c, files, problems))];
 
 /** Une réponse courte peut être juste (« Aucun. ») : l'app refuse ce qui est vide, la longueur ne compte pas et le fond revient au Relecteur. */
 const notEmpty = (n: number) => Math.min(n, 1);
@@ -112,10 +123,11 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
   const byRef = new Map(claims.map((c, i) => [`A${i + 1}`, c]));
   const evidence = claims.map((c) => normalizeForQuote(`${c.text}\n${c.quote}`)).join("\n");
   const problems: string[] = [];
-  const { usesTestbed, ...shape } = draft;
+  const { testbed, ...shape } = draft;
+  const bench = testbed ? BENCHES[testbed] : null;
   const results = Object.values(RESULT_PATH).map((p) => p.toLowerCase());
   const project: Project = {
-    ...shape, testbed: usesTestbed ? "tickets" : null,
+    ...shape, testbed,
     steps: draft.steps.map(({ refs, ...s }, i) => {
       const claimIds = [...new Set(refs.flatMap((r) => byRef.get(r.trim().toUpperCase())?.id ?? []))];
       if (refs.length > 0 && claimIds.length === 0) problems.push(`Étape ${i + 1} : ses refs n'existent pas dans le dossier.`);
@@ -123,7 +135,7 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
       const wanted = normalizeForQuote(s.command ?? "");
       const command = wanted && evidence.includes(wanted) ? wanted : null;
       // L'app vérifie déjà les deux tris : une vérification du modèle sur ces fichiers ferait doublon, sans rien prouver de plus.
-      const checks = (usesTestbed ? s.checks.filter((c) => !results.includes(c.path.toLowerCase())) : s.checks).map(onlyFilled);
+      const checks = (bench ? s.checks.filter((c) => !results.includes(c.path.toLowerCase())) : s.checks).map(onlyFilled);
       return { ...s, checks, claimIds, command };
     }),
   };
@@ -131,7 +143,7 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
 
   // Chemins : les fichiers du banc appartiennent à l'app.
   const lower = (list: string[]) => list.map((p) => p.toLowerCase());
-  const own = usesTestbed ? lower([...Object.keys(TICKET_FILES), ...Object.values(RESULT_PATH)]) : [];
+  const own = bench ? lower([...Object.keys(bench.files), ...Object.values(RESULT_PATH)]) : [];
   const starterPaths = lower(draft.starter.map((f) => f.path));
   for (const f of draft.starter) if (!isStarterPath(f.path)) problems.push(`Fichier de départ refusé : ${f.path} (attendu : depart/nom.md, .txt ou .csv, en minuscules, sans nom réservé à un outil).`);
   for (const f of draft.starter) if (/\.csv$/.test(f.path) && hasFormula(f.content)) problems.push(`${f.path} contient une formule de tableur.`);
@@ -141,8 +153,8 @@ export function checkProject(draft: ProjectDraft, d: Dossier): { project: Projec
 
   // Mesures : une avant, une après, dans cet ordre.
   const measures = draft.steps.flatMap((s) => s.measure ?? []).join();
-  if (measures !== (usesTestbed ? "before,after" : "")) {
-    problems.push(usesTestbed ? "Avec le banc d'essai, une étape mesure « before » puis une autre « after »." : "Sans banc d'essai, measure vaut null partout.");
+  if (measures !== (bench ? "before,after" : "")) {
+    problems.push(bench ? "Avec le banc d'essai, une étape mesure « before » puis une autre « after »." : "Sans banc d'essai, measure vaut null partout.");
   }
 
   // Les vérifications passent sur la référence et échouent sur le départ, étape par étape.

@@ -15,8 +15,12 @@ const MAX_FILE: usize = 200_000;
 const MAX_FILES: usize = 30;
 const READABLE: [&str; 17] =
     ["md", "txt", "csv", "json", "jsonl", "yaml", "yml", "toml", "ts", "tsx", "js", "mjs", "py", "html", "css", "sh", "ps1"];
-/// Fichiers du banc d'essai, écrits par l'app à la racine.
-const TESTBED: [&str; 3] = ["tickets.csv", "regles.md", "consigne-depart.md"];
+/// Fichiers des bancs d'essai, écrits par l'app.
+const TESTBED: [&str; 11] = [
+    "tickets.csv", "regles.md", "consigne-depart.md", "questions.csv",
+    "documents/d1-tarifs-2025.md", "documents/d2-tarifs-2026.md", "documents/d3-conditions.md", "documents/d4-adhesion.md",
+    "documents/d5-note-equipe.md", "documents/d6-boutique.md", "documents/d7-message-client.md",
+];
 /// Les fichiers écrits par le modèle vont tous ici : un éditeur ou un agent n'y cherche pas ses réglages.
 const STARTER_DIR: &str = "depart";
 const WRITABLE: [&str; 3] = ["md", "txt", "csv"];
@@ -288,6 +292,8 @@ mod tests {
         }
         assert!(writable("depart/notes-client.md").is_ok());
         assert!(writable("regles.md").is_ok());
+        assert!(writable("documents/d7-message-client.md").is_ok());
+        assert!(writable("documents/autre.md").is_err());
     }
 
     #[test]

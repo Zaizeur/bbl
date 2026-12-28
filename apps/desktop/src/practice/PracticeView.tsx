@@ -4,15 +4,16 @@ import { describeCheck, type CheckResult } from "./checks";
 import { verdict } from "./compare";
 import type { Comparison, Practices, PracticeState, Run } from "./practices";
 import { workPaths, type Project } from "./project";
-import { runMeasure } from "./testbed";
+import { runMeasure, type Bench } from "./bench";
+import { BENCHES } from "./testbed";
 
 const buttonClass = "self-start rounded-lg px-4 py-2 text-sm glass-2 disabled:opacity-50";
 const muted = "text-sm text-[var(--color-text-2)]";
 const percent = (n: number) => `${Math.round(n * 100)} %`;
 
 /** Ce que BBL vérifiera, puis le résultat. */
-function Checks({ step, results }: { step: Project["steps"][number]; results: CheckResult[] | undefined }) {
-  const announced = [...(step.measure ? [runMeasure(step.measure, {}).label] : []), ...step.checks.map(describeCheck)];
+function Checks({ testbed, step, results }: { testbed: Project["testbed"]; step: Project["steps"][number]; results: CheckResult[] | undefined }) {
+  const announced = [...(step.measure && testbed ? [runMeasure(BENCHES[testbed], step.measure, {}).label] : []), ...step.checks.map(describeCheck)];
   return (
     <div className="flex flex-col gap-1 text-sm">
       <p className="font-semibold">Ce que BBL vérifie</p>
@@ -43,7 +44,7 @@ function Steps({ project, results }: { project: Project; results: CheckResult[][
           {s.hints.map((h, n) => (
             <details key={n} className="text-sm"><summary className="cursor-pointer">Indice {n + 1}</summary><p className="mt-1">{h}</p></details>
           ))}
-          <Checks step={s} results={results?.[i]} />
+          <Checks testbed={project.testbed} step={s} results={results?.[i]} />
         </li>
       ))}
     </ol>
@@ -82,8 +83,8 @@ function ReviewText({ project, run, done }: { project: Project; run: Run; done: 
   );
 }
 
-function Comparisons({ rows, projectId, skillId, toTry, onSelect }: {
-  rows: Comparison[]; projectId: string | null; skillId: string; toTry: PracticeState["toTry"]; onSelect(skillId: string): void;
+function Comparisons({ bench, rows, projectId, skillId, toTry, onSelect }: {
+  bench: Bench; rows: Comparison[]; projectId: string | null; skillId: string; toTry: PracticeState["toTry"]; onSelect(skillId: string): void;
 }) {
   const cost = (before: number | null, after: number | null) => (before === null || after === null ? "non noté" : `${before} → ${after}`);
   const mine = rows.find((r) => r.projectId === projectId) ?? rows.find((r) => r.skillId === skillId);
@@ -91,7 +92,7 @@ function Comparisons({ rows, projectId, skillId, toTry, onSelect }: {
   const others = mine ? rows.filter((r, i) => r.near && r.skillId !== skillId && rows.findIndex((x) => x.skillId === r.skillId) === i) : [];
   return (
     <GlassPanel aria-label="Comparer" className="flex flex-col gap-3 overflow-x-auto">
-      <h2 className="text-lg font-semibold">Comparer sur les mêmes tickets</h2>
+      <h2 className="text-lg font-semibold">Comparer sur les mêmes {bench.items}</h2>
       <table className="text-left text-sm">
         <thead><tr>{["Compétence", "Projet", "Score avant → après", "Tokens", "Secondes"].map((h) => <th key={h} scope="col" className="p-2">{h}</th>)}</tr></thead>
         <tbody>
@@ -106,11 +107,11 @@ function Comparisons({ rows, projectId, skillId, toTry, onSelect }: {
           ))}
         </tbody>
       </table>
-      <p className={muted}>12 tickets, un seul essai : un écart de quelques points peut venir du hasard. La comparaison ne vaut qu’avec le même assistant et le même modèle.</p>
+      <p className={muted}>{bench.size} {bench.items}, un seul essai : un écart de quelques points peut venir du hasard. La comparaison ne vaut qu’avec le même assistant et le même modèle.</p>
       {others.map((o) => (
         <section key={o.skillId} className="flex flex-col gap-2 border-t border-white/10 pt-3 text-sm">
           <h3 className="font-semibold">{mine!.skill} ou {o.skill} ?</h3>
-          <ul className="list-disc pl-5">{verdict(mine!, o).map((line) => <li key={line}>{line}</li>)}</ul>
+          <ul className="list-disc pl-5">{verdict(mine!, o, bench).map((line) => <li key={line}>{line}</li>)}</ul>
           <div className="grid gap-3 sm:grid-cols-2">
             {[mine!, o].map((r) => r.usage && (
               <div key={r.skillId} className="flex flex-col gap-1 rounded-lg bg-black/20 p-3">
@@ -124,9 +125,9 @@ function Comparisons({ rows, projectId, skillId, toTry, onSelect }: {
       ))}
       {toTry.length > 0 && (
         <div className="flex flex-col gap-2 border-t border-white/10 pt-3 text-sm">
-          <p>Essaie une voisine sur les mêmes tickets pour les comparer.</p>
-          {toTry.map((n) => <button key={n.skillId} type="button" className={buttonClass} onClick={() => onSelect(n.skillId)}>Essayer « {n.title} »</button>)}
-          <p className={muted}>Le bouton ouvre son atelier : rien n’est envoyé à Claude tant que tu ne demandes pas de projet. Un projet déjà créé est repris ; un nouveau n’utilise les tickets que si la compétence peut changer leur tri.</p>
+          <p>Essaie une voisine sur les mêmes {bench.items} pour les comparer.</p>
+          {toTry.map((n) => <button key={n.skillId} type="button" className={buttonClass} onClick={() => onSelect(n.skillId)}>Essayer « {n.title} »{n.otherBench ? " (demande un autre projet)" : ""}</button>)}
+          <p className={muted}>Le bouton ouvre son atelier : rien n’est envoyé à Claude tant que tu ne demandes pas de projet. Un projet déjà créé est repris ; un nouveau n’utilise ces {bench.items} que si la compétence peut changer {bench.work}.</p>
         </div>
       )}
     </GlassPanel>
@@ -247,7 +248,7 @@ export function PracticeView({ practices, skillId, onSelect }: PracticeViewProps
         </GlassPanel>
       )}
       {project && state?.run && <ReviewText project={project} run={state.run} done={state.done} />}
-      {state && state.comparisons.length > 0 && <Comparisons rows={state.comparisons} projectId={state.projectId} skillId={skillId!} toTry={state.toTry} onSelect={onSelect} />}
+      {project?.testbed && state && state.comparisons.length > 0 && <Comparisons bench={BENCHES[project.testbed]} rows={state.comparisons} projectId={state.projectId} skillId={skillId!} toTry={state.toTry} onSelect={onSelect} />}
     </div>
   );
 }

@@ -7,10 +7,11 @@ import { resolveRoute } from "../settings/agent-settings";
 import type { CheckResult, Files } from "./checks";
 import { courseUsage, type Usage } from "./compare";
 import { runDesigner } from "./designer";
-import { Project, runStep, startFiles, workPaths } from "./project";
+import { Project, runStep, startFiles, workPaths, type Measured } from "./project";
 import { DESIGNER_PROMPT_VERSION, REVIEWER_PROMPT_VERSION, REVIEWER_SYSTEM_PROMPT } from "./prompt";
 import { buildReviewInput, checkReview, ReviewDraft, type Review } from "./review";
-import { readMetrics, type Metrics } from "./testbed";
+import { readMetrics, type Bench, type Metrics } from "./bench";
+import { BENCHES } from "./testbed";
 
 /** Dossier de travail sur le disque, tenu par Rust (`practice.rs`). */
 export interface Workspace {
@@ -37,10 +38,12 @@ export interface Comparison {
   /** Pour celle-ci et ses voisines : ce que leur cours dit de leur usage. */
   usage: Usage | null;
 }
-/** Une voisine pas encore mesurée sur le banc. */
+/** Une voisine pas encore mesurée sur ce banc. */
 export interface Neighbor {
   skillId: string;
   title: string;
+  /** Son projet en cours utilise un autre banc : il en faut un nouveau pour comparer. */
+  otherBench: boolean;
 }
 
 export interface PracticeState {
@@ -142,7 +145,7 @@ export function createPractices(deps: PracticesDeps): Practices {
     if (!work) return null;
     const files: Files = Object.fromEntries(work.files.flatMap((f) => (f.content === null ? [] : [[f.path, f.content]])));
     const problems = Object.fromEntries(work.files.flatMap((f) => (f.problem ? [[f.path, f.problem]] : [])));
-    return { files, results: c.project.steps.map((s) => runStep(s, files, problems)) };
+    return { files, results: c.project.steps.map((s) => runStep(c.project.testbed, s, files, problems)) };
   };
 
   /** Échec définitif : relancer donnerait le même résultat et coûterait un appel. */
@@ -165,7 +168,10 @@ export function createPractices(deps: PracticesDeps): Practices {
     if (!route.enabled) return giveUp(skillId, "Le Concepteur est désactivé dans les réglages.");
     const past = (await db.all<{ project: string }>("SELECT project FROM practice_project WHERE skill_id = ? ORDER BY created_at DESC LIMIT 5", [skillId]))
       .flatMap((r) => parseProject(r.project)?.title ?? []);
-    const res = await runDesigner(dossier, past, { provider: deps.provider, route });
+    const neighbors = await db.all<Measured>(
+      `SELECT DISTINCT s.title AS skill, p.testbed FROM practice_run r JOIN practice_project p ON p.id = r.project_id JOIN skill s ON s.id = p.skill_id
+       WHERE r.metrics IS NOT NULL AND p.testbed IS NOT NULL AND p.skill_id <> ? AND ${NEIGHBOR("p.skill_id")} ORDER BY s.title, p.testbed`, [skillId, skillId, skillId]);
+    const res = await runDesigner(dossier, past, { provider: deps.provider, route }, neighbors);
     if (!res.ok) return failed(skillId, res);
     await db.run(
       "INSERT INTO practice_project (id, skill_id, testbed, project, prompt_version, model, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -191,7 +197,7 @@ export function createPractices(deps: PracticesDeps): Practices {
     const work = await readWork(c);
     if (!work) return giveUp(skillId, "Le dossier du projet est introuvable.");
     if (!work.results.flat().every((r) => r.ok)) return giveUp(skillId, "Tes fichiers ont changé et une vérification ne passe plus. Vérifie de nouveau.");
-    const metrics = c.project.testbed ? readMetrics(work.files) : null;
+    const metrics = c.project.testbed ? readMetrics(BENCHES[c.project.testbed], work.files) : null;
     const input = buildReviewInput(c.project, dossier, work.files, metrics);
     if (!input) return giveUp(skillId, "Tes fichiers sont trop longs pour être relus en entier (60 000 caractères au plus).");
     const res = await deps.provider.call({
@@ -245,18 +251,18 @@ export function createPractices(deps: PracticesDeps): Practices {
     })));
   };
 
-  /** Voisines à essayer sur les mêmes tickets : sans mesure, enseignables, et dont le projet en cours ne se passe pas du banc. */
-  const neighborsToTry = async (skillId: string): Promise<Neighbor[]> => {
-    const rows = await db.all<Neighbor>(
+  /** Voisines à essayer sur le même banc : sans mesure sur lui, enseignables, et dont le projet en cours ne se passe pas du banc. */
+  const neighborsToTry = async (skillId: string, testbed: Bench["id"]): Promise<Neighbor[]> => {
+    const rows = await db.all<{ skillId: string; title: string }>(
       `SELECT s.id AS skillId, s.title FROM skill s WHERE s.id <> ? AND ${NEIGHBOR("s.id")}
-         AND NOT EXISTS (SELECT 1 FROM practice_project p JOIN practice_run r ON r.project_id = p.id WHERE p.skill_id = s.id AND r.metrics IS NOT NULL)
-       ORDER BY s.title`, [skillId, skillId, skillId]);
+         AND NOT EXISTS (SELECT 1 FROM practice_project p JOIN practice_run r ON r.project_id = p.id WHERE p.skill_id = s.id AND p.testbed = ? AND r.metrics IS NOT NULL)
+       ORDER BY s.title`, [skillId, skillId, skillId, testbed]);
     const found: Neighbor[] = [];
     for (const n of rows) {
       const c = await current(n.skillId);
       if (c && !c.stale && !c.project.testbed) continue;
       const dossier = await loadDossier(db, n.skillId);
-      if (dossier && usableClaims(dossier).length > 0) found.push(n);
+      if (dossier && usableClaims(dossier).length > 0) found.push({ ...n, otherBench: c !== null && c.project.testbed !== testbed });
       if (found.length === 3) break;
     }
     return found;
@@ -291,7 +297,7 @@ export function createPractices(deps: PracticesDeps): Practices {
         run: run ? { review: JSON.parse(run.review) as Review, score: run.score, passed: run.passed === 1, at: run.at } : null,
         done: await passedSteps(db, skillId),
         comparisons,
-        toTry: comparisons.some((r) => r.skillId === skillId) ? await neighborsToTry(skillId) : [],
+        toTry: c?.project.testbed && comparisons.some((r) => r.skillId === skillId) ? await neighborsToTry(skillId, c.project.testbed) : [],
         teachable: usableClaims(dossier).length > 0,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };
