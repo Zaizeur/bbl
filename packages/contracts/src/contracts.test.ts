@@ -73,3 +73,11 @@ test("la migration 003 s'applique après les autres et refuse un projet sans com
   db.exec(`INSERT INTO skill (id, slug, title, typology, level) VALUES ('s','s','S','x','beginner'); ${insert}`);
   expect(db.prepare("SELECT stale, testbed FROM practice_project").get()).toMatchObject({ stale: 0, testbed: null });
 });
+
+test("la migration 004 s'applique après les autres et garde une valeur par réglage", () => {
+  const db = new DatabaseSync(":memory:");
+  for (const f of ["001_init", "002_relevance_reason", "003_practice", "004_app_setting"]) db.exec(readFileSync(new URL(`../migrations/${f}.sql`, import.meta.url), "utf8"));
+  const insert = "INSERT INTO app_setting (key, value) VALUES ('k', 'v')";
+  db.exec(insert);
+  expect(() => db.exec(insert)).toThrow(/UNIQUE/);
+});
