@@ -1,10 +1,11 @@
 import { SkillLevel } from "@bbl/contracts";
+import { coursesToUpdate } from "../lesson/changes";
 import type { Db } from "../queue/task-queue";
 import { isTeachable, pathTo, prerequisites } from "../tree/path";
 import { typologyMeta, type Tree, type TreeSkill } from "../tree/tree-data";
 
 export interface Step {
-  kind: "finish" | "review" | "start";
+  kind: "update" | "finish" | "review" | "start";
   skill: TreeSkill;
   /** Une phrase, affichée telle quelle. */
   reason: string;
@@ -15,16 +16,28 @@ export interface Interests {
   level: string;
   /** Meilleur score de pertinence des contenus qui enseignent chaque compétence. */
   scores: Map<string, number>;
+  /** Passages dépassés que le cours de chaque compétence peut remplacer. */
+  updates?: Map<string, number>;
 }
 
 const MAX_STEPS = 3;
 const plural = (n: number) => (n > 1 ? "s" : "");
 
 /** Une étape de chaque sorte (finir, réviser, commencer), complétée par d'autres à commencer. */
-export function advise(tree: Tree, { typologies, level, scores }: Interests): Step[] {
+export function advise(tree: Tree, { typologies, level, scores, updates }: Interests): Step[] {
   if (tree.demo) return [];
   const teachable = tree.skills.filter((s) => isTeachable(tree, s));
   const started = (s: TreeSkill) => Boolean(s.startedAt || s.quizPassed || s.projectValidated);
+
+  // D'abord ce qui est devenu faux dans un cours déjà lu ; une seule à la fois, la plus touchée.
+  const [wrong, ...rest] = tree.skills.filter((s) => updates?.has(s.id)).sort((a, b) => updates!.get(b.id)! - updates!.get(a.id)!);
+  const changed = wrong ? updates!.get(wrong.id)! : 0;
+  const update: Step[] = wrong ? [{
+    kind: "update",
+    skill: wrong,
+    reason: `${changed > 1 ? `${changed} passages de son cours sont dépassés` : "Un passage de son cours est dépassé"}`
+      + `${rest.length > 0 ? `, et ${rest.length} autre${plural(rest.length)} cours à mettre à jour` : ""} : le remplacement est prêt.`,
+  }] : [];
 
   // La plus avancée d'abord, puis la plus récente.
   const [unfinished] = teachable.filter((s) => started(s) && !s.acquired).sort((a, b) =>
@@ -67,16 +80,17 @@ export function advise(tree: Tree, { typologies, level, scores }: Interests): St
     return { kind: "start", skill: s, reason: why ? `${first}, et ${why}.` : `${first}.` };
   });
 
-  return [...finish, ...review, ...start].slice(0, MAX_STEPS);
+  return [...update, ...finish, ...review, ...start].slice(0, MAX_STEPS);
 }
 
 export async function loadInterests(db: Db): Promise<Interests> {
-  const [[profile], scores] = await Promise.all([
+  const [[profile], scores, updates] = await Promise.all([
     db.all<{ typologies: string; level: string }>("SELECT typologies, level FROM user_profile WHERE id = 1", []),
     db.all<{ skillId: string; score: number | null }>(
       `SELECT sc.skill_id AS skillId, MAX(k.score) AS score FROM skill_claim sc
        JOIN claim c ON c.id = sc.claim_id JOIN knowledge_item k ON k.id = c.item_id
        WHERE c.status IN ('current','to_test') GROUP BY sc.skill_id`, []),
+    coursesToUpdate(db),
   ]);
   let typologies: unknown = [];
   try {
@@ -86,5 +100,6 @@ export async function loadInterests(db: Db): Promise<Interests> {
     typologies: Array.isArray(typologies) ? typologies.map(String) : [],
     level: profile?.level ?? "beginner",
     scores: new Map(scores.map((s) => [s.skillId, s.score ?? 0])),
+    updates,
   };
 }

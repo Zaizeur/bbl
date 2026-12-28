@@ -33,7 +33,7 @@ export interface Dossier {
 
 /** Au-delà, les textes des sources sont coupés, pour un coût prévisible (environ 15 000 tokens). */
 export const MAX_SOURCE_CHARS = 60_000;
-const MAX_CLAIMS = 60;
+export const MAX_CLAIMS = 60;
 
 export const isUsable = (c: DossierClaim) => c.status === "current" || c.status === "to_test";
 /**

@@ -3,7 +3,10 @@ import type { Db, HandlerResult, TaskQueue } from "../queue/task-queue";
 import { readDiagnostic } from "../quiz/diagnostic";
 import { resolveRoute, type AgentSettings } from "../settings/agent-settings";
 import { runAuthor } from "./author";
+import { followCards } from "../review/follow";
+import { isReplaceable, parseCourse, planUpdate, type Changes } from "./changes";
 import { Course, type Proof } from "./course";
+import { readImpact, type Impact } from "./impact";
 import { isBlockedQuote, isUsable, loadDossier, usableClaims, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION } from "./prompt";
 import { runVerifier } from "./verify";
@@ -17,8 +20,10 @@ export interface SkillChoice {
 export interface LessonState {
   dossier: Dossier;
   course: Course | null;
-  /** Les affirmations sûres de la compétence ont changé depuis l'écriture du cours. */
-  outdated: boolean;
+  /** Cours reçu d'une compétence fusionnée : à réécrire, il ne couvre pas la compétence élargie. */
+  stale: boolean;
+  /** Ce que ses sources ont changé depuis l'écriture ; null si rien n'a bougé. */
+  changes: (Changes & { impact: Impact }) | null;
   pending: boolean;
   /** Pause de l'abonnement ou dernière panne, à afficher. */
   notice: string | null;
@@ -32,6 +37,10 @@ export interface Lessons {
   load(skillId: string): Promise<LessonState | null>;
   /** Met un cours en file ; sans effet s'il y est déjà. */
   request(skillId: string): Promise<void>;
+  /** Remplace les passages dépassés dans le cours en place : le quiz, la vidéo et la progression restent. Aucun appel à Claude. */
+  update(skillId: string): Promise<void>;
+  /** Garde le cours sans ses nouveautés : elles ne sont plus signalées. */
+  dismiss(skillId: string): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -74,14 +83,6 @@ export function isUnsafe(p: Proof, d: Dossier): boolean {
     || (quote !== null && (!d.items.some((i) => i.id === quote.itemId) || isBlockedQuote(quote.text, d)));
 }
 
-function parseCourse(json: string | null): Course | null {
-  try {
-    return Course.parse(JSON.parse(json ?? "null"));
-  } catch {
-    return null;
-  }
-}
-
 /** Branche la tâche « lesson » sur la file et rend l'accès de l'écran aux cours. */
 export function createLessons(deps: LessonsDeps): Lessons {
   const { db } = deps;
@@ -111,7 +112,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
         if (res.error !== "cli_error") return giveUp(skillId, res.message);
         return { status: "failed", message: res.message };
       }
-      draft = { course: res.course, model: res.model, claimIds: usableClaims(dossier).map((c) => c.id), promptVersion: AUTHOR_COURSE_PROMPT_VERSION, skillId };
+      draft = { course: res.course, model: res.model, claimIds: dossier.claims.filter(isUsable).map((c) => c.id), promptVersion: AUTHOR_COURSE_PROMPT_VERSION, skillId };
       // Avant la relecture : une pause d'abonnement ou une fermeture ne fait pas repayer l'écriture.
       await db.run("UPDATE task_queue SET payload = json_set(payload, '$.draft', json(?)) WHERE kind = 'lesson' AND json_extract(payload, '$.lessonId') = ?",
         [JSON.stringify(draft), lessonId]);
@@ -139,6 +140,8 @@ export function createLessons(deps: LessonsDeps): Lessons {
       [lessonId, skillId, skillId, JSON.stringify(course), JSON.stringify(draft.claimIds), draft.promptVersion, draft.model,
         // Écrit pour une compétence fusionnée depuis : il ne couvre pas la compétence élargie.
         draft.skillId === skillId ? 0 : 1]);
+    const now = await loadDossier(db, skillId);
+    if (now) await followCards(db, now);
     // Enregistré : la tâche n'a plus à porter le texte.
     await db.run("UPDATE task_queue SET payload = json_remove(payload, '$.draft') WHERE kind = 'lesson' AND json_extract(payload, '$.lessonId') = ?", [lessonId]);
     failures.delete(skillId);
@@ -157,6 +160,19 @@ export function createLessons(deps: LessonsDeps): Lessons {
     (await db.all<{ payload: string }>("SELECT payload FROM task_queue WHERE kind = 'lesson' AND status IN ('queued','running','paused')", []))
       .some((t) => (JSON.parse(t.payload) as Payload).skillId === skillId);
 
+  const latest = async (skillId: string) => {
+    const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
+      "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+    const course = parseCourse(row?.course ?? null);
+    return row && course ? { id: row.id, course, seen: JSON.parse(row.claimIds) as string[], stale: row.stale === 1 } : null;
+  };
+  /** Un double clic ne doit rien faire deux fois. */
+  const once = async (skillId: string, action: () => Promise<void>) => {
+    if (requesting.has(skillId)) return;
+    requesting.add(skillId);
+    await action().finally(() => requesting.delete(skillId));
+  };
+
   return {
     subscribe: deps.subscribe,
     skills: async () =>
@@ -166,31 +182,47 @@ export function createLessons(deps: LessonsDeps): Lessons {
     load: async (skillId) => {
       const dossier = await loadDossier(db, skillId);
       if (!dossier) return null;
-      const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
-        "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
-      const course = parseCourse(row?.course ?? null);
-      const now = usableClaims(dossier).map((c) => c.id).sort().join();
+      const lesson = await latest(skillId);
+      const plan = lesson && (await planUpdate(db, dossier, lesson.course, lesson.seen));
       const pending = await isPending(skillId);
       const diagnostic = await readDiagnostic(db, skillId);
       return {
-        dossier, course, pending,
-        known: course && diagnostic?.lessonId === row!.id ? diagnostic.known : [],
-        outdated: course !== null && (row!.stale === 1 || (JSON.parse(row!.claimIds) as string[]).sort().join() !== now),
+        dossier, course: lesson?.course ?? null, pending, stale: lesson?.stale ?? false,
+        known: lesson && diagnostic?.lessonId === lesson.id ? diagnostic.known : [],
+        changes: plan && plan.touched.length + plan.fresh.length > 0
+          ? { touched: plan.touched, fresh: plan.fresh, impact: await readImpact(db, dossier, lesson!.id) }
+          : null,
         notice: pending ? deps.paused() : (failures.get(skillId) ?? null),
       };
     },
-    request: async (skillId) => {
-      // Un double clic ne doit pas payer deux cours.
-      if (requesting.has(skillId)) return;
-      requesting.add(skillId);
-      try {
-        if (await isPending(skillId)) return;
-        failures.delete(skillId);
-        await deps.queue.enqueue("lesson", { skillId, lessonId: deps.newId() } satisfies Payload);
-      } finally {
-        requesting.delete(skillId);
-      }
+    request: (skillId) => once(skillId, async () => {
+      if (await isPending(skillId)) return;
+      failures.delete(skillId);
+      await deps.queue.enqueue("lesson", { skillId, lessonId: deps.newId() } satisfies Payload);
       void deps.kick();
-    },
+    }),
+    update: (skillId) => once(skillId, async () => {
+      const lesson = await latest(skillId);
+      const dossier = await loadDossier(db, skillId);
+      if (!lesson || lesson.stale || !dossier || (await isPending(skillId))) return;
+      const plan = await planUpdate(db, dossier, lesson.course, lesson.seen);
+      if (!plan.touched.some(isReplaceable)) return;
+      // Pas de transaction : le cours est écrit en dernier, une mise à jour coupée se refait en entier.
+      for (const { oldId, fact } of plan.taught) {
+        await db.run("INSERT OR IGNORE INTO skill_claim (skill_id, claim_id, weight) SELECT skill_id, ?, weight FROM skill_claim WHERE skill_id = ? AND claim_id = ?", [fact.id, skillId, oldId]);
+      }
+      await followCards(db, (await loadDossier(db, skillId))!);
+      await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?",
+        [JSON.stringify(plan.course), JSON.stringify([...new Set([...lesson.seen, ...plan.taught.map((t) => t.fact.id)])]), lesson.id]);
+      deps.changed();
+    }),
+    dismiss: (skillId) => once(skillId, async () => {
+      const lesson = await latest(skillId);
+      const dossier = await loadDossier(db, skillId);
+      if (!lesson || !dossier) return;
+      const { fresh } = await planUpdate(db, dossier, lesson.course, lesson.seen);
+      await db.run("UPDATE lesson SET claim_ids = ? WHERE id = ?", [JSON.stringify([...new Set([...lesson.seen, ...fresh.map((f) => f.id)])]), lesson.id]);
+      deps.changed();
+    }),
   };
 }

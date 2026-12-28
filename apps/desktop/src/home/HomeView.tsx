@@ -44,7 +44,7 @@ const Skills = ({ title, empty, skills }: { title: string; empty: string; skills
   </GlassPanel>
 );
 
-const KIND = { finish: "Finir", review: "Réviser", start: "Commencer" };
+const KIND = { update: "Mettre à jour", finish: "Finir", review: "Réviser", start: "Commencer" };
 const stepButton = "rounded-lg px-3 py-1 text-sm glass-2";
 
 interface Open {

@@ -73,6 +73,9 @@ export function VideoPanel({ videos, skillId, loadSpeaker }: { videos: Videos; s
       {ready && state.removed > 0 && (
         <p className="text-sm">{state.removed > 1 ? `${state.removed} scènes retirées : leurs sources sont maintenant contestées, obsolètes, écartées ou supprimées.` : "Une scène retirée : sa source est maintenant contestée, obsolète, écartée ou supprimée."}</p>
       )}
+      {ready && state.updated > 0 && !state.pending && (
+        <p className="text-sm">{state.updated > 1 ? `${state.updated} passages du cours ont été mis à jour` : "Un passage du cours a été mis à jour"} depuis cette vidéo : elle n’en parle pas.</p>
+      )}
       {ready && <VideoPlayer key={identity(state)} scenes={state.scenes} note={note} loadSpeaker={loadSpeaker} />}
       {!ready && !state.pending && <p className="text-sm text-[var(--color-text-2)]">Le mécanisme en images et en voix, puis de quoi préparer la pratique, en quelques minutes.</p>}
       <button type="button" disabled={state.pending} onClick={() => void request()} className="glass-2 self-start rounded-lg px-4 py-2 text-sm disabled:opacity-50">

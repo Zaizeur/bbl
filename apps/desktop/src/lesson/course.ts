@@ -70,6 +70,10 @@ const Passage = Proof.extend({
   before: z.string().nullable().default(null),
   /** Le Vérificateur n'a pas trouvé dans les preuves ce que le passage affirme. */
   doubt: z.boolean().optional(),
+  /** Instant où une mise à jour l'a écrit, sans réécrire le reste du cours. */
+  at: z.string().optional(),
+  /** Ce qu'il disait avant, avec ses preuves : il y revient si elles redeviennent sûres. */
+  was: Proof.extend({ text: z.string() }).nullable().optional(),
 });
 export type Passage = z.infer<typeof Passage>;
 

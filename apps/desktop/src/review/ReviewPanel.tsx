@@ -117,7 +117,7 @@ export function ReviewPanel({ reviews, onAnswered }: { reviews: Reviews; onAnswe
             </>
           )}
           {review.skipped > 0 && (
-            <p className={muted}>{review.skipped} question{plural(review.skipped)} mise{plural(review.skipped)} de côté : les sources ont changé.</p>
+            <p className={muted}>{review.skipped} question{plural(review.skipped)} mise{plural(review.skipped)} de côté : les sources ont changé. Mets à jour le cours concerné : si un point a été remplacé, une nouvelle question suivra.</p>
           )}
         </>
       )}
