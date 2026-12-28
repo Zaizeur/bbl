@@ -73,6 +73,13 @@ describe("GitHub", () => {
     expect((await url("https://github.com/anthropics/outil")).status).toBe("already_imported");
   });
 
+  test("dépôt : les cases d'un tableau HTML du README ne sont pas collées", async () => {
+    const content = Buffer.from(`${README}\n<table><tr><td>Prix</td>\n<td>4 $</td></tr></table>`).toString("base64");
+    const { url } = setup({ ...repoPages, [`${API}/readme`]: { path: "README.md", content } });
+    const r = await url("https://github.com/anthropics/outil");
+    expect(r.status === "imported" && r.item.text).toMatch(/Prix \|\s4 \$/);
+  });
+
   test("date du README illisible : le dépôt s'importe sans date", async () => {
     const { url } = setup({ ...repoPages, [`${API}/commits?per_page=1&path=README.md`]: { message: "?" } });
     expect(await url("https://github.com/anthropics/outil")).toMatchObject({ status: "imported", item: { publishedAt: null } });

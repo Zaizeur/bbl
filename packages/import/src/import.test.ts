@@ -226,6 +226,15 @@ describe("page relue", () => {
     expect(db.prepare("SELECT count(*) AS n FROM knowledge_item_fts WHERE knowledge_item_fts MATCH 'version'").get()).toEqual({ n: 1 });
   });
 
+  test("tableaux mieux lus qu'à l'import : analyse à refaire, date gardée", async () => {
+    const { pages, refresh, db } = await setupPage();
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE).replace("</article>", "<table><tr><td>medium</td><td>high</td></tr></table></article>") };
+    await refresh();
+    db.exec("UPDATE knowledge_item SET published_at = '2026-01-10T00:00:00.000Z', text = replace(text, 'medium | high', 'mediumhigh')");
+    expect((await refresh()).status).toBe("replaced");
+    expect(db.prepare("SELECT published_at AS at FROM knowledge_item WHERE text LIKE '%medium | high%'").get()).toEqual({ at: "2026-01-10T00:00:00.000Z" });
+  });
+
   test("modifiée : la date suit la page, ou devient inconnue quand la page n'en donne pas de plus récente", async () => {
     const { pages, refresh, db } = await setupPage();
     const dated = (extra: string, date?: string) =>
