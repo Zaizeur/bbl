@@ -95,8 +95,22 @@ async fn avant_mise_a_jour(dir: &Path, connues: usize) -> Result<(), String> {
     }
     let dossier = dir.join(DOSSIER);
     std::fs::create_dir_all(&dossier).map_err(erreur)?;
-    let nom = format!("avant-mise-a-jour-{}.db", horodatage("%Y-%m-%d_%Hh%M-%S").await?);
-    copier(&base, &dossier.join(nom)).await?;
+    // Une seule copie par mise à jour : si une migration échoue, les lancements suivants ne doivent pas
+    // évincer la base d'avant au profit d'une base à moitié migrée.
+    let cible_maj = format!("_vers-v{connues}.db");
+    let deja = std::fs::read_dir(&dossier).map_err(erreur)?.filter_map(|e| e.ok()).any(|e| {
+        let nom = e.file_name().to_string_lossy().into_owned();
+        nom.starts_with("avant-mise-a-jour-") && nom.ends_with(&cible_maj)
+    });
+    if deja {
+        return Ok(());
+    }
+    let copie = dossier.join(format!("avant-mise-a-jour-{}{cible_maj}", horodatage("%Y-%m-%d_%Hh%M-%S").await?));
+    // Écrite à côté puis renommée : une copie interrompue ne passe pas pour une copie faite.
+    let temporaire = suffixe(&copie, ".en-cours");
+    effacer(&temporaire);
+    copier(&base, &temporaire).await?;
+    std::fs::rename(temporaire, copie).map_err(erreur)?;
     elaguer(&dossier, "avant-mise-a-jour-");
     Ok(())
 }
@@ -225,10 +239,12 @@ pub fn plugin(migrations: usize) -> TauriPlugin<Wry> {
             let message = match app.path().app_config_dir() {
                 Ok(dir) => tauri::async_runtime::block_on(async {
                     let restauree = appliquer(&dir).await.unwrap_or_else(Some);
-                    match avant_mise_a_jour(&dir, migrations).await {
-                        Ok(()) => restauree,
-                        Err(e) => Some(format!("Ta base n'a pas pu être lue ou copiée au lancement ({e}). Tu peux restaurer une sauvegarde dans les Réglages.")),
-                    }
+                    let copie = avant_mise_a_jour(&dir, migrations).await.err().map(|e| {
+                        format!("Ta base n'a pas pu être lue ou copiée au lancement ({e}). Tu peux restaurer une sauvegarde dans les Réglages.")
+                    });
+                    // Les deux comptent : l'un ne doit pas masquer l'autre.
+                    let messages: Vec<String> = [restauree, copie].into_iter().flatten().collect();
+                    (!messages.is_empty()).then(|| messages.join(" "))
                 }),
                 Err(e) => Some(format!("Sauvegarde indisponible : {e}")),
             };
@@ -400,6 +416,9 @@ mod tests {
         let faites = copies(&dir, "avant-mise-a-jour");
         assert_eq!(faites.len(), 1);
         assert_eq!(competences(&faites[0]).await, 2);
+        // La mise à jour n'a pas abouti : la relancer ne refait pas de copie.
+        avant_mise_a_jour(&dir, total).await.unwrap();
+        assert_eq!(copies(&dir, "avant-mise-a-jour"), faites);
     }
 
     #[test]
