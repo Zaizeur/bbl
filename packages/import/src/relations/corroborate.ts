@@ -41,15 +41,22 @@ function isStrong(side: Node[]): boolean {
 /** Affirmations vivantes, leurs contradictions et les « côtés » qui disent la même chose. */
 async function graph(db: SqlDb) {
   const rows = await db.all(
-    `SELECT c.id, c.quote, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
+    `SELECT c.id, c.item_id, c.quote, c.status, c.product, s.trust_level, s.product AS source_product, s.user_trusted, s.domain, s.url AS source_url, k.canonical_url, k.text, k.published_at
      FROM claim c JOIN knowledge_item k ON k.id = c.item_id JOIN source s ON s.id = k.source_id
      WHERE c.status NOT IN ('rejected','obsolete')`, []);
+  // Un long contenu a des centaines d'affirmations : son texte n'est préparé qu'une fois.
+  const prepared = new Map<string, string>();
+  const textOf = (r: Record<string, unknown>) => {
+    const id = r.item_id as string;
+    if (!prepared.has(id)) prepared.set(id, normalizeForQuote(r.text as string));
+    return prepared.get(id)!;
+  };
   const nodes = new Map<string, Node>(rows.map((r) => [r.id as string, {
     id: r.id as string, status: r.status as ClaimStatus, domain: (r.domain as string) ?? null,
     // Les adresses d'une même source de l'utilisateur (avant « # ») comptent pour une seule personne.
     person: (r.source_url as string | null)?.startsWith(PERSON_SOURCE) ? (r.source_url as string).split("#")[0]! : null, url: (r.canonical_url as string) ?? null,
     text: r.text as string, published: (r.published_at as string) ?? null,
-    stated: normalizeForQuote(r.text as string).includes(bareQuote(r.quote as string)),
+    stated: textOf(r).includes(bareQuote(r.quote as string)),
     trust: effectiveTrust(r.trust_level as Trust, (r.source_product as string) ?? null, (r.product as string) ?? null, Boolean(r.user_trusted)),
   }]));
   const rels = (await db.all("SELECT from_id, to_id, type, evidence FROM claim_relation", []))

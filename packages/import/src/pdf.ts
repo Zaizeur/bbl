@@ -10,8 +10,14 @@ export function pdfDate(raw: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** Nombre maximal de pages lues (un import reste un contenu, pas un livre). */
-export const MAX_PDF_PAGES = 200;
+/** Au-delà, le PDF est refusé : mieux vaut le dire que d'en ignorer la fin. */
+export const MAX_PDF_PAGES = 500;
+
+export class PdfTooLong extends Error {
+  constructor(pages: number) {
+    super(`Ce PDF a ${pages} pages et BBL en lit ${MAX_PDF_PAGES} au plus. Découpe-le et importe les chapitres utiles.`);
+  }
+}
 
 /**
  * Extracteur PDF local (pdf.js). `getDocument` est injecté : build navigateur avec son worker dans l'app,
@@ -21,8 +27,9 @@ export function pdfExtractor(getDocument: typeof GetDocument) {
   return async (data: Uint8Array, fileName: string): Promise<Extracted | null> => {
     const pdf = await getDocument({ data }).promise;
     try {
+      if (pdf.numPages > MAX_PDF_PAGES) throw new PdfTooLong(pdf.numPages);
       const pages: string[] = [];
-      for (let n = 1; n <= Math.min(pdf.numPages, MAX_PDF_PAGES); n++) {
+      for (let n = 1; n <= pdf.numPages; n++) {
         const content = await (await pdf.getPage(n)).getTextContent();
         pages.push(content.items.map((it) => ("str" in it ? it.str + (it.hasEOL ? "\n" : "") : "")).join(""));
       }
