@@ -425,7 +425,7 @@ test("un cours dont toutes les sources ont disparu est masqué en entier", async
   expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
 });
 
-test("extrait de code recopié : reconnu malgré les coupures, montré tel quel, pas redonné à juger", () => {
+test("extrait de code recopié : reconnu malgré les coupures, montré tel quel, jamais un point périmé", () => {
   const code = 'tools = [\n    {\n        "name": "get_weather",\n        "strict": True,\n    }\n]';
   const d: Dossier = {
     skill: { id: "s", title: "Outils", level: "beginner" }, conflicts: [], profile: { level: "beginner", tools: [], goal: null },
@@ -445,8 +445,13 @@ test("extrait de code recopié : reconnu malgré les coupures, montré tel quel,
   const shown = (example: string) => checkCourse(draft({ concept: [part({ passages: [{ ...p("On déclare les outils.", ["A1"]), example }] })] }), d).course;
   const course = shown(`\`\`\`python\n${code}\n\`\`\``);
   expect(course.concept[0]!.passages[0]!.example).toBe(code);
-  expect(buildVerifierInput(course, d)).toContain("extrait recopié d'une source");
-  expect(buildVerifierInput(course, d)).not.toContain("get_weather");
+  expect(buildVerifierInput(course, d)).toMatch(/recopié mot pour mot d'une source .*get_weather/);
   expect(buildVerifierInput(shown("Un cas inventé."), d)).toContain("Exemple : Un cas inventé.");
-  expect(shown("tools = load_legacy_tools_from_the_old_registry_file(path, 1, 2, 3, 4)").concept[0]!.passages[0]!.example).toBeNull();
+  const kept = (example: string) => shown(example).concept[0]!.passages[0]!.example;
+  const old = "tools = load_legacy_tools_from_the_old_registry_file(path, 1, 2, 3, 4)";
+  expect(kept(old)).toBeNull();
+  // Une ligne sûre à côté ne fait pas passer le point périmé.
+  expect(kept(`Declare the tools first.\n…\n${old}`)).toBeNull();
+  expect(kept("```npm ci```")).toBe("npm ci");
+  expect(kept("< source>\nDeclare the tools first.")).toBe("<source>\nDeclare the tools first.");
 });

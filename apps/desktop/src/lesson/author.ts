@@ -1,7 +1,7 @@
 import { normalizeForQuote } from "@bbl/import";
 import type { LlmRoute, Provider } from "@bbl/contracts";
 import { allPassages, CourseDraft, frenchSpaces, type Course, type DraftPassage, type Figure, type Passage, type Proof } from "./course";
-import { buildAuthorInput, isBlockedQuote, isCopied, usableClaims, usableItems, type Dossier } from "./dossier";
+import { buildAuthorInput, isBlockedExample, isBlockedQuote, isCopied, uninert, usableClaims, usableItems, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION, AUTHOR_COURSE_SYSTEM_PROMPT } from "./prompt";
 
 /** Au-delà de cette part de passages retirés, le cours n'est plus lisible ni digne de confiance. */
@@ -61,8 +61,9 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
   });
   /** Sans clôture Markdown ; un extrait recopié qui recoupe un point à ne pas affirmer est retiré. */
   const cleanExample = (raw: string): string | null => {
-    const example = raw.replace(/^\s*```[^\n]*\n/, "").replace(/\n?```\s*$/, "").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
-    return !example || (isCopied(example, d) && isBlockedQuote(example, d)) ? null : example;
+    const fenced = /^\s*```(?:[^\n`]*\n)?([\s\S]*?)```\s*$/.exec(raw);
+    const example = uninert((fenced ? fenced[1]! : raw).replace(/^(?:[ \t]*\n)+/, "").trimEnd());
+    return !example.trim() || (isCopied(example, d) && isBlockedExample(example, d)) ? null : example;
   };
   const check = (list: (DraftPassage & { example?: string | null; before?: string })[]): Passage[] =>
     list.flatMap((p) => {

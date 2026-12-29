@@ -60,8 +60,9 @@ export function buildVerifierInput(course: Course, d: Dossier): string {
     }
     return `(preuves : ${refs.join(", ") || "aucune"})`;
   };
-  // Un extrait recopié est déjà contrôlé par le code : ses détails n'ont pas à figurer dans les affirmations citées.
-  const example = (e: string | null) => (!e ? "" : isCopied(e, d) ? " (suivi d'un extrait recopié d'une source, déjà contrôlé)" : ` Exemple : ${e}`);
+  // Le code a déjà prouvé la copie : sans cette mention, un détail absent des affirmations citées serait signalé.
+  const example = (e: string | null) => (!e ? "" : isCopied(e, d)
+    ? ` Exemple recopié mot pour mot d'une source (déjà prouvé, à comparer seulement aux points à ne pas affirmer) : ${e}` : ` Exemple : ${e}`);
   const items: string[] = [];
   const add = (id: string, text: string) => void items.push(`[${id}] ${line(text)}`);
   walk(course, {
