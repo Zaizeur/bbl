@@ -10,6 +10,9 @@ export interface CaptureProps {
   links?: LinkSource;
 }
 
+/** Le temps de lire l'annonce la plus longue. */
+const NOTICE_MS = 10_000;
+
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const isPdf = (f: File) => f.type === "application/pdf" || f.name.toLowerCase().endsWith(".pdf");
 const supported = (f: File) => IMAGE_TYPES.includes(f.type) || isPdf(f);
@@ -45,6 +48,8 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
   const [received, setReceived] = useState<string[]>([]);
   const arrived = useRef(false);
   const [message, setMessage] = useState<string | null>(null);
+  /** Vrai pour l'annonce d'un import réussi : un échec, lui, reste affiché même fenêtre fermée. */
+  const [fades, setFades] = useState(false);
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -154,6 +159,13 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     opener.current = null;
   }, [open]);
 
+  // L'annonce d'un import s'efface seule : sinon elle reste sur tous les écrans, par-dessus le lecteur vidéo.
+  useEffect(() => {
+    if (open || !message || !fades) return;
+    const timer = setTimeout(() => setMessage(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [open, message, fades]);
+
   const cancel = () => {
     setOpen(false);
     setText("");
@@ -194,7 +206,9 @@ export function Capture({ submit, submitImage, submitPdf, links }: CaptureProps)
     sending.current = false;
     setBusy(false);
     setMessage(failed ?? (arrived.current ? "Un lien est arrivé pendant l'envoi : importe-le aussi." : done));
-    if (failed === null && !arrived.current) setOpen(false);
+    const finished = failed === null && !arrived.current;
+    setFades(finished);
+    if (finished) setOpen(false);
   };
 
   if (!open) {

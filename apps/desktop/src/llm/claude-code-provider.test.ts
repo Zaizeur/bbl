@@ -53,6 +53,11 @@ test("statut : guide l’utilisateur s’il n’est pas connecté", async () => 
   expect(await p.status()).toMatchObject({ ready: false });
 });
 
+test("statut : le nom ajouté par la commande après son numéro n’est pas répété", async () => {
+  const { p } = setup([{ installed: true, version: "2.1.319 (Claude Code)", loggedIn: true }]);
+  expect(await p.status()).toEqual({ ready: true, detail: "Claude Code 2.1.319 connecté." });
+});
+
 test("annulation : arrête l’appel en cours côté Rust", async () => {
   const ctrl = new AbortController();
   const calls: [string, Record<string, unknown>][] = [];

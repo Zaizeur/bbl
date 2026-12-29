@@ -162,7 +162,30 @@ fn read_one(root: &Path, path: &str) -> Result<Option<String>, String> {
     decode(buf).map(Some)
 }
 
-/// UTF-8, ou UTF-16 avec sa marque : c'est ce qu'écrit une redirection de Windows PowerShell.
+/// Caractères 0x80 à 0x9F de Windows-1252 ; les autres octets valent leur numéro Unicode. `\0` : non attribué,
+/// ou absent d'un texte français alors que c'est « é », « ç », « ê » ou « è » en CP850 (« CSV (MS-DOS) » d'Excel).
+const CP1252: [char; 32] = [
+    '€', '\0', '\0', 'ƒ', '„', '…', '†', '\0', '\0', '‰', '\0', '‹', 'Œ', '\0', 'Ž', '\0',
+    '\0', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\0', 'ž', 'Ÿ',
+];
+
+/// Texte en Windows-1252, ou `None` si des octets n'y ont pas de sens (fichier binaire, autre encodage).
+fn cp1252(buf: &[u8]) -> Option<String> {
+    // « é » ou « ’ » écrits en UTF-8 : fichier aux deux encodages (ajout en ANSI), à moitié illisible dans les deux cas.
+    if buf.windows(2).any(|w| matches!(w, [0xC3, 0x80..=0xBF] | [0xE2, 0x80])) {
+        return None;
+    }
+    buf.iter()
+        .map(|&b| match b {
+            0..=8 | 0x0E..=0x1F | 0x7F => None,
+            0x80..=0x9F => Some(CP1252[usize::from(b - 0x80)]).filter(|c| *c != '\0'),
+            _ => Some(char::from(b)),
+        })
+        .collect()
+}
+
+/// UTF-8 ; UTF-16 avec sa marque (redirection de Windows PowerShell) ; sinon Windows-1252, ce qu'écrivent
+/// le CSV d'Excel et `Set-Content` sur un Windows français.
 fn decode(buf: Vec<u8>) -> Result<String, String> {
     let utf16 = |unit: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = buf[2..].chunks_exact(2).map(|b| unit([b[0], b[1]])).collect();
@@ -171,7 +194,7 @@ fn decode(buf: Vec<u8>) -> Result<String, String> {
     match buf.as_slice() {
         [0xFF, 0xFE, ..] => Ok(utf16(u16::from_le_bytes)),
         [0xFE, 0xFF, ..] => Ok(utf16(u16::from_be_bytes)),
-        _ => String::from_utf8(buf).map_err(|_| "Encodage non reconnu : enregistre ce fichier en UTF-8.".into()),
+        _ => String::from_utf8(buf).or_else(|e| cp1252(e.as_bytes()).ok_or_else(|| "Encodage non reconnu : enregistre ce fichier en UTF-8.".into())),
     }
 }
 
@@ -353,11 +376,19 @@ mod tests {
     }
 
     #[test]
-    fn decode_powershell_et_refuse_l_ansi() {
+    fn decode_powershell_et_excel_mais_pas_un_binaire() {
         assert_eq!(decode(vec![0xFF, 0xFE, b'i', 0, b'd', 0]).unwrap(), "id");
         assert_eq!(decode(vec![0xFE, 0xFF, 0, b'i']).unwrap(), "i");
         assert_eq!(decode("é".into()).unwrap(), "é");
-        assert!(decode(vec![b'a', 0xE9]).unwrap_err().contains("UTF-8"));
+        // « CSV (séparateur : point-virgule) » d'Excel et Set-Content, sur un Windows français.
+        assert_eq!(decode(b"id;probl\xE8me\r\n1;l\x92\x9Cuvre \x80".to_vec()).unwrap(), "id;problème\r\n1;l’œuvre €");
+        assert!(decode(vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]).unwrap_err().contains("UTF-8"));
+        assert!(decode(vec![b'a', 0x81]).is_err());
+        // Guillemets français avec espace insécable : ces octets ressemblent à de l'UTF-8 sans en être.
+        assert_eq!(decode(b"\xAB\xA0valid\xE9\xA0\xBB, \xE9".to_vec()).unwrap(), "«\u{a0}validé\u{a0}», é");
+        // « CSV (MS-DOS) » d'Excel, puis un ajout en ANSI à un fichier UTF-8.
+        assert!(decode(b"qualit\x82".to_vec()).is_err());
+        assert!(decode(b"\xC3\xA9t\xC3\xA9 puis \xE9t\xE9".to_vec()).is_err());
     }
 
     #[cfg(unix)]

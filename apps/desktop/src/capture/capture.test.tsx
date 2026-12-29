@@ -27,6 +27,33 @@ test("Ctrl+I ouvre la fenêtre ; « Importer » envoie, ferme et annonce le rés
   expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
 });
 
+test("l'annonce d'un import réussi s'efface seule, un échec reste même fenêtre fermée", async () => {
+  vi.useFakeTimers();
+  const send = () => {
+    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    fireEvent.change(field(), { target: { value: "https://a.dev/x" } });
+    fireEvent.click(importButton());
+  };
+  try {
+    render(<Capture submit={ok("Lien ajouté.")} />);
+    send();
+    await act(async () => {});
+    expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+    let refuse = (_: { message: string; accepted: boolean }) => {};
+    render(<Capture submit={() => new Promise((r) => (refuse = r))} />);
+    send();
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await act(async () => refuse({ message: "Page injoignable.", accepted: false }));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole("status").textContent).toBe("Page injoignable.");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("coller hors d'un champ ouvre la fenêtre sans rien envoyer", async () => {
   const submit = ok("");
   const submitImage = ok("Image ajoutée.");

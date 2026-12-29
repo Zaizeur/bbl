@@ -50,7 +50,7 @@ export class ClaudeCodeProvider implements Provider {
     if (!s.installed) return { ready: false, detail: "Claude Code n’est pas installé." };
     if (!s.loggedIn) return { ready: false, detail: "Claude Code est installé mais pas connecté : lance « claude » dans un terminal." };
     const how = s.authMethod ? ` (connexion : ${s.authMethod})` : "";
-    const base = `Claude Code ${s.version ?? ""} connecté${how}.`.replace("  ", " ");
+    const base = `Claude Code ${(s.version ?? "").replace(/\s*\(Claude Code\)$/, "")} connecté${how}.`.replace("  ", " ");
     if (s.apiKeyInEnv) {
       // On prévient sans retirer la clé : les conditions de Claude Code interdisent de désactiver un mode de connexion.
       return {
