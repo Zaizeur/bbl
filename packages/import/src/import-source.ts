@@ -6,6 +6,7 @@ import { sourceIdentity, trustKey } from "./trust-choices";
 import { cleanText, extractArticle, MIN_TEXT_CHARS, sameWords, type Extracted } from "./extract";
 import { importGithub, importTweet, isPastable, MIN_POST_CHARS, youtubeMeta, YOUTUBE_HELP } from "./platforms";
 import { UNKEYED_SOURCE, type ImportRepo } from "./repo";
+import { PdfTooLong } from "./pdf";
 import { hamming, NEAR_DUPLICATE_BITS, simhash } from "./simhash";
 import { canonicalUrl, detectFormat, domainOf, isThreadReaderLink, type UrlFormat } from "./url";
 
@@ -22,7 +23,7 @@ export type ImportResult =
   | { status: "imported"; item: KnowledgeItem }
   | { status: "duplicate"; item: KnowledgeItem; duplicateOf: string }
   | { status: "already_imported"; item: KnowledgeItem }
-  /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText`), déjà analysé ou non (`analyzed`). */
+  /** Fil X collé : il a remplacé le texte du post déjà importé (`previousText` : ce qui en avait été lu), déjà analysé ou non (`analyzed`). */
   | { status: "replaced"; item: KnowledgeItem; previousText: string; analyzed: boolean }
   /** Page relue : son texte n'a pas changé. */
   | { status: "unchanged"; item: KnowledgeItem }
@@ -91,7 +92,8 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
   } else if (input.kind === "pdf") {
     try {
       extracted = await deps.extractPdf(input.data, input.fileName);
-    } catch {
+    } catch (e) {
+      if (e instanceof PdfTooLong) return { status: "error", message: e.message };
       return { status: "error", message: "Ce fichier n'est pas un PDF lisible." };
     }
     if (!extracted) return { status: "error", message: "Ce PDF ne contient pas de texte (document scanné ?). Colle le texte à la place." };
@@ -169,8 +171,9 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   const layoutOnly = [text, found.extracted?.unrepeated].some((t) => t !== undefined && sameWords(t, existing.text));
   const publishedAt = layoutOnly ? existing.publishedAt ?? newer : newer;
   const item: KnowledgeItem = { ...existing, publishedAt, text, simhash: simhash(text), status: "pending" };
+  const previousText = await deps.repo.readText(existing);
   await deps.repo.replaceItemText(existing, item);
-  return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
+  return { status: "replaced", item, previousText, analyzed: existing.status === "classified" };
 }
 
 /**
@@ -187,8 +190,9 @@ async function replaceWithThread(existing: KnowledgeItem, text: string, deps: Im
   // Le texte devient celui que l'utilisateur colle : il perd le niveau « crédible » du post récupéré.
   const source = await manualSource(domainOf(existing.canonicalUrl!), existing.canonicalUrl, null, null, deps);
   const item: KnowledgeItem = { ...existing, sourceId: source.id, text, simhash: simhash(text), status: "pending" };
+  const previousText = await deps.repo.readText(existing);
   await deps.repo.replaceItemText(existing, item);
-  return { status: "replaced", item, previousText: existing.text, analyzed: existing.status === "classified" };
+  return { status: "replaced", item, previousText, analyzed: existing.status === "classified" };
 }
 
 /** Mots d'un texte, sans les liens : X les raccourcit ou les affiche autrement d'une copie à l'autre. */

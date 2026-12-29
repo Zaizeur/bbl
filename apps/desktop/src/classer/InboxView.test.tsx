@@ -51,3 +51,21 @@ test("vérifier sur le web : rien ne change avant « Appliquer ce verdict »", a
   await vi.waitFor(() => expect(web.applyVerification).toHaveBeenCalledWith(conflict, verdict));
   expect(await screen.findByRole("button", { name: "Annuler le dernier arbitrage" })).toBeTruthy();
 });
+
+test("contenu long : ce qui n'a pas été lu est dit, et la suite se lance d'ici", async () => {
+  const readMore = vi.fn(async () => {});
+  const reading = { done: 10, planned: 10, percent: 86, left: 2, from: "Chapitre 12", busy: false };
+  const base = { status: "classified", summary: null, score: null, why: null, importedAt: "2026-12-29T00:00:00Z" };
+  render(<InboxView submit={vi.fn()} readMore={readMore} load={async () => [
+    { ...base, id: "a", title: "Livre", reading },
+    { ...base, id: "b", title: "Manuel", status: "pending", reading: { ...reading, done: 2, planned: 6, left: 4, from: null, busy: true } },
+    { ...base, id: "c", title: "Guide", reading: { ...reading, percent: 100, left: 0, from: null } },
+  ]} />);
+  await screen.findByText("Lu à 86 %. Le reste n'a pas été analysé, à partir de : « Chapitre 12… ».");
+  screen.getByText("Contenu long : 2 parties lues sur 6.");
+  screen.getByText("Contenu long, lu en entier.");
+  const buttons = screen.getAllByRole("button", { name: /^Lire la suite/ });
+  expect(buttons.map((b) => b.textContent)).toEqual(["Lire la suite (2 analyses Claude)"]);
+  fireEvent.click(buttons[0]!);
+  await vi.waitFor(() => expect(readMore).toHaveBeenCalledWith("a"));
+});
