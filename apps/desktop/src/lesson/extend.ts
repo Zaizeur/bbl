@@ -7,6 +7,26 @@ import { isUnsafe } from "./lessons";
 /** Texte de la source gardé de chaque côté d'une citation. */
 const AROUND = 300;
 
+/** Ce qu'on accepte d'ajouter à un bout de voisinage pour ne pas couper une ligne en deux. */
+const TO_LINE_END = 200;
+
+/**
+ * Passage de la source entre les positions [from, to[ de son texte aplati (`normalizeForQuote`), avec ses retours à la
+ * ligne et son indentation d'origine, pour que le code reste du code. Les lignes entamées sont complétées si elles sont courtes.
+ */
+function sliceSource(source: string, from: number, to: number): string {
+  const raw = source.normalize("NFC").trim();
+  // Une position du texte aplati = un caractère, ou une suite de blancs réduite à une espace.
+  const starts = Array.from(raw.matchAll(/\s+|\S/g), (m) => m.index);
+  let [a, b] = [starts[from] ?? raw.length, starts[to] ?? raw.length];
+  const line = raw.lastIndexOf("\n", a - 1) + 1;
+  if (a - line <= TO_LINE_END) a = line;
+  const next = raw.indexOf("\n", b - 1);
+  const end = next < 0 ? raw.length : next;
+  if (end - b <= TO_LINE_END) b = Math.max(b, end);
+  return raw.slice(a, b).trimEnd();
+}
+
 /**
  * Dossier réduit aux points à ajouter : ces affirmations et le voisinage de leur citation dans la source. L'Auteur écrit
  * alors un cours très court, sans redire le reste, avec le même prompt et les mêmes contrôles qu'un cours entier.
@@ -26,7 +46,7 @@ export function narrowDossier(d: Dossier, ids: string[]): Dossier {
       if (last && from <= last[1]) last[1] = Math.max(last[1], to);
       else merged.push([from, to]);
     }
-    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: merged.map(([a, b]) => text.slice(a, b)).join("\n[…]\n") }] : [];
+    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: merged.map(([a, b]) => sliceSource(item.text, a, b)).join("\n[…]\n") }] : [];
   });
   return { ...d, claims: [...claims, ...excludedClaims(d)], items };
 }
