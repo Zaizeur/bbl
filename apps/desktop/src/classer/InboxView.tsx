@@ -1,4 +1,4 @@
-import type { Conflict } from "@bbl/import";
+import { MAX_AUTO_PARTS, type Conflict } from "@bbl/import";
 import { useEffect, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { ArbitrationPanel, type ArbitrationPanelProps } from "./ArbitrationPanel";
@@ -30,6 +30,8 @@ export interface InboxViewProps {
   notice?(): string | null;
   /** Relance un lien abandonné ou une analyse en échec. */
   retry?(id: string): Promise<void>;
+  /** Lit la suite d'un contenu long. */
+  readMore?(id: string): Promise<void>;
   /** Relit une page déjà importée. */
   refreshPage?(url: string): Promise<Submission>;
   /** Supprime un contenu ou un lien abandonné, après confirmation. */
@@ -48,7 +50,7 @@ export interface InboxViewProps {
 }
 
 /** Boîte de réception minimale : coller un lien ou un texte, voir où en sont les imports. */
-export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, refreshPage, remove, unattached, attach, trust }: InboxViewProps) {
+export function InboxView({ load, submit, submitPdf, submitImage, notice, subscribe, conflicts, arbitrate, web, retry, refreshPage, remove, unattached, attach, trust, readMore }: InboxViewProps) {
   const [rows, setRows] = useState<InboxRow[]>([]);
   const [value, setValue] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -191,6 +193,13 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
                 {r.skill && <span className="text-sm">Compétence : {r.skill}</span>}
                 {r.summary && <span className="text-sm">{r.summary}</span>}
                 {r.why && <span className="text-sm opacity-80">Pourquoi ça te concerne : {r.why}</span>}
+                {r.reading && <span className="text-sm">{readingLabel(r)}</span>}
+                {r.reading && r.reading.left > 0 && !r.reading.busy && !r.retry && r.status === "classified" && readMore && (
+                  <button type="button" disabled={busy} aria-label={`Lire la suite : ${r.title}`} className="self-start rounded-lg px-3 py-1 text-sm glass-2 disabled:opacity-50"
+                    onClick={() => void send(() => readMore(r.id).then(() => ({ message: "Lecture de la suite en file.", accepted: true })))}>
+                    Lire la suite ({moreCalls(r.reading.left)})
+                  </button>
+                )}
                 {r.threadUrl && threadFor !== r.id && (
                   <button type="button" onClick={() => { setThreadFor(r.id); setThread(""); }} aria-label={`Coller le fil complet : ${r.title}`}
                     className="self-start rounded-lg px-3 py-1 text-sm glass-2">
@@ -261,6 +270,19 @@ export function InboxView({ load, submit, submitPdf, submitImage, notice, subscr
       </GlassPanel>
     </div>
   );
+}
+
+const moreCalls = (left: number) => {
+  const n = Math.min(left, MAX_AUTO_PARTS);
+  return `${n} ${n > 1 ? "analyses" : "analyse"} Claude`;
+};
+
+/** Contenu long : avancement, ou ce qui n'a pas été lu. */
+function readingLabel({ status, reading }: InboxRow): string {
+  const { done, planned, percent, left, from, busy } = reading!;
+  if (status === "pending" || busy) return left > 0 ? `Contenu long : ${done} ${done > 1 ? "parties lues" : "partie lue"}${status === "pending" ? ` sur ${planned}` : ""}.` : "Contenu long, lu en entier.";
+  if (left === 0) return "Contenu long, lu en entier.";
+  return `Lu à ${percent} %. Le reste n'a pas été analysé${from ? `, à partir de : « ${from}… »` : ""}.`;
 }
 
 /** Ce qu'un changement de source fiable a fait aux contenus déjà importés. */

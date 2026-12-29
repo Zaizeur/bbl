@@ -107,3 +107,19 @@ test("l’utilisateur remonte une tâche en tête", async () => {
   await q.drain();
   expect(order).toEqual(["import", "grade"]);
 });
+
+test("une tâche en plusieurs étapes laisse passer plus urgent et retrouve ses trois essais", async () => {
+  const q = queue();
+  const order: string[] = [];
+  const steps: HandlerResult[] = [{ status: "failed", message: "x" }, { status: "more" }, { status: "failed", message: "x" }, { status: "failed", message: "x" }, { status: "done" }];
+  q.on("classify", async () => {
+    order.push("classify");
+    if (order.length === 2) await q.enqueue("lesson", {});
+    return steps.shift()!;
+  });
+  q.on("lesson", async () => (order.push("lesson"), { status: "done" }));
+  const id = await q.enqueue("classify", {});
+  await q.drain();
+  expect(order).toEqual(["classify", "classify", "lesson", "classify", "classify", "classify"]);
+  expect(status(id)).toBe("done");
+});

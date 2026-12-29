@@ -58,9 +58,12 @@ export interface TreeViewProps {
   edit?: Pick<SkillActionsProps, "retire" | "merge"> & Pick<SkillLinksProps, "link">;
   /** Liens proposés par Claude à la demande, avec `edit`. */
   finder?: LinkFinder;
+  /** Compétence à montrer, choisie dans la recherche. */
+  focus?: { id: string } | null;
+  onFocused?(): void;
 }
 
-export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, onOpenProject }: TreeViewProps) {
+export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, onOpenProject, focus, onFocused }: TreeViewProps) {
   const [tree, setTree] = useState<Tree | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<DiodeColor | null>(null);
@@ -70,6 +73,14 @@ export function TreeView({ load, Graph = LazyGraph, edit, finder, onOpenCourse, 
   useEffect(() => {
     void reload();
   }, []);
+  useEffect(() => {
+    if (!focus) return;
+    setSelected(focus.id);
+    setFilter(null);
+    // La compétence vient peut-être d'être créée : on relit l'arbre.
+    void reload();
+    onFocused?.();
+  }, [focus]);
   const lit = useMemo(
     () => (tree && filter ? new Set(tree.skills.filter((s) => s.diode === filter).map((s) => s.id)) : null),
     [tree, filter]);

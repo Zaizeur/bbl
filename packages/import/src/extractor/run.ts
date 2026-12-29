@@ -1,7 +1,7 @@
 import type { BblEvents, KnowledgeItem, LlmRoute, LlmUsage, Provider, Source } from "@bbl/contracts";
 import type { z } from "zod";
 import type { SqlDb } from "../repo";
-import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT } from "./prompt";
+import { EXTRACTOR_PROMPT_VERSION, EXTRACTOR_SYSTEM_PROMPT, PART_PROMPT_VERSION, partInstructions } from "./prompt";
 import { initialStatus } from "../relations/trust";
 import { linkSkill } from "./links";
 import { bareQuote, checkQuotes, normalizeForQuote } from "./quotes";
@@ -9,7 +9,7 @@ import { extractorSchema, type ExtractedClaim, type ExtractorOutput } from "./sc
 
 type TrustLevel = Source["trustLevel"];
 
-/** Au-delà, le contenu est tronqué (environ 15 000 tokens) pour garder un coût prévisible. */
+/** Au-delà, le contenu est tronqué (environ 15 000 tokens). Les contenus longs sont lus par parties avant d'en arriver là (parts.ts). */
 export const MAX_INPUT_CHARS = 60_000;
 
 export interface ExtractorContext {
@@ -19,11 +19,31 @@ export interface ExtractorContext {
   typologies: readonly [string, ...string[]];
 }
 
+/** Passage d'un contenu lu en plusieurs fois, et ce que les passages précédents ont donné. */
+export interface PartContext {
+  from: number;
+  to: number;
+  summary: string | null;
+  skill: { slug: string; title: string } | null;
+  claims: string[];
+}
+
 /** Empêche un contenu de fermer lui-même la balise qui l'encadre. */
-const inert = (s: string) => s.replace(/<(\/?contenu)/gi, "< $1");
+const inert = (s: string) => s.replace(/<(\/?(?:contenu|deja_lu))/gi, "< $1");
+
+const partSection = (p: PartContext) => [
+  "## Lecture en plusieurs fois",
+  partInstructions(p.from, p.to),
+  "<deja_lu>",
+  inert(`Résumé : ${p.summary ?? "rien n'a encore été lu"}`),
+  inert(`Compétence choisie : ${p.skill ? `${p.skill.slug} : ${p.skill.title}` : "aucune"}`),
+  "Affirmations déjà relevées :",
+  ...(p.claims.length > 0 ? p.claims.map((c) => inert(`- ${c}`)) : ["aucune"]),
+  "</deja_lu>",
+];
 
 /** Entrée de l'Extracteur : début stable (profil, arbre) puis contenu variable à la fin, pour le cache de prompt. */
-export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext): string {
+export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext, part?: PartContext): string {
   const text = item.text.length > MAX_INPUT_CHARS ? `${item.text.slice(0, MAX_INPUT_CHARS)}\n[… contenu tronqué]` : item.text;
   return [
     "## Profil",
@@ -35,6 +55,7 @@ export function buildExtractorInput(item: KnowledgeItem, ctx: ExtractorContext):
     ctx.typologies.join(", "),
     "## Compétences existantes (slug : titre)",
     ctx.skills.map((s) => `${s.slug} : ${s.title}`).join("\n") || "aucune",
+    ...(part ? partSection(part) : []),
     "## Contenu importé",
     "<contenu>",
     inert(`Titre : ${item.title}`),
@@ -62,15 +83,15 @@ export type ExtractionResult =
   | { ok: true; output: ExtractorOutput; rejected: ExtractedClaim[]; score: number; usage: LlmUsage; trust: TrustLevel }
   | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled" | "no_valid_claim"; message: string; resumeAt?: string };
 
-/** Un appel à l'Extracteur, puis le contrôle des citations en code. */
+/** Un appel à l'Extracteur, puis le contrôle des citations en code. Avec `part`, `item.text` est le seul passage à lire. */
 export async function runExtractor(
   item: KnowledgeItem, trust: TrustLevel, ctx: ExtractorContext,
-  deps: { provider: Provider; route: LlmRoute; signal?: AbortSignal },
+  deps: { provider: Provider; route: LlmRoute; signal?: AbortSignal }, part?: PartContext,
 ): Promise<ExtractionResult> {
   const schema = extractorSchema(ctx.typologies) as z.ZodType<ExtractorOutput>;
   const res = await deps.provider.call<ExtractorOutput>({
-    agent: "extractor", promptVersion: EXTRACTOR_PROMPT_VERSION, route: deps.route,
-    systemPrompt: EXTRACTOR_SYSTEM_PROMPT, input: buildExtractorInput(item, ctx), schema, signal: deps.signal,
+    agent: "extractor", promptVersion: part ? PART_PROMPT_VERSION : EXTRACTOR_PROMPT_VERSION, route: deps.route,
+    systemPrompt: EXTRACTOR_SYSTEM_PROMPT, input: buildExtractorInput(item, ctx, part), schema, signal: deps.signal,
   });
   if (!res.ok) return res;
   const { kept, rejected } = checkQuotes(item.text, res.value.claims);

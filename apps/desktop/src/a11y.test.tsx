@@ -81,7 +81,7 @@ test("compétence choisie dans l’arbre et fenêtre de capture", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Arbre" }));
   fireEvent.click((await screen.findAllByRole("button", { name: /Cache de prompt/ }))[0]!);
   expect(await violations()).toEqual([]);
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   expect(await violations()).toEqual([]);
 });
 
@@ -90,7 +90,7 @@ test("la fenêtre de capture garde le focus, puis le rend", async () => {
   render(<App />);
   const settings = screen.getByRole("button", { name: "Réglages" });
   settings.focus();
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   const field = screen.getByRole("textbox", { name: /Lien ou texte/ });
   expect(document.activeElement).toBe(field);
   const cancel = screen.getByRole("button", { name: "Annuler" });
@@ -113,4 +113,12 @@ test("chaque étape du premier lancement", async () => {
     fireEvent.click(await screen.findByRole("button", { name: button }));
     expect(await violations()).toEqual([]);
   }
+});
+
+test("fenêtre de recherche", async () => {
+  onboarded();
+  render(<App />);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  await settled();
+  expect(await violations()).toEqual([]);
 });
