@@ -5,7 +5,7 @@ import { createClasser } from "../classer/runtime";
 import { COURSE, database } from "../quiz/quiz-fixtures";
 import { DEFAULT_SETTINGS, type AgentSettings } from "../settings/agent-settings";
 import type { Course, CourseDraft } from "./course";
-import { loadDossier } from "./dossier";
+import { isCopied, loadDossier } from "./dossier";
 import { narrowDossier } from "./extend";
 import { LessonView } from "./LessonView";
 
@@ -48,6 +48,25 @@ test("le dossier réduit ne garde que les points à ajouter, le voisinage de leu
   expect(d.items.map((i) => i.id)).toEqual(["n"]);
   expect(d.items[0]!.text).toContain("Images can be cached too.");
   expect(d.items[0]!.text.length).toBeLessThan(700);
+});
+
+test("le voisinage garde les retours à la ligne et l'indentation du code, sans ligne coupée", async () => {
+  const { sqlite, db } = setup();
+  const code = `def envoyer(image):\n    if image:\n        return cache(image)`;
+  // La longue ligne d'avant et d'après est coupée à 300 caractères ; les lignes de code restent entières.
+  sqlite.prepare("UPDATE knowledge_item SET text = ? WHERE id = 'n'").run(`${LONG}\n\n${code}\n\nImages   can be\ncached too.\n${code}\n${LONG}`);
+  const d = narrowDossier((await loadDossier(db, "cache"))!, ["n1"]);
+  const text = d.items[0]!.text;
+  expect(text).toContain(`${code}\n\nImages   can be\ncached too.\n${code}\n`);
+  expect(text.length).toBeLessThan(1000);
+  expect(isCopied(code, d)).toBe(true);
+  // Deux voisinages disjoints qui complètent la même ligne ne la répètent pas.
+  const shared = "b".repeat(150);
+  sqlite.prepare("UPDATE knowledge_item SET text = ? WHERE id = 'n'").run(`Images can be cached too. ${"a".repeat(249)}\n${shared}\n${"c".repeat(249)} Le cache expire vite.`);
+  sqlite.exec(`INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('n2','n','Il expire.','Le cache expire vite.','fact');
+    INSERT INTO skill_claim (skill_id, claim_id) VALUES ('cache','n2')`);
+  const both = narrowDossier((await loadDossier(db, "cache"))!, ["n1", "n2"]).items[0]!.text;
+  expect(both.split(shared)).toHaveLength(2);
 });
 
 test("ajoute une partie au cours en place, une seule fois, sans toucher au reste ni au quiz", async () => {
