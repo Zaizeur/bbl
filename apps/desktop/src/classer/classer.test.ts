@@ -10,7 +10,7 @@ import { TaskQueue, type Db } from "../queue/task-queue";
 import { loadTree } from "../tree/tree-data";
 import { importAndQueue, listImports, registerClasser, syncProfile, type ClasserDeps } from "./classer";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 const URL_OK = "https://blog.example.com/cache";
 const SENTENCES = [
