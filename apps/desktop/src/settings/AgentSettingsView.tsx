@@ -1,15 +1,21 @@
 import { Effort, Model, Preset } from "@bbl/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import {
   ACTIVE_AGENTS, AGENT_LABELS, EFFORT_LABELS, MODEL_LABELS, PRESET_LABELS, applyPreset, isCustomized, loadSettings, resolveRoute, saveSettings, setAgent,
   type AgentSettings,
 } from "./agent-settings";
+import { loadLastModels, modelNote, type LastModels } from "./models";
 
 const select = "rounded-lg border border-white/10 bg-[var(--veil)] px-2 py-1 text-sm";
 
 /** Réglages › Agents : préréglage en un clic, puis modèle, effort et activation par agent. */
-export function AgentSettingsView() {
+export function AgentSettingsView({ lastModels = loadLastModels }: { lastModels?: () => Promise<LastModels> }) {
+  const [answered, setAnswered] = useState<LastModels>({});
+  // Sans base (hors de l'app), la ligne « A répondu » est simplement absente.
+  useEffect(() => {
+    lastModels().then(setAnswered, () => {});
+  }, []);
   const [settings, setSettings] = useState<AgentSettings>(() => loadSettings());
   const update = (s: AgentSettings) => {
     setSettings(s);
@@ -49,6 +55,7 @@ export function AgentSettingsView() {
           {ACTIVE_AGENTS.map((agent) => {
             const route = resolveRoute(settings, agent);
             const { label, stage, role } = AGENT_LABELS[agent];
+            const served = answered[agent] ? modelNote(answered[agent], route.model) : null;
             return (
               <tr key={agent} className="border-t border-white/5">
                 <td className="py-2 pr-4">
@@ -63,6 +70,12 @@ export function AgentSettingsView() {
                     onChange={(e) => update(setAgent(settings, agent, { model: Model.parse(e.target.value) }))}>
                     {Model.options.map((m) => <option key={m} value={m}>{MODEL_LABELS[m]}</option>)}
                   </select>
+                  {served && (
+                    <div className="mt-1 max-w-56 text-xs text-[var(--color-text-2)]">
+                      A répondu : {served.name}
+                      {served.expected && <div>Attendu : {served.expected}. Lance « claude update » dans un terminal.</div>}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <select aria-label={`Effort de ${label}`} className={select} value={route.effort}
