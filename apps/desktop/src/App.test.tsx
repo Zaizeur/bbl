@@ -43,7 +43,7 @@ test("premier lancement : l’onboarding s’affiche", () => {
 test("la boîte de réception affiche les imports de la chaîne", async () => {
   const chosen: string[] = [];
   const practices = { skills: async () => [], load: async () => null, request: async () => {}, createFolder: async () => false, openFolder: async () => {}, verify: async () => [], requestReview: async () => {}, subscribe: () => () => {} };
-  const lessons = { skills: async () => [], load: async () => null, request: async () => {}, update: async () => {}, dismiss: async () => {}, subscribe: () => () => {} };
+  const lessons = { skills: async () => [], load: async () => null, request: async () => {}, update: async () => {}, extend: async () => {}, dismiss: async () => {}, subscribe: () => () => {} };
   const classer = async () => ({
     trust: { list: async () => ({ trusted: [], removedPeople: [] }), add: async () => null, remove: async () => 0, person: async () => 0 },
     lessons, practices, quizzes: { load: async () => null, request: async () => {}, start: async () => {}, submit: async () => {}, diagnose: async () => {}, draft: () => ({}), keep: () => {}, reasons: () => ({}), contest: async () => {}, subscribe: () => () => {} },

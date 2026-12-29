@@ -50,6 +50,8 @@ export const CourseDraft = z.object({
   pitfalls: z.array(DraftPassage).max(6),
   essentials: z.array(DraftPassage).min(3).max(5),
 });
+/** Le même format, limité à quelques parties. */
+export const shortDraft = (parts: number) => CourseDraft.extend({ concept: CourseDraft.shape.concept.element.array().min(1).max(parts) });
 export type CourseDraft = z.infer<typeof CourseDraft>;
 
 export const Proof = z.object({
@@ -60,7 +62,10 @@ export const Proof = z.object({
 export type Proof = z.infer<typeof Proof>;
 
 /** Un schéma contrôlé : il a toujours au moins une preuve. */
-export const Figure = FigureShape.merge(Proof);
+export const Figure = FigureShape.merge(Proof).extend({
+  /** Dépassé, et repris par une partie plus récente : plus signalé. */
+  merged: z.boolean().optional(),
+});
 export type Figure = z.infer<typeof Figure>;
 
 /** Un passage contrôlé. Sans affirmation ni extrait, il s'affiche « Sans source ». */
@@ -83,7 +88,9 @@ export type Passage = z.infer<typeof Passage>;
 export const Course = z.object({
   objectives: z.array(z.string()),
   why: z.array(Passage),
-  concept: z.array(z.object({ heading: z.string(), passages: z.array(Passage), analogy: Analogy.nullable(), figure: Figure.nullable() })),
+  concept: z.array(z.object({ heading: z.string(), passages: z.array(Passage), analogy: Analogy.nullable(), figure: Figure.nullable(),
+    /** Instant où une mise à jour a ajouté cette partie. */
+    at: z.string().optional() })),
   beforeAfter: z.array(Passage),
   pitfalls: z.array(Passage),
   essentials: z.array(Passage),

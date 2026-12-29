@@ -55,7 +55,7 @@ test("montre pour chaque passage dépassé la raison, la source et ce qu'il devi
   expect(fresh).toEqual([]);
   expect(touched.map((t) => [t.where, t.fate, t.next])).toEqual([
     ["La durée", "replaced", "Le cache dure une heure. Le cache réutilise un préfixe."],
-    ["La durée", "replaced", "Le cache dure une heure."],
+    ["La durée", "merged", null],
     ["Avant / après", "replaced", "Le cache dure une heure."],
     ["Pièges", "merged", null],
     ["L’essentiel", "replaced", "Le cache dure une heure."],
@@ -81,7 +81,7 @@ test("remplace dans le cours en place : même leçon, quiz, progression et le re
   expect(sqlite.prepare("SELECT quiz_passed_at AS at FROM mastery").all()).toEqual([{ at: "2026-12-21T00:00:00Z" }]);
   // Le quiz et la vidéo savent ce qu'ils n'ont pas vu.
   const d = (await loadDossier(db, "cache"))!;
-  expect([updatedSince(next, d, undefined), updatedSince(next, d, "2999")]).toEqual([4, 0]);
+  expect([updatedSince(next, d, undefined), updatedSince(next, d, "2999")]).toEqual([3, 0]);
 });
 
 test("suit une chaîne de remplacements, et attend tant que le dernier est contesté", async () => {
@@ -138,7 +138,7 @@ test("les révisions suivent : une carte sur la nouvelle version, due tout de su
   await addReviewCard(db, { skillId: "cache", question: JSON.stringify(question), grade: "good" }, long);
   claim("c9", "Le cache dure une heure.");
   replace("c2", "c9");
-  expect((await lessons.load("cache"))!.changes!.impact).toEqual({ questions: 0, scenes: 0, steps: 0, cards: 1 });
+  expect((await lessons.load("cache"))!.changes!).toMatchObject({ cards: 1, impact: { questions: 0, scenes: 0, steps: 0 } });
   expect(await loadReview(db)).toMatchObject({ due: [], skipped: 1 });
   await lessons.update("cache");
   sqlite.exec("UPDATE lesson SET course = '" + JSON.stringify(COURSE).replace(/'/g, "''") + "'");
@@ -161,7 +161,7 @@ test("l'accueil conseille d'abord le cours dépassé, puis l'écran le met à jo
   render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
   expect(await screen.findByText("5 passages touchés, dont 5 à remplacer")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Mettre à jour ces passages" }));
-  expect((await screen.findAllByText(/Mis à jour le/)).length).toBe(4);
+  expect((await screen.findAllByText(/Mis à jour le/)).length).toBe(3);
   expect(screen.queryByRole("heading", { name: "Ce qui a changé depuis ce cours" })).toBeNull();
   expect((await loadHome(db)).steps.some((s) => s.kind === "update")).toBe(false);
 });
