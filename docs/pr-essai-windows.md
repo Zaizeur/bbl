@@ -2,8 +2,8 @@
 
 - **But** : corriger ce qu'un essai complet de la version 0.1.275 (vrai Windows 11, vrai Claude Code) a fait apparaître.
 - **Lien vers un PDF sans « .pdf »** (`arxiv.org/pdf/…`) : le binaire était importé comme un article « Sans titre » et envoyé à Claude. BBL dit maintenant de télécharger le PDF puis de le glisser ; un autre fichier binaire est refusé aussi.
-- **Fichier de projet enregistré par Excel ou PowerShell** sur un Windows français (Windows-1252) : refusé avec « Encodage non reconnu ». Il est lu ; un vrai binaire reste refusé.
-- **Annonce d'un import** : elle restait sur tous les écrans, par-dessus le lecteur vidéo. Elle s'efface après 10 secondes. Un refus reste affiché dans la fenêtre.
+- **Fichier de projet enregistré par Excel ou PowerShell** sur un Windows français (Windows-1252) : refusé avec « Encodage non reconnu ». Il est lu ; un binaire, un « CSV (MS-DOS) » ou un fichier aux deux encodages reste refusé.
+- **Annonce d'un import** : elle restait sur tous les écrans, par-dessus le lecteur vidéo. Elle s'efface après 10 secondes. Un échec reste affiché, même fenêtre fermée.
 - **Relecteur** `reviewer@1` → `reviewer@2` : il jugeait « un seul changement par rapport à la consigne de départ » sans la voir, et retirait des points pour un CSV à point-virgules que BBL accepte. Il reçoit les fichiers fournis que le projet cite (20 000 caractères au plus), et la forme des fichiers ne compte plus.
 - **Accueil** : « Claude Code 2.1.319 (Claude Code) connecté » ne répète plus le nom.
 - **Fichiers** : `import-source.ts`, `practice.rs`, `Capture.tsx`, `review.ts`, `prompt.ts`, `claude-code-provider.ts`.

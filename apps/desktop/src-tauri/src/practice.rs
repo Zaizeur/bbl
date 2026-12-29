@@ -162,14 +162,19 @@ fn read_one(root: &Path, path: &str) -> Result<Option<String>, String> {
     decode(buf).map(Some)
 }
 
-/// Caractères 0x80 à 0x9F de Windows-1252 ; les autres octets valent leur numéro Unicode. `\0` : non attribué.
+/// Caractères 0x80 à 0x9F de Windows-1252 ; les autres octets valent leur numéro Unicode. `\0` : non attribué,
+/// ou absent d'un texte français alors que c'est « é », « ç », « ê » ou « è » en CP850 (« CSV (MS-DOS) » d'Excel).
 const CP1252: [char; 32] = [
-    '€', '\0', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\0', 'Ž', '\0',
+    '€', '\0', '\0', 'ƒ', '„', '…', '†', '\0', '\0', '‰', '\0', '‹', 'Œ', '\0', 'Ž', '\0',
     '\0', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\0', 'ž', 'Ÿ',
 ];
 
-/// Texte en Windows-1252, ou `None` si des octets n'y ont pas de sens (fichier binaire).
+/// Texte en Windows-1252, ou `None` si des octets n'y ont pas de sens (fichier binaire, autre encodage).
 fn cp1252(buf: &[u8]) -> Option<String> {
+    // « é » ou « ’ » écrits en UTF-8 : fichier aux deux encodages (ajout en ANSI), à moitié illisible dans les deux cas.
+    if buf.windows(2).any(|w| matches!(w, [0xC3, 0x80..=0xBF] | [0xE2, 0x80])) {
+        return None;
+    }
     buf.iter()
         .map(|&b| match b {
             0..=8 | 0x0E..=0x1F | 0x7F => None,
@@ -379,6 +384,11 @@ mod tests {
         assert_eq!(decode(b"id;probl\xE8me\r\n1;l\x92\x9Cuvre \x80".to_vec()).unwrap(), "id;problème\r\n1;l’œuvre €");
         assert!(decode(vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]).unwrap_err().contains("UTF-8"));
         assert!(decode(vec![b'a', 0x81]).is_err());
+        // Guillemets français avec espace insécable : ces octets ressemblent à de l'UTF-8 sans en être.
+        assert_eq!(decode(b"\xAB\xA0valid\xE9\xA0\xBB, \xE9".to_vec()).unwrap(), "«\u{a0}validé\u{a0}», é");
+        // « CSV (MS-DOS) » d'Excel, puis un ajout en ANSI à un fichier UTF-8.
+        assert!(decode(b"qualit\x82".to_vec()).is_err());
+        assert!(decode(b"\xC3\xA9t\xC3\xA9 puis \xE9t\xE9".to_vec()).is_err());
     }
 
     #[cfg(unix)]

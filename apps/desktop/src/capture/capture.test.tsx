@@ -27,23 +27,28 @@ test("Ctrl+I ouvre la fenêtre ; « Importer » envoie, ferme et annonce le rés
   expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
 });
 
-test("l'annonce d'un import s'efface seule, pas un refus affiché dans la fenêtre", async () => {
+test("l'annonce d'un import réussi s'efface seule, un échec reste même fenêtre fermée", async () => {
   vi.useFakeTimers();
+  const send = () => {
+    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    fireEvent.change(field(), { target: { value: "https://a.dev/x" } });
+    fireEvent.click(importButton());
+  };
   try {
     render(<Capture submit={ok("Lien ajouté.")} />);
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    fireEvent.change(field(), { target: { value: "https://a.dev/x" } });
-    await act(async () => void fireEvent.click(importButton()));
+    send();
+    await act(async () => {});
     expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
     act(() => void vi.advanceTimersByTime(10_000));
     expect(screen.queryByRole("status")).toBeNull();
     cleanup();
-    render(<Capture submit={vi.fn(async () => ({ message: "Texte trop court.", accepted: false }))} />);
-    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    fireEvent.change(field(), { target: { value: "court" } });
-    await act(async () => void fireEvent.click(importButton()));
+    let refuse = (_: { message: string; accepted: boolean }) => {};
+    render(<Capture submit={() => new Promise((r) => (refuse = r))} />);
+    send();
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await act(async () => refuse({ message: "Page injoignable.", accepted: false }));
     act(() => void vi.advanceTimersByTime(60_000));
-    expect(screen.getByRole("alert").textContent).toBe("Texte trop court.");
+    expect(screen.getByRole("status").textContent).toBe("Page injoignable.");
   } finally {
     vi.useRealTimers();
   }

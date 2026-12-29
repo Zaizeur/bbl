@@ -37,7 +37,11 @@ function givenFiles(p: Project, files: Files): [string, string][] {
   const cited = [...p.steps.map((s) => s.instruction), ...p.criteria.flatMap((c) => [c.good, c.weak])].join("\n");
   const given = [...Object.entries(p.testbed ? BENCHES[p.testbed].files : {}), ...p.starter.map((f): [string, string] => [f.path, f.content])];
   let room = MAX_GIVEN;
-  return given.filter(([path, text]) => !(path in files) && cited.includes(path) && (room -= text.length) >= 0);
+  return given.filter(([path, text]) => {
+    if (path in files || !cited.includes(path) || text.length > room) return false;
+    room -= text.length;
+    return true;
+  });
 }
 
 /** Entrée du Relecteur, ou null si le travail est trop long pour être relu en entier. */

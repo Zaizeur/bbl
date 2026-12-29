@@ -290,6 +290,12 @@ test("le Relecteur reçoit les fichiers de départ que le projet cite, et eux se
   expect(cites("Compare avec consigne-depart.md.")).toContain('<fichier_depart nom="consigne-depart.md">\nClasse chaque ticket');
   expect(cites("Compare avec consigne-depart.md.")).not.toContain('<fichier_depart nom="tickets.csv">');
   expect(cites("Écris un bilan.")).not.toContain("<fichier_depart");
+  // Un fichier trop long est écarté sans priver le Relecteur des suivants.
+  const starter = [{ path: "depart/long.md", content: "x".repeat(20_001) }, { path: "depart/court.md", content: "Consigne." }];
+  const long = buildReviewInput({ ...project, testbed: null, starter, criteria: [],
+    steps: [{ ...project.steps[0]!, instruction: "Compare depart/long.md et depart/court.md." }] }, d, { "a.md": "texte" }, null)!;
+  expect(long).not.toContain('nom="depart/long.md"');
+  expect(long).toContain('nom="depart/court.md"');
 });
 
 test("du projet à la compétence validée : deux appels, mesures gardées", async () => {
