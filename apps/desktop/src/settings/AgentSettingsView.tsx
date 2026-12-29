@@ -73,7 +73,7 @@ export function AgentSettingsView({ lastModels = loadLastModels }: { lastModels?
                   {served && (
                     <div className="mt-1 max-w-56 text-xs text-[var(--color-text-2)]">
                       A répondu : {served.name}
-                      {served.expected && <div>Attendu : {served.expected}. Lance « claude update » dans un terminal.</div>}
+                      {served.expected && <div>Attendu : {served.expected}. Si tu n’as rien réglé toi-même, lance « claude update ».</div>}
                     </div>
                   )}
                 </td>

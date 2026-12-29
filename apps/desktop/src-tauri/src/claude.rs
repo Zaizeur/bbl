@@ -136,12 +136,31 @@ fn model_id(alias: &str, env: impl Fn(&str) -> Option<String>) -> String {
     }
 }
 
-/// Le compte ou le CLI refuse la version demandée (message de Claude Code, ou 404 de l'API).
+/// Bloc `env` des réglages de Claude Code : ses variables comptent autant que celles du système.
+fn settings_env(json: &str, key: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    v["env"][key].as_str().map(str::to_string)
+}
+
+fn user_env(key: &str) -> Option<String> {
+    std::env::var(key).ok().or_else(|| {
+        let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| {
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".claude"))
+        })?;
+        settings_env(&std::fs::read_to_string(dir.join("settings.json")).ok()?, key)
+    })
+}
+
+/// Le compte, le fournisseur ou le CLI refuse la version demandée (404, ou message qui met le modèle en cause).
 fn model_refused(stdout: &str) -> bool {
     let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap_or_default();
+    let text = v["result"].as_str().unwrap_or_default().to_lowercase();
     v["is_error"].as_bool() == Some(true)
-        && (v["api_error_status"].as_u64() == Some(404)
-            || v["result"].as_str().is_some_and(|t| t.contains("issue with the selected model")))
+        && match v["api_error_status"].as_u64() {
+            Some(404) => true,
+            Some(400) => text.contains("model"),
+            _ => text.contains("issue with the selected model"),
+        }
 }
 
 /// Arguments du CLI : un seul tour, JSON validé par schéma, aucun outil ni MCP, pas de session sauvegardée.
@@ -155,7 +174,7 @@ pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Resul
     Ok(vec![
         "-p".into(),
         "--model".into(),
-        model_id(&route.model, |k| std::env::var(k).ok()),
+        model_id(&route.model, user_env),
         "--effort".into(),
         route.effort.clone(),
         "--output-format".into(),
@@ -619,7 +638,11 @@ mod tests {
     fn version_refusee_relance_une_fois_avec_l_alias() {
         assert!(model_refused(r#"{"is_error":true,"api_error_status":404,"result":""}"#));
         assert!(model_refused(r#"{"is_error":true,"result":"There's an issue with the selected model (x)."}"#));
-        assert!(!model_refused(r#"{"is_error":true,"api_error_status":429,"result":"limit"}"#));
+        assert!(model_refused(r#"{"is_error":true,"api_error_status":400,"result":"The provided model identifier is invalid."}"#));
+        assert!(!model_refused(r#"{"is_error":true,"api_error_status":400,"result":"prompt is too long"}"#));
+        assert!(!model_refused(r#"{"is_error":true,"api_error_status":429,"result":"Opus model limit"}"#));
+        assert_eq!(settings_env(r#"{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}"#, "CLAUDE_CODE_USE_VERTEX").as_deref(), Some("1"));
+        assert_eq!(settings_env("{}", "CLAUDE_CODE_USE_VERTEX"), None);
         assert!(!model_refused(r#"{"is_error":false,"result":"issue with the selected model"}"#));
         let mut a = vec!["--model".to_string(), "claude-sonnet-5-6".to_string()];
         assert!(use_alias(&mut a, "sonnet"));
