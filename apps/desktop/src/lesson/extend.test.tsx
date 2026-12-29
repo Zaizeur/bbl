@@ -60,6 +60,13 @@ test("le voisinage garde les retours à la ligne et l'indentation du code, sans 
   expect(text).toContain(`${code}\n\nImages   can be\ncached too.\n${code}\n`);
   expect(text.length).toBeLessThan(1000);
   expect(isCopied(code, d)).toBe(true);
+  // Deux voisinages disjoints qui complètent la même ligne ne la répètent pas.
+  const shared = "b".repeat(150);
+  sqlite.prepare("UPDATE knowledge_item SET text = ? WHERE id = 'n'").run(`Images can be cached too. ${"a".repeat(249)}\n${shared}\n${"c".repeat(249)} Le cache expire vite.`);
+  sqlite.exec(`INSERT INTO claim (id, item_id, text, quote, sort) VALUES ('n2','n','Il expire.','Le cache expire vite.','fact');
+    INSERT INTO skill_claim (skill_id, claim_id) VALUES ('cache','n2')`);
+  const both = narrowDossier((await loadDossier(db, "cache"))!, ["n1", "n2"]).items[0]!.text;
+  expect(both.split(shared)).toHaveLength(2);
 });
 
 test("ajoute une partie au cours en place, une seule fois, sans toucher au reste ni au quiz", async () => {

@@ -11,20 +11,27 @@ const AROUND = 300;
 const TO_LINE_END = 200;
 
 /**
- * Passage de la source entre les positions [from, to[ de son texte aplati (`normalizeForQuote`), avec ses retours à la
- * ligne et son indentation d'origine, pour que le code reste du code. Les lignes entamées sont complétées si elles sont courtes.
+ * Passages de la source entre les positions [from, to[ de son texte aplati (`normalizeForQuote`), avec ses retours à la
+ * ligne et son indentation d'origine, pour que le code reste du code. Les lignes entamées sont complétées si elles sont
+ * courtes, puis les passages qui se touchent sont réunis.
  */
-function sliceSource(source: string, from: number, to: number): string {
+function sliceSource(source: string, spans: [number, number][]): string {
   const raw = source.normalize("NFC").trim();
   // Une position du texte aplati = un caractère, ou une suite de blancs réduite à une espace.
   const starts = Array.from(raw.matchAll(/\s+|\S/g), (m) => m.index);
-  let [a, b] = [starts[from] ?? raw.length, starts[to] ?? raw.length];
-  const line = raw.lastIndexOf("\n", a - 1) + 1;
-  if (a - line <= TO_LINE_END) a = line;
-  const next = raw.indexOf("\n", b - 1);
-  const end = next < 0 ? raw.length : next;
-  if (end - b <= TO_LINE_END) b = Math.max(b, end);
-  return raw.slice(a, b).trimEnd();
+  const merged: [number, number][] = [];
+  for (const [from, to] of [...spans].sort((x, y) => x[0] - y[0])) {
+    let [a, b] = [starts[from] ?? raw.length, starts[to] ?? raw.length];
+    const line = raw.lastIndexOf("\n", a - 1) + 1;
+    if (a - line <= TO_LINE_END) a = line;
+    const next = raw.indexOf("\n", b - 1);
+    const end = next < 0 ? raw.length : next;
+    if (end - b <= TO_LINE_END) b = Math.max(b, end);
+    const last = merged.at(-1);
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else merged.push([a, b]);
+  }
+  return merged.map(([a, b]) => raw.slice(a, b).trimEnd()).join("\n[…]\n");
 }
 
 /**
@@ -39,14 +46,8 @@ export function narrowDossier(d: Dossier, ids: string[]): Dossier {
       const quote = bareQuote(c.quote);
       const at = text.indexOf(quote);
       return at < 0 ? [] : [[Math.max(0, at - AROUND), Math.min(text.length, at + quote.length + AROUND)] as [number, number]];
-    }).sort((a, b) => a[0] - b[0]);
-    const merged: [number, number][] = [];
-    for (const [from, to] of spans) {
-      const last = merged.at(-1);
-      if (last && from <= last[1]) last[1] = Math.max(last[1], to);
-      else merged.push([from, to]);
-    }
-    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: merged.map(([a, b]) => sliceSource(item.text, a, b)).join("\n[…]\n") }] : [];
+    });
+    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: sliceSource(item.text, spans) }] : [];
   });
   return { ...d, claims: [...claims, ...excludedClaims(d)], items };
 }
