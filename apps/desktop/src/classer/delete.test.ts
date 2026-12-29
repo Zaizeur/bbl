@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import type { Db } from "../queue/task-queue";
 import { deleteImport } from "./delete";
 
-const migrations = ["001_init", "002_relevance_reason", "003_practice"]
+const migrations = ["001_init", "002_relevance_reason", "003_practice", "006_item_part"]
   .map((n) => readFileSync(new URL(`../../../../packages/contracts/migrations/${n}.sql`, import.meta.url), "utf8")).join("\n");
 
 async function setup() {

@@ -14,7 +14,10 @@ export type TaskKind = keyof typeof PRIORITY;
  * Un gestionnaire doit être idempotent : il écrit son résultat d'un coup (une transaction),
  * pour qu'une tâche coupée puisse simplement être rejouée.
  */
-export type HandlerResult = { status: "done" } | { status: "rate_limited"; resumeAt?: string } | { status: "failed"; message: string };
+export type HandlerResult = { status: "done" }
+  /** Étape finie et enregistrée, il en reste : la tâche repart avec ses trois essais, après ce qui est plus urgent. */
+  | { status: "more" }
+  | { status: "rate_limited"; resumeAt?: string } | { status: "failed"; message: string };
 export type Handler = (payload: unknown) => Promise<HandlerResult>;
 
 type Emit = <K extends "queue.paused" | "queue.resumed">(name: K, data: BblEvents[K]) => void;
@@ -119,6 +122,9 @@ export class TaskQueue {
     if (result.status === "done") {
       this.rateLimitStreak = 0;
       await this.db.run("UPDATE task_queue SET status = 'done' WHERE id = ?", [task.id]);
+    } else if (result.status === "more") {
+      this.rateLimitStreak = 0;
+      await this.db.run("UPDATE task_queue SET status = 'queued', attempts = 0 WHERE id = ?", [task.id]);
     } else if (result.status === "rate_limited") {
       // La limite n'est pas la faute de la tâche : on ne compte pas l'essai.
       await this.db.run("UPDATE task_queue SET status = 'queued', attempts = attempts - 1 WHERE id = ?", [task.id]);

@@ -3,9 +3,9 @@ import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { describe, expect, test } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { canonicalUrl, detectFormat, hamming, importSource, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
+import { canonicalUrl, detectFormat, hamming, importSource, PDF_HELP, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
 
-const migration = ["001_init", "002_relevance_reason"]
+const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
 
 const PARA = "Claude Code permet de lancer des sous-agents qui travaillent en parallèle sur des tâches indépendantes. "
@@ -117,6 +117,15 @@ describe("importSource", () => {
     expect(r.item.text).not.toContain("Menu");
     expect(db.prepare("SELECT kind, domain, trust_level FROM source").all()).toEqual([{ kind: "manual", domain: "blog.example.com", trust_level: "C" }]);
     expect(db.prepare("SELECT count(*) AS n FROM knowledge_item_fts WHERE knowledge_item_fts MATCH 'parallele OR parallèle'").get()).toEqual({ n: 1 });
+  });
+
+  test("un lien vers un PDF ou un autre fichier, sans extension, n'est pas lu comme une page", async () => {
+    const pdf = "https://arxiv.org/pdf/2210.03629";
+    const zip = "https://a.dev/telecharger";
+    const { db, deps } = setup({ [pdf]: { body: "%PDF-1.5\n%\uFFFD\uFFFD\n4 0 obj" }, [zip]: { body: "PK\u0003\u0004\u0000\u0000" } });
+    expect(await importSource({ kind: "url", url: pdf }, deps)).toMatchObject({ status: "unsupported", format: "pdf", message: PDF_HELP });
+    expect(await importSource({ kind: "url", url: zip }, deps)).toMatchObject({ status: "error" });
+    expect(db.prepare("SELECT count(*) AS n FROM knowledge_item").get()).toEqual({ n: 0 });
   });
 
   test("une adresse du catalogue donne une source A, sans la partager avec le reste du domaine", async () => {

@@ -16,15 +16,42 @@ const data = (values: Record<string, string> = {}, files: File[] = []) => ({
 const field = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 const importButton = () => screen.getByRole("button", { name: "Importer" });
 
-test("Ctrl+K ouvre la fenêtre ; « Importer » envoie, ferme et annonce le résultat", async () => {
+test("Ctrl+I ouvre la fenêtre ; « Importer » envoie, ferme et annonce le résultat", async () => {
   const submit = ok("Lien ajouté.");
   render(<Capture submit={submit} />);
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   fireEvent.change(field(), { target: { value: " https://a.dev/x " } });
   fireEvent.click(importButton());
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(submit).toHaveBeenCalledWith("https://a.dev/x");
   expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
+});
+
+test("l'annonce d'un import réussi s'efface seule, un échec reste même fenêtre fermée", async () => {
+  vi.useFakeTimers();
+  const send = () => {
+    fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+    fireEvent.change(field(), { target: { value: "https://a.dev/x" } });
+    fireEvent.click(importButton());
+  };
+  try {
+    render(<Capture submit={ok("Lien ajouté.")} />);
+    send();
+    await act(async () => {});
+    expect(screen.getByRole("status").textContent).toBe("Lien ajouté.");
+    act(() => void vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole("status")).toBeNull();
+    cleanup();
+    let refuse = (_: { message: string; accepted: boolean }) => {};
+    render(<Capture submit={() => new Promise((r) => (refuse = r))} />);
+    send();
+    fireEvent.keyDown(field(), { key: "Escape" });
+    await act(async () => refuse({ message: "Page injoignable.", accepted: false }));
+    act(() => void vi.advanceTimersByTime(60_000));
+    expect(screen.getByRole("status").textContent).toBe("Page injoignable.");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("coller hors d'un champ ouvre la fenêtre sans rien envoyer", async () => {
@@ -74,22 +101,22 @@ test("un texte glissé depuis la page elle-même n'est pas capturé", () => {
 test("en cas de refus la saisie est gardée ; Échap la conserve, Annuler l'efface", async () => {
   const submit = vi.fn(async () => ({ message: "Texte trop court.", accepted: false }));
   render(<Capture submit={submit} />);
-  fireEvent.click(screen.getByRole("button", { name: "Capturer (Ctrl+K)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Capturer (Ctrl+I)" }));
   fireEvent.change(field(), { target: { value: "abc" } });
   fireEvent.click(importButton());
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Texte trop court."));
   fireEvent.keyDown(field(), { key: "Escape" });
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   expect(field().value).toBe("abc");
   fireEvent.click(screen.getByRole("button", { name: "Annuler" }));
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   expect(field().value).toBe("");
 });
 
 test("fenêtre ouverte, la Boîte de réception n'importe pas le collage à la place", () => {
   const direct = ok("");
   render(<><InboxView load={async () => []} submit={ok("")} submitImage={direct} /><Capture submit={ok("")} submitImage={ok("")} /></>);
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   const inDialog = screen.getByLabelText(/coller une capture ici/);
   fireEvent.paste(inDialog, { clipboardData: data({}, [image]) });
   fireEvent.paste(document.body, { clipboardData: data({}, [image]) });
@@ -101,7 +128,7 @@ test("un dépôt pendant l'envoi n'est pas effacé en silence", async () => {
   let finish!: () => void;
   const submit = vi.fn(() => new Promise<{ message: string; accepted: boolean }>((r) => (finish = () => r({ message: "ok", accepted: true }))));
   render(<Capture submit={submit} />);
-  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
   fireEvent.change(field(), { target: { value: "premier" } });
   fireEvent.click(importButton());
   fireEvent.drop(document.body, { dataTransfer: data({ "text/plain": "second" }) });

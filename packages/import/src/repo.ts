@@ -1,4 +1,5 @@
 import type { KnowledgeItem, Source } from "@bbl/contracts";
+import { readText } from "./extractor/parts";
 
 /** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
 export const PERSON_SOURCE = "bbl:person/";
@@ -22,6 +23,8 @@ export interface ImportRepo {
   findChoice(key: string): Promise<{ name: string; trusted: boolean } | null>;
   insertSource(source: Source): Promise<void>;
   insertItem(item: KnowledgeItem): Promise<void>;
+  /** Ce qui a vraiment été analysé de son texte (un contenu long peut n'être lu qu'en partie). */
+  readText(item: KnowledgeItem): Promise<string>;
   /** Remplace texte, empreinte, date et statut d'un contenu ; ses affirmations restent. */
   replaceItemText(previous: KnowledgeItem, next: KnowledgeItem): Promise<void>;
 }
@@ -77,7 +80,10 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       await db.run("INSERT INTO source (id, kind, url, domain, product, trust_level, user_trusted) VALUES (?,?,?,?,?,?,?)",
         [s.id, s.kind, s.url, s.domain, s.product, s.trustLevel, s.userTrusted ? 1 : 0]);
     },
+    readText: (item) => readText(db, item),
     async replaceItemText(previous, next) {
+      // Les parties lues sont des positions dans l'ancien texte.
+      await db.run("DELETE FROM item_part WHERE item_id = ?", [previous.id]);
       // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
       await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
         [previous.text, previous.id]);
