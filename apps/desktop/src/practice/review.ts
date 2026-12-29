@@ -31,6 +31,19 @@ export const describeMetrics = (m: Metrics) => (["before", "after"] as const).ma
   return `${k === "before" ? "Avant" : "Après"} : ${[percent(score), ...(tokens === null ? [] : [`${tokens} tokens`]), ...(seconds === null ? [] : [`${seconds} s`])].join(", ")}`;
 });
 
+const MAX_GIVEN = 20_000;
+/** Fichiers écrits par l'app et cités par le projet : sans eux, « un seul changement par rapport au départ » ne se juge pas. */
+function givenFiles(p: Project, files: Files): [string, string][] {
+  const cited = [...p.steps.map((s) => s.instruction), ...p.criteria.flatMap((c) => [c.good, c.weak])].join("\n");
+  const given = [...Object.entries(p.testbed ? BENCHES[p.testbed].files : {}), ...p.starter.map((f): [string, string] => [f.path, f.content])];
+  let room = MAX_GIVEN;
+  return given.filter(([path, text]) => {
+    if (path in files || !cited.includes(path) || text.length > room) return false;
+    room -= text.length;
+    return true;
+  });
+}
+
 /** Entrée du Relecteur, ou null si le travail est trop long pour être relu en entier. */
 export function buildReviewInput(p: Project, d: Dossier, files: Files, metrics: Metrics | null): string | null {
   if (Object.values(files).reduce((n, t) => n + t.length, 0) > MAX_CHARS) return null;
@@ -46,6 +59,7 @@ export function buildReviewInput(p: Project, d: Dossier, files: Files, metrics: 
     ...d.claims.filter((c) => used.has(c.id)).map((c) => inert(`- ${c.text}`)),
     "## Mesures calculées par l'application",
     ...(metrics ? describeMetrics(metrics).concat(p.testbed ? `Sur ${BENCHES[p.testbed].size} ${BENCHES[p.testbed].items} : un écart de un ou deux points sur ${BENCHES[p.testbed].size * 2} ne prouve rien.` : []) : ["aucune"]),
+    ...givenFiles(p, files).map(([path, text]) => `<fichier_depart nom="${path}">\n${inert(text)}\n</fichier_depart>`),
     "## Travail de la personne",
     ...Object.entries(files).map(([path, text]) => `<fichier nom="${path}">\n${inert(text)}\n</fichier>`),
   ].join("\n");

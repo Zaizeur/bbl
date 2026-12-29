@@ -42,6 +42,8 @@ export interface ImportDeps {
   newId(): string;
 }
 
+export const PDF_HELP = "Ce lien mène à un PDF. Télécharge-le puis glisse-le sur la fenêtre pour l'importer.";
+
 export const THREAD_READER_HELP =
   "BBL ne lit pas Thread Reader (leurs conditions ne le permettent pas). Sur leur page, copie le texte du fil, "
   + "puis colle ici le lien sur la première ligne et le texte en dessous.";
@@ -69,11 +71,11 @@ export async function importSource(input: ImportInput, deps: ImportDeps): Promis
     if (isThreadReaderLink(input.url)) return { status: "unsupported", format, message: THREAD_READER_HELP };
     if (format === "youtube") return { status: "unsupported", format, message: YOUTUBE_HELP };
     if (format === "pdf") {
-      return { status: "unsupported", format, message: "Télécharge le PDF puis glisse-le sur la fenêtre pour l'importer." };
+      return { status: "unsupported", format, message: PDF_HELP };
     }
     const found = format === "article" ? await fetchArticle(url, deps)
       : format === "x" ? await importTweet(url, deps) : await importGithub(url, deps);
-    if ("unsupported" in found) return { status: "unsupported", format, message: found.unsupported };
+    if ("unsupported" in found) return { status: "unsupported", format: found.unsupported === PDF_HELP ? "pdf" : format, message: found.unsupported };
     if ("error" in found) return { status: "error", message: found.error };
     const finalUrl = canonicalUrl(found.url);
     if (finalUrl !== url) {
@@ -208,7 +210,7 @@ function containsPost(text: string[], post: string[]): boolean {
 }
 
 /** `extracted` nul : page sans article ; la redirection reste à vérifier avant de le dire. */
-async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: string; extracted: Extracted | null } | { error: string }> {
+async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: string; extracted: Extracted | null } | { error: string } | { unsupported: string }> {
   let res;
   try {
     res = await deps.fetch(url);
@@ -216,6 +218,9 @@ async function fetchArticle(url: string, deps: ImportDeps): Promise<{ url: strin
     return { error: `Page injoignable : ${e instanceof Error ? e.message : String(e)}` };
   }
   if (res.status < 200 || res.status >= 300) return { error: `La page a répondu ${res.status}.` };
+  // Une adresse sans « .pdf » peut mener à un PDF (arxiv.org/pdf/…) : lu comme une page, il coûterait un appel pour du binaire.
+  if (/^\s*%PDF-/.test(res.body)) return { unsupported: PDF_HELP };
+  if (res.body.slice(0, 1000).includes("\u0000")) return { error: "Ce lien mène à un fichier, pas à une page que BBL sait lire." };
   const finalUrl = canonicalUrl(res.finalUrl || url);
   return { url: finalUrl, extracted: extractArticle(deps.parseHtml(res.body, finalUrl)) };
 }
