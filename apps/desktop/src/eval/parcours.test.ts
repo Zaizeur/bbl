@@ -1,6 +1,8 @@
 /**
  * Joue toute la chaîne (faits, compétence, cours, relecture, quiz, projet, vidéo) avec un vrai Claude, prompts et contrôles de l'app.
  * Ignoré par défaut : `BBL_SORTIE=<dossier hors du dépôt> npx vitest run src/eval/parcours.test.ts` (BBL_HORS_LIGNE=1 : aucun appel).
+ * BBL_DOSSIERS=<dossier de fichiers JSON { dossier }> : part de dossiers déjà extraits, pour comparer deux versions d'un prompt à données égales.
+ * BBL_MODELE : nom exact du modèle à la place de l'alias « sonnet ».
  * Chaque réponse est gardée dans appels.jsonl : relancer reprend où on en était. Les textes des sources restent dans BBL_SORTIE.
  */
 import { spawn, execFileSync, execSync } from "node:child_process";
@@ -15,7 +17,7 @@ import { PRESETS, type LlmRequest, type LlmResult, type Provider } from "@bbl/co
 import { classifyItem, importSource, sqlImportRepo } from "@bbl/import";
 import { DEMO_SKILLS, TYPOLOGIES } from "../../../../packages/demo/src/demo-data";
 import { runAuthor } from "../lesson/author";
-import { loadDossier } from "../lesson/dossier";
+import { loadDossier, type Dossier } from "../lesson/dossier";
 import { runVerifier } from "../lesson/verify";
 import { runDesigner } from "../practice/designer";
 import type { Db } from "../queue/task-queue";
@@ -31,7 +33,7 @@ const URLS = process.env.BBL_URLS?.split(",") ?? ["https://modelcontextprotocol.
   "https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/", "https://simonwillison.net/2025/Jun/13/prompt-injection-design-patterns/"];
 const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 const LOG = path.join(OUT ?? ".", "appels.jsonl");
-const MAX_CALLS = Number(process.env.BBL_MAX ?? 40), MAX_5H = 0.97;
+const MAX_CALLS = Number(process.env.BBL_MAX ?? 40), MAX_5H = Number(process.env.BBL_MAX_5H ?? 0.97);
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
   !/^ANTHROPIC_/i.test(k) && !/^CLAUDECODE$/i.test(k) && !/^(VITEST|NODE_OPTIONS)/i.test(k) && !(/^CLAUDE_CODE_/i.test(k) && !/^CLAUDE_CODE_GIT_BASH_PATH$/i.test(k))));
@@ -79,7 +81,8 @@ const slot = async <T,>(f: () => Promise<T>) => {
 
 const provider = (label: string): Provider => ({
   id: "claude_code", status: async () => ({ ready: true, detail: "" }),
-  async call<T>(req: LlmRequest<T>): Promise<LlmResult<T>> {
+  async call<T>(asked: LlmRequest<T>): Promise<LlmResult<T>> {
+    const req = asked.route.model === "sonnet" && process.env.BBL_MODELE ? { ...asked, route: { ...asked.route, model: process.env.BBL_MODELE as never } } : asked;
     const schema = JSON.stringify(zodToJsonSchema(req.schema, { target: "jsonSchema7", $refStrategy: "none" }));
     const key = `${req.promptVersion}.${sha([req.systemPrompt, req.input, schema, req.route.model, req.route.effort].join("\0"))}.${REP}`;
     const log = fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
@@ -105,6 +108,44 @@ const provider = (label: string): Provider => ({
 test.skipIf(!process.env.BBL_SORTIE)("parcours complet avec un vrai Claude", async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const routes = PRESETS.balanced;
+  type Skill = { id: string; slug: string; title: string; n: number };
+  const teach = async (s: Skill, d: Dossier) => {
+    const p = provider(s.slug);
+    const out: Record<string, unknown> = { skill: s, dossier: d };
+    const save = () => fs.writeFileSync(path.join(OUT, `${s.slug}.json`), JSON.stringify(out, null, 1));
+    let k = 0; const qid = () => `${s.slug}-q${++k}`;
+    const a = await runAuthor(d, { provider: p, route: routes.author });
+    if (!a.ok) { out.erreurCours = a.message; save(); console.log(s.slug, a.message); return; }
+    out.retires = a.rejected;
+    const v = await runVerifier(a.course, d, { provider: p, route: routes.pedagogy_verifier });
+    if (!v.ok || v.refusal) { out.erreurRelecture = v.ok ? v.refusal : v.message; save(); console.log(s.slug, out.erreurRelecture); return; }
+    const course = v.course;
+    Object.assign(out, { course, findings: v.findings }); save();
+    let project = null;
+    await Promise.all([
+      STAGES.includes("quiz") && (async () => {
+        const r = await p.call({ agent: "author", promptVersion: QUIZ_PROMPT_VERSION, route: routes.author, systemPrompt: QUIZ_SYSTEM_PROMPT, input: buildQuizInput(course, d), schema: QuizDraft });
+        out.quiz = r.ok ? checkQuiz(r.value, course, d, qid) : r.message; save();
+      })(),
+      STAGES.includes("projet") && (async () => {
+        const r = await runDesigner(d, [], { provider: p, route: routes.designer });
+        out.projet = r.ok ? r.project : r.message; if (r.ok) project = r.project; save();
+      })(),
+    ]);
+    if (STAGES.includes("video")) {
+      const r = await p.call({ agent: "author", promptVersion: VIDEO_PROMPT_VERSION, route: routes.author, systemPrompt: VIDEO_SYSTEM_PROMPT, input: buildVideoInput(course, d, project), schema: VideoDraft });
+      out.video = r.ok ? checkVideo(r.value, course, d, project) : r.message; save();
+    }
+  };
+  if (process.env.BBL_DOSSIERS) {
+    const dir = process.env.BBL_DOSSIERS;
+    await Promise.all(fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => {
+      const d = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).dossier as Dossier;
+      return teach({ id: d.skill.id, slug: path.basename(f, ".json"), title: d.skill.title, n: d.claims.length }, d);
+    }));
+    console.log(`FIN appels=${made} arret=${stop}`);
+    return;
+  }
   const sqlite = new DatabaseSync(":memory:");
   for (const m of fs.readdirSync("../../packages/contracts/migrations").sort()) sqlite.exec(fs.readFileSync(`../../packages/contracts/migrations/${m}`, "utf8"));
   const db: Db = { all: async (q, p) => sqlite.prepare(q).all(...p) as never, run: async (q, p) => void sqlite.prepare(q).run(...p) };
@@ -134,39 +175,12 @@ test.skipIf(!process.env.BBL_SORTIE)("parcours complet avec un vrai Claude", asy
     const res = await classifyItem(it.id, { db: db as never, provider: provider(`classer:${it.id}`), routes, typologies: Object.keys(TYPOLOGIES) as never, newId, now, emit: () => {} });
     if (res.status !== "done") throw new Error(`${it.url} : ${JSON.stringify(res)}`);
   }
-  const skills = await db.all<{ id: string; slug: string; title: string; n: number }>("SELECT s.id, s.slug, s.title, COUNT(*) AS n FROM skill s JOIN skill_claim c ON c.skill_id = s.id GROUP BY s.id ORDER BY s.slug", []);
+  const skills = await db.all<Skill>("SELECT s.id, s.slug, s.title, COUNT(*) AS n FROM skill s JOIN skill_claim c ON c.skill_id = s.id GROUP BY s.id ORDER BY s.slug", []);
   const etat = { items: await db.all("SELECT id, title, summary, typology, score, relevance_reason, published_at, status FROM knowledge_item", []), skills,
     claims: await db.all("SELECT c.id, c.item_id, c.text, c.quote, c.sort, c.product, c.status, c.superseded_by FROM claim c", []) , liens: await db.all("SELECT * FROM skill_edge", []) };
   fs.writeFileSync(path.join(OUT, "etat.json"), JSON.stringify(etat, null, 1));
   console.log(JSON.stringify(skills));
 
-  await Promise.all(skills.map(async (s) => {
-    const p = provider(s.slug), d = (await loadDossier(db, s.id))!;
-    const out: Record<string, unknown> = { skill: s, dossier: d };
-    const save = () => fs.writeFileSync(path.join(OUT, `${s.slug}.json`), JSON.stringify(out, null, 1));
-    let k = 0; const qid = () => `${s.slug}-q${++k}`;
-    const a = await runAuthor(d, { provider: p, route: routes.author });
-    if (!a.ok) { out.erreurCours = a.message; save(); console.log(s.slug, a.message); return; }
-    out.retires = a.rejected;
-    const v = await runVerifier(a.course, d, { provider: p, route: routes.pedagogy_verifier });
-    if (!v.ok || v.refusal) { out.erreurRelecture = v.ok ? v.refusal : v.message; save(); console.log(s.slug, out.erreurRelecture); return; }
-    const course = v.course;
-    Object.assign(out, { course, findings: v.findings }); save();
-    let project = null;
-    await Promise.all([
-      STAGES.includes("quiz") && (async () => {
-        const r = await p.call({ agent: "author", promptVersion: QUIZ_PROMPT_VERSION, route: routes.author, systemPrompt: QUIZ_SYSTEM_PROMPT, input: buildQuizInput(course, d), schema: QuizDraft });
-        out.quiz = r.ok ? checkQuiz(r.value, course, d, qid) : r.message; save();
-      })(),
-      STAGES.includes("projet") && (async () => {
-        const r = await runDesigner(d, [], { provider: p, route: routes.designer });
-        out.projet = r.ok ? r.project : r.message; if (r.ok) project = r.project; save();
-      })(),
-    ]);
-    if (STAGES.includes("video")) {
-      const r = await p.call({ agent: "author", promptVersion: VIDEO_PROMPT_VERSION, route: routes.author, systemPrompt: VIDEO_SYSTEM_PROMPT, input: buildVideoInput(course, d, project), schema: VideoDraft });
-      out.video = r.ok ? checkVideo(r.value, course, d, project) : r.message; save();
-    }
-  }));
+  await Promise.all(skills.map(async (s) => teach(s, (await loadDossier(db, s.id))!)));
   console.log(`FIN appels=${made} arret=${stop}`);
 }, 3 * 60 * 60_000);
