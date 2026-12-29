@@ -1,6 +1,6 @@
 import { normalizeForQuote } from "@bbl/import";
 import type { LlmRoute, Provider } from "@bbl/contracts";
-import { allPassages, CourseDraft, frenchSpaces, type Course, type DraftPassage, type Figure, type Passage, type Proof } from "./course";
+import { allPassages, CourseDraft, frenchSpaces, shortDraft, type Course, type DraftPassage, type Figure, type Passage, type Proof } from "./course";
 import { buildAuthorInput, isBlockedExample, isBlockedQuote, isCopied, uninert, usableClaims, usableItems, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION, AUTHOR_COURSE_SYSTEM_PROMPT } from "./prompt";
 
@@ -109,10 +109,10 @@ export type AuthorResult =
   | { ok: false; error: "cli_error" | "invalid_schema" | "rate_limited" | "cancelled" | "refused"; message: string; resumeAt?: string };
 
 /** Un appel à l'Auteur, puis le contrôle des preuves en code. */
-export async function runAuthor(d: Dossier, deps: { provider: Provider; route: LlmRoute }): Promise<AuthorResult> {
+export async function runAuthor(d: Dossier, deps: { provider: Provider; route: LlmRoute; maxParts?: number }): Promise<AuthorResult> {
   const res = await deps.provider.call({
     agent: "author", promptVersion: AUTHOR_COURSE_PROMPT_VERSION, route: deps.route,
-    systemPrompt: AUTHOR_COURSE_SYSTEM_PROMPT, input: buildAuthorInput(d), schema: CourseDraft,
+    systemPrompt: AUTHOR_COURSE_SYSTEM_PROMPT, input: buildAuthorInput(d), schema: deps.maxParts ? shortDraft(deps.maxParts) : CourseDraft,
   });
   if (!res.ok) return res;
   const { course, rejected, refusal } = checkCourse(res.value, d);

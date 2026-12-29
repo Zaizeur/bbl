@@ -27,8 +27,8 @@ export interface Touched {
   where: string;
   text: string;
   causes: Cause[];
-  /** Ce que la mise à jour en fait. « wait » : rien ne le remplace pour l'instant, il reste masqué. */
-  fate: "replaced" | "merged" | "wait";
+  /** Ce que la mise à jour en fait. « redraw » : schéma à redessiner par Claude. « wait » : rien ne le remplace pour l'instant, il reste masqué. */
+  fate: "replaced" | "merged" | "redraw" | "wait";
   /** Texte qui le remplacera. */
   next: string | null;
 }
@@ -37,6 +37,8 @@ export interface Changes {
   touched: Touched[];
   /** Affirmations arrivées depuis l'écriture, que le cours n'enseigne pas. */
   fresh: Fact[];
+  /** Remplaçants des schémas dépassés : Claude peut les redessiner avec une nouvelle partie. */
+  redraw: Fact[];
   /** Cartes de révision à remplacer par une question sur la nouvelle version. */
   cards: number;
 }
@@ -106,13 +108,14 @@ const sentence = (s: string) => (/[.!?…]$/.test(s.trim()) ? s.trim() : `${s.tr
  * texte est celui des affirmations elles-mêmes, donc jamais plus que ce que disent les sources. Un passage contesté ou
  * sans remplaçant reste tel quel : il est masqué à la lecture, et revient si sa preuve redevient sûre.
  */
-export function replacePassages(course: Course, d: Dossier, next: Map<string, Fact>, at: string): { course: Course; touched: Touched[]; taught: string[] } {
+export function replacePassages(course: Course, d: Dossier, next: Map<string, Fact>, at: string): { course: Course; touched: Touched[]; taught: string[]; redraw: Fact[] } {
   const texts = new Map([...d.claims.map((c) => [c.id, c.text] as const), ...[...next.values()].map((f) => [f.id, f.text] as const)]);
   const touched: Touched[] = [];
   const taught = new Set<string>();
+  const redraw = new Map<string, Fact>();
   const keyOf = (ids: string[]) => [...ids].sort().join();
   /** Déjà dit dans le concept : le même changement ne se répète pas de section en section. */
-  const said = new Set(course.concept.flatMap((c) => c.passages.filter((p) => !isUnsafe(p, d)).map((p) => keyOf(p.claimIds))));
+  const said = course.concept.flatMap((c) => c.passages.filter((p) => !isUnsafe(p, d)).map((p) => p.claimIds));
 
   const update = (list: Passage[], where: string, inConcept: boolean, own = new Set<string>()): Passage[] => list.map((p) => {
     if (!isUnsafe(p, d) || p.merged) return p;
@@ -132,12 +135,12 @@ export function replacePassages(course: Course, d: Dossier, next: Map<string, Fa
     const kept = p.claimIds.map((id) => next.get(id)?.id ?? id);
     const claimIds = [...new Set([...kept, ...facts.map((f) => f!.id)])];
     const key = keyOf(claimIds);
-    if (own.has(key) || (!p.before && where !== ESSENTIALS && said.has(key))) {
+    if (own.has(key) || (!p.before && where !== ESSENTIALS && said.some((ids) => claimIds.every((id) => ids.includes(id))))) {
       touched.push({ ...entry, fate: "merged", next: null });
       return { ...p, merged: true };
     }
     own.add(key);
-    if (inConcept) said.add(key);
+    if (inConcept) said.push(claimIds);
     const text = frenchSpaces(claimIds.map((id) => sentence(texts.get(id) ?? "")).join(" "));
     touched.push({ ...entry, fate: "replaced", next: text });
     return {
@@ -147,9 +150,13 @@ export function replacePassages(course: Course, d: Dossier, next: Map<string, Fa
   });
 
   const concept = course.concept.map((c) => {
-    // Un schéma ne se redessine pas en code : il reste masqué.
-    if (c.figure && isUnsafe(c.figure, d)) {
-      touched.push({ where: c.heading, text: `Schéma : ${c.figure.title}`, causes: causesOf(culprits(c.figure, d), d, next), fate: "wait", next: null });
+    // Un schéma ne se redessine pas en code : il reste masqué, et ses remplaçants peuvent faire l'objet d'une nouvelle partie.
+    if (c.figure && !c.figure.merged && isUnsafe(c.figure, d)) {
+      const lost = culprits(c.figure, d);
+      const facts = lost.map((x) => (x && next.get(x.id)) ?? null);
+      const replaced = lost.length > 0 && facts.every((f) => f);
+      if (replaced) facts.forEach((f) => redraw.set(f!.id, f!));
+      touched.push({ where: c.heading, text: `Schéma : ${c.figure.title}`, causes: causesOf(lost, d, next), fate: replaced ? "redraw" : "wait", next: null });
     }
     return { ...c, passages: update(c.passages, c.heading, true) };
   });
@@ -161,7 +168,7 @@ export function replacePassages(course: Course, d: Dossier, next: Map<string, Fa
       pitfalls: update(course.pitfalls, "Pièges", false),
       essentials: update(course.essentials, ESSENTIALS, false),
     },
-    touched, taught: [...taught],
+    touched, taught: [...taught], redraw: [...redraw.values()],
   };
 }
 
@@ -196,7 +203,7 @@ export async function planUpdate(db: Db, d: Dossier, course: Course, noted: stri
   return { ...plan, fresh, seen: [...new Set([...seen, ...plan.taught])], cards: (await staleCards(db, d)).length };
 }
 
-export const isReplaceable = (t: Touched) => t.fate !== "wait";
+export const isReplaceable = (t: Touched) => t.fate === "replaced" || t.fate === "merged";
 
 /** Dernier cours de chaque compétence dont au moins un passage a un remplaçant : combien de passages. */
 export async function coursesToUpdate(db: Db): Promise<Map<string, number>> {
