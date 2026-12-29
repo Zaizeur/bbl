@@ -244,6 +244,20 @@ describe("page relue", () => {
     expect(db.prepare("SELECT published_at AS at FROM knowledge_item WHERE text LIKE '%medium | high%'").get()).toEqual({ at: "2026-01-10T00:00:00.000Z" });
   });
 
+  test("exemples de code retrouvés : date gardée, sauf si la page en affiche une plus récente", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const old = db.prepare("SELECT text FROM knowledge_item").get() as { text: string };
+    const html = page("Sous-agents", ARTICLE).replace("</article>", "<div class='code'><button>Copy</button><pre>claude agents list</pre></div></article>");
+    const relire = async (body: string) => {
+      db.prepare("UPDATE knowledge_item SET text = ?, published_at = '2026-01-10T00:00:00.000Z'").run(old.text);
+      pages[URL_A] = { body };
+      expect((await refresh()).status).toBe("replaced");
+      return db.prepare("SELECT published_at AS at FROM knowledge_item WHERE text LIKE '%claude agents list%'").get();
+    };
+    expect(await relire(html.replace("2026-12-10", "2026-01-05"))).toEqual({ at: "2026-01-10T00:00:00.000Z" });
+    expect(await relire(html)).toEqual({ at: "2026-12-10T09:00:00.000Z" });
+  });
+
   test("modifiée : la date suit la page, ou devient inconnue quand la page n'en donne pas de plus récente", async () => {
     const { pages, refresh, db } = await setupPage();
     const dated = (extra: string, date?: string) =>

@@ -119,6 +119,8 @@ export function shareChars(lengths: number[], total: number): number[] {
 
 /** Empêche un texte importé de fermer lui-même la balise qui l'encadre. */
 const inert = (s: string) => s.replace(/<(\/?source)/gi, "< $1");
+/** Rend sa vraie forme à une balise recopiée de l'entrée. */
+export const uninert = (s: string) => s.replace(/< (\/?source)/gi, "<$1");
 const TRUST_LABEL: Record<Trust, string> = { A: "source officielle", B: "source crédible", C: "source non vérifiée" };
 
 /** Entrée de l'Auteur. Le numéro d'une affirmation est son rang dans `usableClaims`. */
@@ -162,3 +164,24 @@ export function overlaps(a: string, b: string): boolean {
 /** Un extrait qui recoupe un point à ne pas affirmer, sans qu'une affirmation sûre couvre le même endroit. */
 export const isBlockedQuote = (quote: string, d: Dossier) =>
   excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !d.claims.some((c) => isUsable(c) && overlaps(quote, c.quote));
+
+const bare = (s: string) => normalizeForQuote(s).replace(/\s+/g, "");
+/** Suites de lignes d'un extrait, entre deux coupures « … ». */
+const runsOf = (example: string) => example.split(/^[ \t]*(?:…|\.{3})[ \t]*$/m).filter((r) => r.trim());
+/** Longueur, sans espaces, à partir de laquelle une suite de lignes prouve une copie. */
+const MIN_RUN = 12;
+
+/** Vrai si l'exemple est recopié d'une source : chaque suite de lignes s'y trouve, aux espaces près. */
+export function isCopied(example: string, d: Dossier): boolean {
+  const runs = runsOf(example).map(bare);
+  return runs.some((r) => r.length >= MIN_RUN) && usableItems(d).some((i) => {
+    const text = bare(i.text);
+    return runs.every((r) => text.includes(r));
+  });
+}
+
+/** Vrai si une partie de l'extrait recoupe un point à ne pas affirmer dont aucune affirmation sûre ne couvre la citation. */
+export const isBlockedExample = (example: string, d: Dossier) => {
+  const risky = excludedClaims(d).filter((c) => !d.claims.some((u) => isUsable(u) && overlaps(u.quote, c.quote)));
+  return runsOf(example).some((r) => bare(r).length >= MIN_RUN && risky.some((c) => overlaps(r, c.quote)));
+};

@@ -54,7 +54,7 @@ test("ajoute une partie au cours en place, une seule fois, sans toucher au reste
   const { sqlite, lessons, calls, kick } = setup();
   await Promise.all([lessons.extend("cache"), lessons.extend("cache")]);
   await kick();
-  expect(calls.map((c) => c.promptVersion)).toEqual(["author_course@2", "verify_course@1"]);
+  expect(calls.map((c) => c.promptVersion)).toEqual(["author_course@3", "verify_course@1"]);
   // Un ajout, pas un second cours : le format n'accepte qu'une partie pour un point.
   expect(calls[0]!.schema.safeParse(added).success).toBe(true);
   expect(calls[0]!.schema.safeParse({ ...added, concept: [added.concept[0], added.concept[0]] }).success).toBe(false);

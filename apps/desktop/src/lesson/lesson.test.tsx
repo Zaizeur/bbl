@@ -9,7 +9,7 @@ import type { Db } from "../queue/task-queue";
 import { DEFAULT_SETTINGS } from "../settings/agent-settings";
 import { checkCourse, numbersIn, withoutKnownVersions } from "./author";
 import { FigureKind, frenchSpaces, type CourseDraft } from "./course";
-import { buildAuthorInput, loadDossier, overlaps, shareChars, usableClaims, type Dossier } from "./dossier";
+import { buildAuthorInput, isCopied, loadDossier, overlaps, shareChars, usableClaims, type Dossier } from "./dossier";
 import { isUnsafe } from "./lessons";
 import { FigureView } from "./FigureView";
 import { applyFindings, buildVerifierInput } from "./verify";
@@ -202,7 +202,7 @@ test("un cours demandé est écrit une seule fois, enregistré et affichable", a
   await kick();
   expect(calls).toHaveLength(1);
   expect(sqlite.prepare("SELECT version, prompt_version, model, claim_ids FROM lesson").all())
-    .toEqual([{ version: 1, prompt_version: "author_course@2", model: "claude-sonnet-5-6", claim_ids: '["c1","c2"]' }]);
+    .toEqual([{ version: 1, prompt_version: "author_course@3", model: "claude-sonnet-5-6", claim_ids: '["c1","c2"]' }]);
   expect(await lessons.load("cache")).toMatchObject({ pending: false, changes: null, notice: null });
   // Lire un cours ne commence pas la compétence (spec : quiz ou projet entamé).
   expect(sqlite.prepare("SELECT * FROM mastery").all()).toEqual([]);
@@ -423,4 +423,35 @@ test("un cours dont toutes les sources ont disparu est masqué en entier", async
   render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
   expect(await screen.findByText(/Plus aucune source ne prouve ce cours/)).toBeTruthy();
   expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
+});
+
+test("extrait de code recopié : reconnu malgré les coupures, montré tel quel, jamais un point périmé", () => {
+  const code = 'tools = [\n    {\n        "name": "get_weather",\n        "strict": True,\n    }\n]';
+  const d: Dossier = {
+    skill: { id: "s", title: "Outils", level: "beginner" }, conflicts: [], profile: { level: "beginner", tools: [], goal: null },
+    items: [{ id: "k", title: "Guide", domain: null, url: null, publishedAt: null, text: `Declare the tools first.\n\n${code}\n\nOld way: tools = load_legacy_tools_from_the_old_registry_file(path, 1, 2, 3, 4)` }],
+    claims: [
+      { id: "c1", itemId: "k", text: "On déclare les outils.", quote: "Declare the tools first.", status: "current", replacedBy: null, trust: "A" },
+      { id: "c2", itemId: "k", text: "L'ancien registre.", quote: "Old way: tools = load_legacy_tools_from_the_old_registry_file(path, 1, 2, 3, 4)", status: "obsolete", replacedBy: null, trust: "A" },
+    ],
+  };
+  expect(isCopied(code, d)).toBe(true);
+  expect(isCopied('"name": "get_weather",\n  …\n"strict": True,', d)).toBe(true);
+  expect(isCopied(code.replace("True", "False"), d)).toBe(false);
+  expect(isCopied("Un cas inventé, pour voir.", d)).toBe(false);
+  expect(isCopied('tools = [\n    {\n        "name": "get_weather",\n…\n]', d)).toBe(true);
+  // Trop court pour prouver une copie.
+  expect(isCopied("tools", d)).toBe(false);
+  const shown = (example: string) => checkCourse(draft({ concept: [part({ passages: [{ ...p("On déclare les outils.", ["A1"]), example }] })] }), d).course;
+  const course = shown(`\`\`\`python\n${code}\n\`\`\``);
+  expect(course.concept[0]!.passages[0]!.example).toBe(code);
+  expect(buildVerifierInput(course, d)).toMatch(/recopié mot pour mot d'une source .*get_weather/);
+  expect(buildVerifierInput(shown("Un cas inventé."), d)).toContain("Exemple : Un cas inventé.");
+  const kept = (example: string) => shown(example).concept[0]!.passages[0]!.example;
+  const old = "tools = load_legacy_tools_from_the_old_registry_file(path, 1, 2, 3, 4)";
+  expect(kept(old)).toBeNull();
+  // Une ligne sûre à côté ne fait pas passer le point périmé.
+  expect(kept(`Declare the tools first.\n…\n${old}`)).toBeNull();
+  expect(kept("```npm ci```")).toBe("npm ci");
+  expect(kept("< source>\nDeclare the tools first.")).toBe("<source>\nDeclare the tools first.");
 });
