@@ -82,15 +82,23 @@ const BRIEF = `Banc « agent » (prévoir les actions d'un agent qui a des outil
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 const NAMES = Object.keys(TOOLS);
 
+/** L'outil par lequel commence un morceau de texte, sans son numéro de liste. */
+function toolOf(part: string): string | undefined {
+  const text = part.replace(/^[\s\d.)`*-]+/, "").replace(/\s+/g, "_");
+  return NAMES.find((n) => text.startsWith(n) && !/[a-z]/.test(text[n.length] ?? ""));
+}
+
 /**
  * Les outils cités, dans l'ordre. La forme ne compte pas : numéros, flèches, arguments et commentaires sont ignorés,
  * ainsi que l'attente d'un accord, déjà dite par l'issue. Un outil inventé reste dans la liste, donc le plan est faux.
  */
 function planned(steps: string): string[] {
-  return plain(steps).replace(/\([^)]*\)/g, " ").split(/->|=>|[>→;,+|\n]|\s(?:puis|et)\s/)
-    .map((s) => s.replace(/^[\s\d.)`*-]+/, "").replace(/[\s`*.]+$/, "").replace(/\s+/g, "_"))
-    .filter((s) => s && !/accord|attend/.test(s))
-    .map((s) => NAMES.find((n) => s.startsWith(n) && !/[a-z]/.test(s[n.length] ?? "")) ?? s);
+  return plain(steps).replace(/\([^)]*\)/g, " ").split(/->|=>|[>→›]/).flatMap((step) => {
+    // Sans flèche, une virgule ou un « puis » sépare deux outils ; après un outil, ce peut être un simple commentaire.
+    const [first = "", ...rest] = step.split(/[;,+|/&\n]|\s(?:puis|et)\s/).filter((x) => x.trim());
+    const lead = toolOf(first) ?? (!first || /accord|attend/.test(first) ? [] : first.trim());
+    return [lead, ...rest.map((x) => toolOf(x) ?? /^[\s\d.)`*-]*([a-z]+_[a-z_]+)/.exec(x)?.[1] ?? [])].flat();
+  });
 }
 
 export function scoreAgent(csv: string): Scored {

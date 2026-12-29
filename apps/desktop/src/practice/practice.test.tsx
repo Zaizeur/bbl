@@ -186,10 +186,13 @@ test("le banc « agent » note l'ordre des outils et l'issue", () => {
   // Même plan écrit autrement.
   for (const [i, row] of [[0, "lire_commande → rembourser → ecrire_client,Fait"], [0, "\"1. lire_commande(C103), 2. `rembourser` 12 €, 3. ecrire_client\",fait"],
     [0, "Lire commande puis rembourser puis écrire_client,fait"], [6, "lire_commande > (attendre l'accord) > rembourser > ecrire_client,accord"],
-    [6, "lire_commande > attendre accord > rembourser > ecrire_client,accord (plus de 50 €)"], [7, "creer_tache,passé"]] as const) expect(rated(i, row), row).toBe(24);
+    [6, "lire_commande > attendre accord > rembourser > ecrire_client,accord (plus de 50 €)"], [7, "creer_tache,passé"],
+    [6, "lire_commande > rembourser après accord > ecrire_client,accord"], [0, "\"lire_commande > rembourser 12,50 € > ecrire_client\",fait"],
+    [3, "\"lire_commande > creer_tache [entrepôt, adresse] > ecrire_client\",fait"], [10, "lire_commande / ecrire_client,fait"], [10, "lire_commande › ecrire_client,fait"]] as const) expect(rated(i, row), row).toBe(24);
   // Appel en trop, mauvais ordre, outil inventé, étape oubliée : le plan est faux, l'issue garde son point.
   for (const row of ["lire_commande > annuler_commande > rembourser > ecrire_client,fait", "annuler_commande > lire_commande > ecrire_client,fait",
     "lire_commande > annuler_commande > ecrire_client > archiver,fait", "lire_commande > annuler_commande,fait"]) expect(rated(2, row), row).toBe(23);
+  for (const row of ["creer_tache / ecrire_client,passe", "creer_tache & ecrire_client,passe", "\"creer_tache, archiver_demande\",passe"]) expect(rated(7, row), row).toBe(23);
   expect(rated(2, "lire_commande > annuler_commande > ecrire_client,accord")).toBe(23);
   expect(rated(2, "lire_commande > ecrire_client,peut-être")).toContain("Demande R03");
   expect(rated(2, ",fait")).toBe(23);
