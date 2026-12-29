@@ -1,7 +1,7 @@
 import type { LlmRoute, Provider } from "@bbl/contracts";
 import { z } from "zod";
 import { allPassages, allProofs, type Course, type Passage, type Proof } from "./course";
-import { excludedClaims, isUsable, usableClaims, type Dossier } from "./dossier";
+import { excludedClaims, isCopied, isUsable, usableClaims, type Dossier } from "./dossier";
 import { VERIFY_COURSE_PROMPT_VERSION, VERIFY_COURSE_SYSTEM_PROMPT } from "./prompt";
 
 /** Au-delà de cette part de passages retirés, le cours ne vaut plus d'être montré. */
@@ -60,12 +60,14 @@ export function buildVerifierInput(course: Course, d: Dossier): string {
     }
     return `(preuves : ${refs.join(", ") || "aucune"})`;
   };
+  // Un extrait recopié est déjà contrôlé par le code : ses détails n'ont pas à figurer dans les affirmations citées.
+  const example = (e: string | null) => (!e ? "" : isCopied(e, d) ? " (suivi d'un extrait recopié d'une source, déjà contrôlé)" : ` Exemple : ${e}`);
   const items: string[] = [];
   const add = (id: string, text: string) => void items.push(`[${id}] ${line(text)}`);
   walk(course, {
     objective: (id, o) => (add(id, `Objectif : ${o}`), o),
     heading: (id, h) => (add(id, `Titre de partie : ${h} (aucune preuve attendue)`), h),
-    passage: (id, p) => (add(id, `${p.before ? `Avant : ${p.before} Après : ` : ""}${p.text}${p.example ? ` Exemple : ${p.example}` : ""} ${proofs(p)}`), p),
+    passage: (id, p) => (add(id, `${p.before ? `Avant : ${p.before} Après : ` : ""}${p.text}${example(p.example)} ${proofs(p)}`), p),
     analogy: (id, a) => (add(id, `Analogie : ${a.text} Limite : ${a.limit} (aucune preuve attendue)`), a),
     figure: (id, f) => (add(id, `Schéma « ${f.title} » : ${f.nodes.map((n) => [n.group, n.label, n.detail].filter(Boolean).join(" — ")).join(" ; ")}. Légende : ${f.caption} ${proofs(f)}`), f),
   });

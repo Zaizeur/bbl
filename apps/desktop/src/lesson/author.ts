@@ -1,7 +1,7 @@
 import { normalizeForQuote } from "@bbl/import";
 import type { LlmRoute, Provider } from "@bbl/contracts";
 import { allPassages, CourseDraft, frenchSpaces, type Course, type DraftPassage, type Figure, type Passage, type Proof } from "./course";
-import { buildAuthorInput, isBlockedQuote, usableClaims, usableItems, type Dossier } from "./dossier";
+import { buildAuthorInput, isBlockedQuote, isCopied, usableClaims, usableItems, type Dossier } from "./dossier";
 import { AUTHOR_COURSE_PROMPT_VERSION, AUTHOR_COURSE_SYSTEM_PROMPT } from "./prompt";
 
 /** Au-delà de cette part de passages retirés, le cours n'est plus lisible ni digne de confiance. */
@@ -59,6 +59,11 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
     claimIds: [...new Set(p.refs.flatMap((r) => claims.get(r.trim().toUpperCase())?.id ?? []))],
     quote: p.quote?.trim() ? findQuote(p.quote) : null,
   });
+  /** Sans clôture Markdown ; un extrait recopié qui recoupe un point à ne pas affirmer est retiré. */
+  const cleanExample = (raw: string): string | null => {
+    const example = raw.replace(/^\s*```[^\n]*\n/, "").replace(/\n?```\s*$/, "").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+    return !example || (isCopied(example, d) && isBlockedQuote(example, d)) ? null : example;
+  };
   const check = (list: (DraftPassage & { example?: string | null; before?: string })[]): Passage[] =>
     list.flatMap((p) => {
       const { claimIds, quote } = prove(p);
@@ -66,7 +71,7 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
         rejected.push(p);
         return [];
       }
-      return [{ text: p.text, claimIds, quote, example: p.example?.trim() ? p.example : null, before: p.before ?? null }];
+      return [{ text: p.text, claimIds, quote, example: cleanExample(p.example ?? ""), before: p.before ?? null }];
     });
 
   const checkFigure = ({ refs, quote: raw, ...shape }: CourseDraft["concept"][number]["figure"]): Figure | null => {

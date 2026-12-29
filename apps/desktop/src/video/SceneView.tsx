@@ -82,7 +82,8 @@ const Big = ({ scene, look }: Drawing) => (
 
 const Example = (p: Drawing) => (
   <div className="flex w-full flex-col gap-6">
-    <pre className="rounded-xl border border-white/10 bg-black/40 p-6 font-mono text-lg leading-relaxed whitespace-pre-wrap">{p.scene.code}</pre>
+    {/* Un extrait long reste entier à l'écran. */}
+    <pre className={`rounded-xl border border-white/10 bg-black/40 p-6 font-mono whitespace-pre-wrap ${(p.scene.code ?? "").split("\n").length > 8 ? "text-sm leading-snug" : "text-lg leading-relaxed"}`}>{p.scene.code}</pre>
     <Points {...p} />
   </div>
 );

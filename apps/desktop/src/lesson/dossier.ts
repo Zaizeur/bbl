@@ -162,3 +162,14 @@ export function overlaps(a: string, b: string): boolean {
 /** Un extrait qui recoupe un point à ne pas affirmer, sans qu'une affirmation sûre couvre le même endroit. */
 export const isBlockedQuote = (quote: string, d: Dossier) =>
   excludedClaims(d).some((c) => overlaps(quote, c.quote)) && !d.claims.some((c) => isUsable(c) && overlaps(quote, c.quote));
+
+const bare = (s: string) => normalizeForQuote(s).replace(/\s+/g, "");
+
+/** Vrai si l'exemple est recopié d'une source : chaque suite de lignes entre deux coupures « … » s'y trouve, aux espaces près. */
+export function isCopied(example: string, d: Dossier): boolean {
+  const runs = example.split(/^[ \t]*(?:…|\.{3})[ \t]*$/m).map(bare).filter(Boolean);
+  return runs.some((r) => r.length >= 12) && usableItems(d).some((i) => {
+    const text = bare(i.text);
+    return runs.every((r) => text.includes(r));
+  });
+}
