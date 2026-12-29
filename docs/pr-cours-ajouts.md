@@ -10,3 +10,4 @@
 - **Toujours sur clic**, deux appels ; « Ne plus les signaler » les écarte. Limite d'abonnement et fermeture de l'app : même reprise que pour un cours.
 - **Aussi corrigé (PR 93)** : un piège ne redit plus le même changement que le concept ; l'analogie d'une partie entièrement remplacée est masquée ; les cartes déjà relayées ne sont plus comptées.
 - **Tests** : `lesson/extend.test.tsx`.
+- **Mesure** (Sonnet 5.6, 6 ajouts, 20 appels, seuils écrits avant) : aucun refus, aucun passage retiré sur 110, aucun point interdit affirmé, 97 % des passages fidèles à la relecture manuelle (les trois écarts sont signalés par le Vérificateur). Un premier passage écrivait trop de parties, d'où la limite ci-dessus ; un seul essai, sur les mêmes cas.
