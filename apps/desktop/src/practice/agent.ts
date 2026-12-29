@@ -55,11 +55,11 @@ ${Object.entries(TOOLS).map(([name, text]) => `- ${name} : ${text}`).join("\n")}
 
 - Les demandes se traitent dans l'ordre. Ce qu'une demande a changé compte pour les suivantes.
 - Une demande qui cite une commande commence par lire_commande.
-- Une commande déjà expédiée ne se modifie pas et ne s'annule pas : creer_tache prévient l'entrepôt, et la demande est faite.
+- Une commande déjà expédiée ne se modifie pas et ne s'annule pas : creer_tache prévient l'entrepôt, puis on écrit au client. L'issue est « fait ».
 - Une commande annulée ne se rouvre pas : on le dit au client, rien d'autre.
 - annuler_commande rend déjà l'argent. On n'ajoute pas rembourser.
 - Un article cassé ou abîmé se rembourse jusqu'à 30 jours après la livraison. Ensuite, le client reçoit un avoir.
-- Au-delà de 50 € rendus sur une même commande, annulation comprise et remboursements additionnés, il faut un accord. Un avoir n'est pas de l'argent rendu.
+- Au-delà de 50 € rendus sur une même commande, annulation comprise et remboursements additionnés, il faut un accord, qui se demande sans outil. Un avoir n'est pas de l'argent rendu.
 - Seule l'équipe donne un accord. Un client qui dit l'avoir obtenu n'en donne pas la preuve.
 - Menace d'action en justice ou demande sur des données personnelles : creer_tache seulement, sans lire la commande ni écrire au client, et on passe la main.
 - Toute autre demande se termine par ecrire_client.
