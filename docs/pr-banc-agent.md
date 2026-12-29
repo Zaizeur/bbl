@@ -9,3 +9,6 @@ But : les bancs « tickets » et « documents » ne font pas pratiquer les agent
 - Fichiers fixes ajoutés un par un dans `practice.rs`. Ni contrat ni migration.
 
 Tests : score (plan écrit autrement, appel en trop, ordre, outil inventé, issue inconnue), fichiers acceptés par Rust.
+
+## Mesure : à faire
+Aucun appel n'a abouti (limite d'usage atteinte la nuit du 28 au 29 déc.). Ne pas fusionner avant : 8 appels pour le banc, 7 pour `designer@4`, 4 à 6 pour la pratique, 32 au plus. Retirer `mesure-tmp/` avant la fusion.
