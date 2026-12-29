@@ -117,6 +117,52 @@ fn api_key_in_env() -> bool {
 const ALLOWED_MODELS: [&str; 3] = ["haiku", "sonnet", "opus"];
 const ALLOWED_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
+/// Version précise demandée pour chaque réglage. L'alias seul suit la version du CLI installé : le 2.1.319 lit
+/// « sonnet » comme 5.5 et « opus » comme 5.5. À garder égal à `EXPECTED_MODELS` (settings/models.ts).
+const PINNED_MODELS: [(&str, &str); 3] =
+    [("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-6"), ("opus", "claude-opus-5-6")];
+
+/// Autres fournisseurs que l'API d'Anthropic : leurs identifiants diffèrent, l'alias les laisse choisir.
+const THIRD_PARTY: [&str; 4] =
+    ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_MANTLE"];
+
+/// Valeur de `--model` : la version précise, sauf si l'utilisateur a réglé l'alias lui-même ou passe par un autre fournisseur.
+fn model_id(alias: &str, env: impl Fn(&str) -> Option<String>) -> String {
+    let set = |k: &str| env(k).is_some_and(|v| !v.trim().is_empty());
+    let own = set(&format!("ANTHROPIC_DEFAULT_{}_MODEL", alias.to_uppercase())) || THIRD_PARTY.iter().any(|k| set(k));
+    match PINNED_MODELS.iter().find(|(a, _)| *a == alias) {
+        Some((_, id)) if !own => (*id).into(),
+        _ => alias.into(),
+    }
+}
+
+/// Bloc `env` des réglages de Claude Code : ses variables comptent autant que celles du système.
+fn settings_env(json: &str, key: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    v["env"][key].as_str().map(str::to_string)
+}
+
+fn user_env(key: &str) -> Option<String> {
+    std::env::var(key).ok().or_else(|| {
+        let dir = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| {
+            std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(|h| PathBuf::from(h).join(".claude"))
+        })?;
+        settings_env(&std::fs::read_to_string(dir.join("settings.json")).ok()?, key)
+    })
+}
+
+/// Le compte, le fournisseur ou le CLI refuse la version demandée (404, ou message qui met le modèle en cause).
+fn model_refused(stdout: &str) -> bool {
+    let v: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap_or_default();
+    let text = v["result"].as_str().unwrap_or_default().to_lowercase();
+    v["is_error"].as_bool() == Some(true)
+        && match v["api_error_status"].as_u64() {
+            Some(404) => true,
+            Some(400) => text.contains("model"),
+            _ => text.contains("issue with the selected model"),
+        }
+}
+
 /// Arguments du CLI : un seul tour, JSON validé par schéma, aucun outil ni MCP, pas de session sauvegardée.
 pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Result<Vec<String>, String> {
     if !ALLOWED_MODELS.contains(&route.model.as_str()) {
@@ -128,7 +174,7 @@ pub fn build_args(route: &Route, prompt_file: &Path, json_schema: &str) -> Resul
     Ok(vec![
         "-p".into(),
         "--model".into(),
-        route.model.clone(),
+        model_id(&route.model, user_env),
         "--effort".into(),
         route.effort.clone(),
         "--output-format".into(),
@@ -387,30 +433,47 @@ pub fn call(args: LlmCallArgs) -> LlmCallResult {
     let cancel = Arc::new(AtomicBool::new(false));
     running().lock().unwrap().insert(args.call_id.clone(), cancel.clone());
     let cancelled = || LlmCallResult::Err { error: "cancelled: appel annulé".into(), resume_at: None };
-    let mut child = match base_command(&bin, &tmp.0).args(&cli_args).spawn() {
-        Ok(c) if !closing() => c,
-        Ok(mut c) => {
-            stop(&mut c);
-            running().lock().unwrap().remove(&args.call_id);
-            return cancelled();
+    let streamed = !args.images.is_empty();
+    let result = loop {
+        let mut child = match base_command(&bin, &tmp.0).args(&cli_args).spawn() {
+            Ok(c) if !closing() => c,
+            Ok(mut c) => {
+                stop(&mut c);
+                break Err(Stop::Cancelled);
+            }
+            Err(e) => break Err(Stop::Failed(e.to_string())),
+        };
+        // Dans un fil à part : une entrée lourde (images) ne doit pas bloquer la lecture des sorties ni l'annulation.
+        if let Some(mut stdin) = child.stdin.take() {
+            let data = stdin_data.clone();
+            std::thread::spawn(move || {
+                let _ = stdin.write_all(data.as_bytes());
+            });
         }
-        Err(e) => {
-            running().lock().unwrap().remove(&args.call_id);
-            return err(e.to_string());
+        let result = wait_with_timeout(child, CALL_TIMEOUT, &cancel)
+            .map(|(out, errs)| (if streamed { result_line(&out).to_string() } else { out }, errs));
+        // Version précise refusée : une seule relance avec l'alias. L'écran Réglages montre le modèle qui a répondu.
+        match &result {
+            Ok((out, _)) if model_refused(out) && use_alias(&mut cli_args, &args.route.model) => continue,
+            _ => break result,
         }
     };
-    // Dans un fil à part : une entrée lourde (images) ne doit pas bloquer la lecture des sorties ni l'annulation.
-    if let Some(mut stdin) = child.stdin.take() {
-        std::thread::spawn(move || {
-            let _ = stdin.write_all(stdin_data.as_bytes());
-        });
-    }
-    let result = wait_with_timeout(child, CALL_TIMEOUT, &cancel);
     running().lock().unwrap().remove(&args.call_id);
     match result {
-        Ok((stdout, stderr)) => parse_cli_output(if args.images.is_empty() { &stdout } else { result_line(&stdout) }, &stderr),
+        Ok((stdout, stderr)) => parse_cli_output(&stdout, &stderr),
         Err(Stop::Cancelled) => cancelled(),
         Err(Stop::Failed(e)) => err(e),
+    }
+}
+
+/// Remplace la version précise par l'alias ; faux si c'était déjà l'alias.
+fn use_alias(args: &mut [String], alias: &str) -> bool {
+    match args.iter().position(|a| a == "--model") {
+        Some(i) if args[i + 1] != alias => {
+            args[i + 1] = alias.into();
+            true
+        }
+        _ => false,
     }
 }
 
@@ -556,6 +619,35 @@ mod tests {
             assert!(use_web(&mut a.clone(), &[bad.into()]).is_err(), "{bad}");
         }
         assert!(use_web(&mut a, &[]).is_err());
+    }
+
+    #[test]
+    fn demande_la_version_precise_sauf_reglage_de_l_utilisateur() {
+        let none = |_: &str| None;
+        assert_eq!(model_id("sonnet", none), "claude-sonnet-5-6");
+        assert_eq!(model_id("opus", none), "claude-opus-5-6");
+        assert_eq!(model_id("haiku", none), "claude-haiku-5-5");
+        let pinned = |k: &str| (k == "ANTHROPIC_DEFAULT_SONNET_MODEL").then(|| "x".to_string());
+        assert_eq!(model_id("sonnet", pinned), "sonnet");
+        assert_eq!(model_id("opus", pinned), "claude-opus-5-6");
+        let bedrock = |k: &str| (k == "CLAUDE_CODE_USE_BEDROCK").then(|| "1".to_string());
+        assert_eq!(model_id("opus", bedrock), "opus");
+    }
+
+    #[test]
+    fn version_refusee_relance_une_fois_avec_l_alias() {
+        assert!(model_refused(r#"{"is_error":true,"api_error_status":404,"result":""}"#));
+        assert!(model_refused(r#"{"is_error":true,"result":"There's an issue with the selected model (x)."}"#));
+        assert!(model_refused(r#"{"is_error":true,"api_error_status":400,"result":"The provided model identifier is invalid."}"#));
+        assert!(!model_refused(r#"{"is_error":true,"api_error_status":400,"result":"prompt is too long"}"#));
+        assert!(!model_refused(r#"{"is_error":true,"api_error_status":429,"result":"Opus model limit"}"#));
+        assert_eq!(settings_env(r#"{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}"#, "CLAUDE_CODE_USE_VERTEX").as_deref(), Some("1"));
+        assert_eq!(settings_env("{}", "CLAUDE_CODE_USE_VERTEX"), None);
+        assert!(!model_refused(r#"{"is_error":false,"result":"issue with the selected model"}"#));
+        let mut a = vec!["--model".to_string(), "claude-sonnet-5-6".to_string()];
+        assert!(use_alias(&mut a, "sonnet"));
+        assert_eq!(a[1], "sonnet");
+        assert!(!use_alias(&mut a, "sonnet"));
     }
 
     #[test]
