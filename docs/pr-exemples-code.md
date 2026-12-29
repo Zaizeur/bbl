@@ -7,3 +7,4 @@
 - **Contrat, prompt, migration** : aucun changement.
 - **Déjà importé** : une page suivie gagne ses exemples à la prochaine relecture, sans changer de date (sauf si la page en affiche une plus récente).
 - **Limites** : les autres onglets de langage ne sont pas lus ; le code numéroté par un tableau garde son ancienne forme ; une page sans balise `<pre>` n'est pas concernée.
+- **Mesure (incomplète, limite d'usage atteinte)** : le code revient bien dans le texte (page MCP 0 → 15 blocs sur 15, page RAG de Mistral 0 → 16 sur 16), sans phrase perdue sur 15 pages. Mais sur 4 cours écrits ensuite par un vrai Claude, l'Auteur n'en montre que 0 à 2 exemples, contre 3 visés ; rien d'inventé. Prochaine étape : `author_course@3`, à mesurer avant la fusion.
