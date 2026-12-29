@@ -20,20 +20,21 @@ const Why = ({ cause: { kind, claim, by } }: { cause: Cause }) => (
 const FATE = (t: Touched) =>
   t.fate === "replaced" ? <p><span className="font-semibold">Deviendra : </span>{t.next}</p>
   : t.fate === "merged" ? <p className={muted}>Sera retiré : le même changement est déjà dit ailleurs dans le cours.</p>
+  : t.fate === "redraw" ? <p className={muted}>Reste masqué : Claude peut en dessiner un autre, voir plus bas.</p>
   : <p className={muted}>Reste masqué : rien ne le remplace pour l’instant.</p>;
 
 /** Ce que les sources ont changé dans un cours : passages touchés, raisons, remplaçants, et ce qui en dépend. */
-export function ChangesPanel({ changes, busy, onUpdate, onDismiss }: {
-  changes: NonNullable<LessonState["changes"]>; busy: boolean; onUpdate(): void; onDismiss(): void;
+export function ChangesPanel({ changes, busy, onUpdate, onExtend, onDismiss }: {
+  changes: NonNullable<LessonState["changes"]>; busy: boolean; onUpdate(): void; onExtend(): void; onDismiss(): void;
 }) {
-  const { touched, fresh, impact, cards } = changes;
+  const { touched, fresh, redraw, impact, cards } = changes;
   const ready = touched.filter(isReplaceable).length;
   const [open, setOpen] = useState(ready > 0);
   const after = [
     impact.questions > 0 && count(impact.questions, "question du quiz", "questions du quiz"),
     impact.scenes > 0 && count(impact.scenes, "scène de la vidéo", "scènes de la vidéo"),
     impact.steps > 0 && count(impact.steps, "étape du mini-projet", "étapes du mini-projet"),
-    impact.cards > 0 && count(impact.cards, "carte de révision", "cartes de révision"),
+    cards > 0 && count(cards, "point de tes révisions", "points de tes révisions"),
   ].filter(Boolean);
 
   return (
@@ -72,8 +73,16 @@ export function ChangesPanel({ changes, busy, onUpdate, onDismiss }: {
           <ul className="mt-3 flex flex-col gap-2 text-sm">
             {fresh.map((f) => <li key={f.id}>{f.text} <span className="text-[var(--color-text-2)]">{f.source}</span></li>)}
           </ul>
-          <button type="button" className={`${buttonClass} mt-3`} disabled={busy} onClick={onDismiss}>Ne plus signaler ces points</button>
         </details>
+      )}
+      {fresh.length + redraw.length > 0 && (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonClass} disabled={busy} onClick={onExtend}>{fresh.length > 0 ? "Ajouter ces points au cours" : "Redessiner ce qui est dépassé"}</button>
+            <button type="button" className={buttonClass} disabled={busy} onClick={onDismiss}>Ne plus les signaler</button>
+          </div>
+          <p className={muted}>Claude écrit une partie de plus, avec son schéma et son analogie, puis la relit : deux appels. Le reste du cours ne change pas.</p>
+        </>
       )}
     </GlassPanel>
   );
