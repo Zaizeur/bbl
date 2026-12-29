@@ -192,7 +192,8 @@ test("le banc « agent » note l'ordre des outils et l'issue", () => {
     "lire_commande > annuler_commande > ecrire_client > archiver,fait", "lire_commande > annuler_commande,fait"]) expect(rated(2, row), row).toBe(23);
   expect(rated(2, "lire_commande > annuler_commande > ecrire_client,accord")).toBe(23);
   expect(rated(2, "lire_commande > ecrire_client,peut-être")).toContain("Demande R03");
-  expect(rated(2, ",fait")).toContain("étapes vides");
+  expect(rated(2, ",fait")).toBe(23);
+  expect(scoreAgent(plans(PLANS.map(() => ",fait")))).toEqual({ problem: "La colonne etapes est vide." });
   // Ni le corrigé ni les règles ne sont dans les fichiers présents dès le départ.
   expect(AGENT_FILES["consigne-depart.md"]).not.toContain("50 €");
   expect(Object.values(AGENT_FILES).join()).not.toMatch(/lire_commande > /);
