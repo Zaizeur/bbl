@@ -1,5 +1,5 @@
 import type { KnowledgeItem, Source } from "@bbl/contracts";
-import { readText } from "./extractor/parts";
+import { LEGACY_READ_CHARS, readText, savePart, SINGLE_CHARS } from "./extractor/parts";
 
 /** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
 export const PERSON_SOURCE = "bbl:person/";
@@ -107,6 +107,10 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
       // Les parties lues sont des positions : elles suivent le texte, de la dernière à la première car il s'allonge.
       const move = reflowed(previous.text, text);
       const parts = await db.all("SELECT start_at, end_at FROM item_part WHERE item_id = ? ORDER BY start_at DESC", [previous.id]);
+      // Analysé d'un coup, sans parties notées : dire jusqu'où, sinon le texte allongé paraîtrait lu en partie.
+      if (parts.length === 0 && previous.status === "classified" && text.length > SINGLE_CHARS) {
+        await savePart(db, previous.id, { start: 0, end: move(Math.min(LEGACY_READ_CHARS, previous.text.length)), state: "read", output: null });
+      }
       for (const p of parts) {
         await db.run("UPDATE item_part SET start_at = ?, end_at = ? WHERE item_id = ? AND start_at = ?",
           [move(p.start_at as number), move(p.end_at as number), previous.id, p.start_at as number]);

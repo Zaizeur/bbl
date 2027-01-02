@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { describe, expect, test } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { canonicalUrl, detectFormat, hamming, importSource, PDF_HELP, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
+import { canonicalUrl, detectFormat, hamming, importSource, listReadings, PDF_HELP, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
 
 const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
@@ -242,6 +242,18 @@ describe("page relue", () => {
     expect(status).toBe("classified");
     const parts = db.prepare("SELECT start_at AS a, end_at AS b FROM item_part ORDER BY start_at").all() as { a: number; b: number }[];
     expect(parts.map((p) => [p.a, p.b])).toEqual([[0, text.indexOf("La fin")], [text.indexOf("La fin"), text.length]]);
+  });
+
+  test("code mieux lu dans une longue page analysée avant la lecture par parties : rien n'est à relire", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const code = Array.from({ length: 1_600 }, (_, i) => `    ligne numéro ${1000 + i} de ce programme`).join("\n");
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE).replace("</article>", `<pre>def f():\n${code}</pre></article>`) };
+    await refresh();
+    db.exec("UPDATE knowledge_item SET status = 'classified', text = replace(text, char(10) || '    ', char(10))");
+    db.exec("DELETE FROM item_part");
+    const sql = { run: (q: string, p: (string | number | null)[]) => db.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => db.prepare(q).all(...p) };
+    expect((await refresh()).status).toBe("unchanged");
+    expect([...(await listReadings(sql)).values()]).toMatchObject([{ percent: 100, left: 0 }]);
   });
 
   test("modifiée : même entrée, même source, analyse à refaire", async () => {
