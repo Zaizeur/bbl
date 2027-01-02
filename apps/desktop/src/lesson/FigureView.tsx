@@ -172,7 +172,10 @@ export function FigureView({ figure, sources }: { figure: Figure; sources: React
   const Drawing = DRAW[figure.kind];
   return (
     <figure aria-label={figure.title} className="flex flex-col gap-5 rounded-2xl border border-white/10 bg-black/25 p-5">
-      <p className="text-center font-semibold">{figure.title}</p>
+      <p className="text-center font-semibold">
+        {figure.title}
+        {figure.doubt && <span className="ml-2 rounded-full border border-amber-300/60 px-2 py-0.5 text-xs font-normal">Non confirmé par tes sources</span>}
+      </p>
       <Drawing nodes={figure.nodes} />
       <figcaption className="text-center text-sm text-[var(--color-text-2)]">
         {figure.caption}{sources}

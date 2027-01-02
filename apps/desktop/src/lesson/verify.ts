@@ -84,8 +84,8 @@ export function buildVerifierInput(course: Course, d: Dossier): string {
 }
 
 /**
- * Applique les verdicts. Un point interdit est retiré ; un passage non confirmé reste, marqué ;
- * un schéma ou une analogie non confirmés sont retirés, faute de pouvoir les marquer utilement.
+ * Applique les verdicts. Un point interdit est retiré ; un passage ou un schéma non confirmé reste, marqué ;
+ * une analogie signalée est retirée, faute de pouvoir la marquer utilement.
  */
 export function applyFindings(course: Course, findings: Finding[]): { course: Course; refusal: string | null } {
   const verdicts = new Map<string, Finding["verdict"]>();
@@ -99,7 +99,7 @@ export function applyFindings(course: Course, findings: Finding[]): { course: Co
     heading: (id, h) => (verdicts.get(id) === "forbidden" ? `Partie ${id.slice(1)}` : h),
     passage: (id, p) => (verdicts.get(id) === "forbidden" ? null : { ...p, doubt: verdicts.has(id) }),
     analogy: (id, a) => (verdicts.has(id) ? null : a),
-    figure: (id, f) => (verdicts.has(id) ? null : f),
+    figure: (id, f) => (verdicts.get(id) === "forbidden" ? null : verdicts.has(id) ? { ...f, doubt: true } : f),
   });
   const before = allPassages(course).length;
   const kept = allPassages(checked);
