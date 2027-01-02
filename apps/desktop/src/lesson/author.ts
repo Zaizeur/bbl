@@ -42,10 +42,10 @@ export function withoutKnownVersions(text: string, titles: string[]): string {
   }, text);
 }
 
-/** « étapes 3 et 5 » d'un schéma ordonné renvoie à ses propres éléments : rien à prouver. */
+/** « étapes 3 et 5 » d'un schéma ordonné renvoie à ses propres éléments : rien à prouver. Une liste n'est lue qu'au pluriel, fermée par « et », « ou » ou « à ». */
+const STEP_NUMBERS = /(?<![\p{L}\d])(?:étapes[ \u00a0]+\d+(?:[ \u00a0]*,[ \u00a0]*\d+)*[ \u00a0]+(?:et|à|ou)[ \u00a0]+\d+|étape[ \u00a0]+\d+)(?![.,]?\d|[ \u00a0\u202f]*[%$€])/giu;
 const withoutStepNumbers = (text: string, count: number) =>
-  text.replace(/(?<![\p{L}\d])étapes?[ \u00a0]+\d+(?:(?:[ \u00a0]*,|[ \u00a0]+(?:et|à|ou))[ \u00a0]*\d+)*(?![.,]?\d)/giu,
-    (m) => (m.match(/\d+/g)!.every((n) => Number(n) >= 1 && Number(n) <= count) ? "étape" : m));
+  text.replace(STEP_NUMBERS, (m) => (m.match(/\d+/g)!.every((n) => Number(n) >= 1 && Number(n) <= count) ? "étape" : m));
 
 /** Contrôle des preuves (code, gratuit) : numéros connus, extraits présents mot pour mot, aucun point à ne pas affirmer. */
 export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {

@@ -172,6 +172,10 @@ test("le numéro d'une étape du schéma n'est pas un chiffre à prouver", async
   expect(kept("Tout se joue à l'étape 3.")).toBe(false);
   expect(kept("Tout se joue à l'étape 2.", "layers")).toBe(false);
   expect(kept("À l'étape 2, tu gagnes 90 %.")).toBe(false);
+  expect(kept("Aux étapes 1, 2 et 1, rien ne bouge.")).toBe(true);
+  // Le chiffre qui suit un renvoi reste à prouver.
+  expect(kept("À l'étape 1, 2 serveurs répondent.")).toBe(false);
+  expect(kept("Dès l'étape 2 % du cache sert.")).toBe(false);
 });
 
 test("un nom de version lu dans un titre du dossier n'est pas un chiffre à prouver", async () => {
