@@ -112,6 +112,11 @@ test("recopie schéma et exemple du cours, garde leurs preuves, met la pratique 
   expect(scenes[2]).toMatchObject({ code: "consignes\n  puis question", support: [{ claimIds: ["c1"] }] });
 });
 
+test("la vidéo ne reprend pas un schéma que le Vérificateur n'a pas confirmé", async () => {
+  const course = { ...COURSE, concept: COURSE.concept.map((c) => ({ ...c, figure: c.figure && { ...c.figure, doubt: true } })) };
+  expect(buildVideoInput(course, (await loadDossier(database().db, "cache"))!, null)).not.toContain("F1 (");
+});
+
 test.each<[string, Partial<SceneDraft>]>([
   ["preuve introuvable", { refs: ["P9"] }],
   ["aucune preuve", { refs: [] }],

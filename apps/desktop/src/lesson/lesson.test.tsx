@@ -163,6 +163,17 @@ test("retire un schéma sans preuve, avec un chiffre inconnu ou à une seule col
   expect(kept({ kind: "compare", nodes: [node("a", "X"), node("b")] })).toBe(false);
 });
 
+test("le numéro d'une étape du schéma n'est pas un chiffre à prouver", async () => {
+  const d = (await loadDossier(database().db, "cache"))!;
+  const kept = (caption: string, kind: Part["figure"]["kind"] = "steps") =>
+    checkCourse(draft({ concept: [part({ figure: { ...part().figure, kind, caption } })] }), d).course.concept[0]!.figure !== null;
+  expect(kept("Le cache agit aux étapes 1 et 2.")).toBe(true);
+  expect(kept("Tout se joue à l'étape 2.", "cycle")).toBe(true);
+  expect(kept("Tout se joue à l'étape 3.")).toBe(false);
+  expect(kept("Tout se joue à l'étape 2.", "layers")).toBe(false);
+  expect(kept("À l'étape 2, tu gagnes 90 %.")).toBe(false);
+});
+
 test("un nom de version lu dans un titre du dossier n'est pas un chiffre à prouver", async () => {
   const d = (await loadDossier(database().db, "cache"))!;
   d.items[0]!.title = "Using GPT-5.5 | OpenAI API";
@@ -328,7 +339,7 @@ test("une affirmation citée reste une preuve quand le dossier grossit après l'
   expect(input).toContain("[P2] Le début du prompt est réutilisé. Exemple : Consignes d'abord (preuves : A61)");
 });
 
-test("retire un point interdit, marque un passage non confirmé et l'écarte du quiz", async () => {
+test("retire un point interdit, marque un passage ou un schéma non confirmé et l'écarte du quiz", async () => {
   const d = (await loadDossier(database().db, "cache"))!;
   const base = checkCourse(draft(), d).course;
   const { course, refusal } = applyFindings(base, [
@@ -338,7 +349,8 @@ test("retire un point interdit, marque un passage non confirmé et l'écarte du 
   ]);
   expect(refusal).toBeNull();
   expect(course.pitfalls).toEqual([]);
-  expect(course.concept[0]).toMatchObject({ heading: "Partie 1", figure: null, analogy: null, passages: [{ doubt: true }] });
+  expect(course.concept[0]).toMatchObject({ heading: "Partie 1", figure: { doubt: true }, analogy: null, passages: [{ doubt: true }] });
+  expect(applyFindings(base, [{ id: "S1", verdict: "unsupported", reason: "r" }, { id: "S1", verdict: "forbidden", reason: "r" }]).course.concept[0]!.figure).toBeNull();
   expect(course.objectives).toEqual(["Choisir un préfixe"]);
   expect(course.reviewed).toBe("verify_course@1");
   expect(quizPassages(course, d).map((x) => x.text)).not.toContain("Le début du prompt est réutilisé.");
@@ -352,14 +364,16 @@ test("refuse à la relecture un cours trop amputé ou sans rien de confirmé", a
 });
 
 test("le cours relu est enregistré et le passage non confirmé est signalé à l'écran", async () => {
-  const { sqlite, lessons, kick, checks } = setup(undefined, [FOUND(["P2", "unsupported"], ["N1", "forbidden"])]);
+  const { sqlite, lessons, kick, checks } = setup(undefined, [FOUND(["P2", "unsupported"], ["N1", "forbidden"], ["S1", "unsupported"])]);
   await lessons.request("cache");
   await kick();
   expect(checks).toHaveLength(1);
   expect(checks[0]).toMatchObject({ promptVersion: "verify_course@1", route: { model: "sonnet", effort: "low" } });
   expect(stored(sqlite).reviewed).toBe("verify_course@1");
   render(<LessonView lessons={lessons} skillId="cache" onSelect={() => {}} />);
-  expect(await screen.findByText("Non confirmé par tes sources")).toBeTruthy();
+  // Le passage et le schéma sont tous deux marqués, et le schéma reste dessiné.
+  expect(await screen.findAllByText("Non confirmé par tes sources")).toHaveLength(2);
+  expect(screen.getByRole("figure", { name: "Un préfixe réutilisé" })).toBeTruthy();
   expect(screen.queryByText(/Un livre rouvert/)).toBeNull();
   expect(screen.queryByText(/pas été relu/)).toBeNull();
 });

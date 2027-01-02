@@ -42,6 +42,11 @@ export function withoutKnownVersions(text: string, titles: string[]): string {
   }, text);
 }
 
+/** « étapes 3 et 5 » d'un schéma ordonné renvoie à ses propres éléments : rien à prouver. */
+const withoutStepNumbers = (text: string, count: number) =>
+  text.replace(/(?<![\p{L}\d])étapes?[ \u00a0]+\d+(?:(?:[ \u00a0]*,|[ \u00a0]+(?:et|à|ou))[ \u00a0]*\d+)*(?![.,]?\d)/giu,
+    (m) => (m.match(/\d+/g)!.every((n) => Number(n) >= 1 && Number(n) <= count) ? "étape" : m));
+
 /** Contrôle des preuves (code, gratuit) : numéros connus, extraits présents mot pour mot, aucun point à ne pas affirmer. */
 export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
   const claims = new Map(usableClaims(d).map((c, i) => [`A${i + 1}`, c]));
@@ -80,7 +85,8 @@ export function checkCourse(draft: CourseDraft, d: Dossier): CheckedCourse {
     const evidence = [...claims.values()].filter((c) => proof.claimIds.includes(c.id)).flatMap((c) => [c.text, c.quote]);
     if (proof.quote) evidence.push(proof.quote.text);
     const known = new Set(evidence.flatMap(numbersIn).flat());
-    const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])].map((s) => withoutKnownVersions(s, titles));
+    const shown = [shape.title, shape.caption, ...shape.nodes.flatMap((n) => [n.label, n.detail ?? "", n.group ?? ""])].map((s) => withoutKnownVersions(s, titles))
+      .map((s) => (shape.kind === "steps" || shape.kind === "cycle" ? withoutStepNumbers(s, shape.nodes.length) : s));
     const ok = evidence.length > 0 && shown.flatMap(numbersIn).every((readings) => readings.some((n) => known.has(n)))
       && (shape.kind !== "compare" || shape.nodes.every((n) => n.group?.trim()) && new Set(shape.nodes.map((n) => n.group)).size > 1);
     if (!ok) rejectedFigures.push(shape.title);

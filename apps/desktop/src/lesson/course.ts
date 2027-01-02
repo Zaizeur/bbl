@@ -65,6 +65,8 @@ export type Proof = z.infer<typeof Proof>;
 export const Figure = FigureShape.merge(Proof).extend({
   /** Dépassé, et repris par une partie plus récente : plus signalé. */
   merged: z.boolean().optional(),
+  /** Le Vérificateur n'a pas trouvé dans les preuves ce que le schéma affirme. */
+  doubt: z.boolean().optional(),
 });
 export type Figure = z.infer<typeof Figure>;
 
