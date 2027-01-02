@@ -29,9 +29,9 @@ export const VideoDraft = z.object({
 export type VideoDraft = z.infer<typeof VideoDraft>;
 type SceneDraft = VideoDraft["scenes"][number];
 
-/** Schémas que la vidéo peut reprendre : aucune preuve contestée depuis. */
+/** Schémas que la vidéo peut reprendre : confirmés à la relecture (la voix ne peut pas les nuancer), aucune preuve contestée depuis. */
 const videoFigures = (course: Course, d: Dossier): { heading: string; figure: Figure }[] =>
-  course.concept.flatMap((c) => (c.figure && !isUnsafe(c.figure, d) ? [{ heading: c.heading, figure: c.figure }] : []));
+  course.concept.flatMap((c) => (c.figure && !c.figure.doubt && !isUnsafe(c.figure, d) ? [{ heading: c.heading, figure: c.figure }] : []));
 
 /** Il reste au moins de quoi appuyer une vidéo : inutile de payer un appel sinon refusé. */
 export const canExplain = (course: Course, d: Dossier) => quizPassages(course, d).length > 0 || videoFigures(course, d).length > 0;
