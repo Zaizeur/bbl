@@ -226,6 +226,24 @@ describe("page relue", () => {
     expect(row()).toEqual(before);
   });
 
+  test("même texte, code mieux lu qu'à l'import : les retraits sont repris sans nouvelle analyse, les parties lues suivent", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const code = "def f(x):\n    if x:\n        return 1";
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE).replace("</article>", `<pre>${code}</pre><p>La fin de la page.</p></article>`) };
+    await refresh();
+    const flat = (db.prepare("SELECT text FROM knowledge_item").get() as { text: string }).text.replace(/\n +/g, "\n");
+    const cut = flat.indexOf("La fin");
+    db.prepare("UPDATE knowledge_item SET status = 'classified', text = ?").run(flat);
+    const id = (db.prepare("SELECT id FROM knowledge_item").get() as { id: string }).id;
+    db.prepare("INSERT INTO item_part (item_id, start_at, end_at, state) VALUES (?,0,?,'read'), (?,?,?,'read')").run(id, cut, id, cut, flat.length);
+    expect((await refresh()).status).toBe("unchanged");
+    const { text, status } = db.prepare("SELECT text, status FROM knowledge_item").get() as { text: string; status: string };
+    expect(text).toContain(code);
+    expect(status).toBe("classified");
+    const parts = db.prepare("SELECT start_at AS a, end_at AS b FROM item_part ORDER BY start_at").all() as { a: number; b: number }[];
+    expect(parts.map((p) => [p.a, p.b])).toEqual([[0, text.indexOf("La fin")], [text.indexOf("La fin"), text.length]]);
+  });
+
   test("modifiée : même entrée, même source, analyse à refaire", async () => {
     const { pages, refresh, row, db } = await setupPage();
     const [before] = row();
