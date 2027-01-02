@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { bareQuote } from "@bbl/import";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepFocusInside } from "../capture/Capture";
 import { Diode } from "../ui/Diode";
 import { locate, search, snippet, type Entry, type Freshness, type Index, type SourceDoc } from "./engine";
@@ -92,7 +93,9 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
     opener.current = null;
   }, [open]);
 
-  const groups = index ? search(index.entries, query) : [];
+  // Gardés d'un affichage à l'autre : survoler la liste ne refait ni la recherche ni les extraits.
+  const groups = useMemo(() => (index ? search(index.entries, query) : []), [index, query]);
+  const snippets = useMemo(() => new Map(groups.flatMap((g) => g.hits).map((h) => [h.key, h.body && snippet(h.body, query)])), [groups]);
   const hits = groups.flatMap((g) => g.hits);
   const current = hits[Math.min(active, hits.length - 1)];
 
@@ -169,7 +172,7 @@ export function Search({ load, openSkill, openPassage }: SearchProps) {
                         <span className="text-sm font-medium">{h.title}</span>
                         <State freshness={h.freshness} />
                       </div>
-                      {h.body && <span className="line-clamp-2 text-sm text-[var(--color-text-2)]">{snippet(h.body, query)}</span>}
+                      {snippets.get(h.key) && <span className="line-clamp-2 text-sm text-[var(--color-text-2)]">{snippets.get(h.key)}</span>}
                       <span className="text-xs text-[var(--color-text-2)]">{h.source} · {date(h.date)}</span>
                     </div>
                   ))}
@@ -189,7 +192,7 @@ function Sheet({ doc, quote, query, back, close, openSkill }: {
 }) {
   const first = useRef<HTMLButtonElement>(null);
   const mark = useRef<HTMLElement>(null);
-  const range = locate(doc.text, quote ?? "") ?? locate(doc.text, query) ?? locate(doc.text, query.trim().split(/\s+/)[0] ?? "");
+  const range = useMemo(() => locate(doc.text, bareQuote(quote ?? "")) ?? locate(doc.text, query) ?? locate(doc.text, query.trim().split(/\s+/)[0] ?? ""), [doc, quote, query]);
   useEffect(() => {
     first.current?.focus();
     mark.current?.scrollIntoView?.({ block: "center" });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { numbersIn, withoutKnownVersions } from "../lesson/author";
-import { FigureIcon, frenchSpaces, type Course, type Figure } from "../lesson/course";
-import { excludedClaims, usableItems, type Dossier } from "../lesson/dossier";
+import { FigureIcon, frenchSpaces, type Course, type Figure, type Passage } from "../lesson/course";
+import { excludedClaims, isBlockedExample, usableItems, type Dossier } from "../lesson/dossier";
 import { isUnsafe } from "../lesson/lessons";
 import type { Project } from "../practice/project";
 import { echoesExcluded, quizPassages } from "../quiz/quiz";
@@ -41,6 +41,9 @@ const line = (s: string) => s.replace(/\s+/g, " ");
 const projectLines = (p: Project) =>
   [`${p.title} : ${p.objective}`, `Situation : ${p.scenario}`, ...p.steps.map((s, i) => `Étape ${i + 1} : ${s.title}. ${s.instruction}`)].map(line);
 
+/** L'exemple d'un passage, sauf s'il reprend un point qui n'est plus sûr. */
+const exampleOf = (p: Passage | undefined, d: Dossier) => (p?.example && !isBlockedExample(p.example, d) ? p.example : null);
+
 /** Entrée de l'Auteur : le cours seul, déjà prouvé et relu, jamais le texte des sources. */
 export function buildVideoInput(course: Course, d: Dossier, project: Project | null): string {
   const claims = new Map(d.claims.map((c) => [c.id, c]));
@@ -55,7 +58,7 @@ export function buildVideoInput(course: Course, d: Dossier, project: Project | n
       `P${i + 1}${p.claimIds.some((id) => claims.get(id)?.status === "to_test") ? " [à tester]" : ""} `
       + (course.pitfalls.includes(p) ? "Piège à éviter : " : "")
       + line(p.before ? `Avant : ${p.before} Après : ${p.text}` : p.text)
-      + (p.example ? `\n   a un exemple : ${line(p.example)}` : "")),
+      + (exampleOf(p, d) ? `\n   a un exemple : ${line(exampleOf(p, d)!)}` : "")),
     "## Schémas du cours",
     ...videoFigures(course, d).map(({ heading, figure: f }, i) =>
       line(`F${i + 1} (${heading}) ${f.title}. Éléments : ${f.nodes.map((n, j) => `${j + 1}. ${n.label}${n.group ? ` [${n.group}]` : ""}${n.detail ? `, ${n.detail}` : ""}`).join(" ; ")}. À remarquer : ${f.caption}`)),
@@ -91,7 +94,7 @@ export function checkVideo(draft: VideoDraft, course: Course, d: Dossier, projec
   const check = (s: SceneDraft): Scene | string => {
     const shown = passages.get(key(s.example));
     const figure = s.kind === "figure" ? figures.get(key(s.figure)) ?? null : null;
-    const code = s.kind === "example" ? shown?.example ?? null : null;
+    const code = s.kind === "example" ? exampleOf(shown, d) : null;
     if (s.kind === "figure" && !figure) return "schéma introuvable";
     if (s.kind === "example" && !code) return "exemple introuvable";
     if (s.kind === "compare" && s.items.length !== 2) return "comparaison sans ses deux côtés";
@@ -108,7 +111,7 @@ export function checkVideo(draft: VideoDraft, course: Course, d: Dossier, projec
     const count = figure ? figure.nodes.length : items.length;
     const texts = [s.heading, ...items.flatMap((i) => [i.label, i.detail ?? ""]), ...s.beats.map((b) => b.say)];
     const evidence = [
-      ...used.flatMap((p) => [p.text, p.before ?? "", p.example ?? ""]),
+      ...used.flatMap((p) => [p.text, p.before ?? "", exampleOf(p, d) ?? ""]),
       ...(figure ? [figure.title, figure.caption, ...figure.nodes.flatMap((n) => [n.label, n.detail ?? ""])] : []),
       ...support.flatMap((p) => [p.quote?.text ?? "", ...p.claimIds.flatMap((id) => { const c = claims.get(id); return c ? [c.text, c.quote] : []; })]),
       ...(s.kind === "analogy" ? analogies : []),

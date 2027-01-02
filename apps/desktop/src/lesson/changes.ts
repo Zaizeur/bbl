@@ -1,4 +1,4 @@
-import { sameGroup } from "@bbl/import";
+import { bareQuote, LEGACY_READ_CHARS, normalizeForQuote, sameGroup } from "@bbl/import";
 import { staleCards } from "../review/follow";
 import type { Db } from "../queue/task-queue";
 import { allProofs, Course, frenchSpaces, type Passage, type Proof } from "./course";
@@ -184,16 +184,31 @@ async function freshClaims(db: Db, d: Dossier, seen: string[], known: Set<string
   return fresh;
 }
 
+/** Première version de l'Auteur dont tous les cours notent chaque affirmation connue, sans plafond. */
+const NOTES_ALL = 3;
+
+/** Citations situées dans la suite d'une source longue, que BBL ne lisait pas du temps de ces cours. */
+function readLater(d: Dossier): (c: DossierClaim) => boolean {
+  const texts = new Map(d.items.filter((i) => i.text.length > LEGACY_READ_CHARS)
+    .map((i) => [i.id, [normalizeForQuote(i.text.slice(0, LEGACY_READ_CHARS)), normalizeForQuote(i.text)] as const]));
+  return (c) => {
+    const [start, all] = texts.get(c.itemId) ?? [];
+    const quote = bareQuote(c.quote);
+    return start !== undefined && !start.includes(quote) && all!.includes(quote);
+  };
+}
+
 /** Les cours d'avant ne notaient que les 60 affirmations transmises : le reste d'une source déjà représentée n'est pas une nouveauté. */
-function allSeen(d: Dossier, seen: string[]): string[] {
-  if (seen.length !== MAX_CLAIMS) return seen;
+function allSeen(d: Dossier, seen: string[], promptVersion: string): string[] {
+  if (seen.length !== MAX_CLAIMS || Number(promptVersion.split("@")[1]) >= NOTES_ALL) return seen;
   const items = new Set(d.claims.filter((c) => seen.includes(c.id)).map((c) => c.itemId));
-  return [...new Set([...seen, ...d.claims.filter((c) => items.has(c.itemId)).map((c) => c.id)])];
+  const late = readLater(d);
+  return [...new Set([...seen, ...d.claims.filter((c) => items.has(c.itemId) && !late(c)).map((c) => c.id)])];
 }
 
 /** Ce qui a changé pour ce cours, et ce qu'une mise à jour en ferait. */
-export async function planUpdate(db: Db, d: Dossier, course: Course, noted: string[], at = new Date().toISOString()): Promise<Plan> {
-  const seen = allSeen(d, noted);
+export async function planUpdate(db: Db, d: Dossier, course: Course, noted: string[], promptVersion: string, at = new Date().toISOString()): Promise<Plan> {
+  const seen = allSeen(d, noted, promptVersion);
   const next = await successors(db, excludedClaims(d));
   const plan = replacePassages(course, d, next, at);
   const known = new Set([...allProofs(plan.course).flatMap((p) => p.claimIds), ...plan.taught]);

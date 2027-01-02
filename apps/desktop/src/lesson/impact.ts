@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { Project } from "../practice/project";
 import type { Db } from "../queue/task-queue";
 import { isExpired, Quiz } from "../quiz/quiz";
-import { Video } from "../video/script";
+import { isSceneUnsafe, Video } from "../video/script";
 import type { Dossier } from "./dossier";
 import { isUnsafe } from "./lessons";
 
@@ -28,7 +28,7 @@ export async function readImpact(db: Db, d: Dossier, lessonId: string): Promise<
     "SELECT project FROM practice_project WHERE skill_id = ? AND stale = 0 ORDER BY created_at DESC, rowid DESC LIMIT 1", [d.skill.id]);
   return {
     questions: parse(Quiz, lesson?.quiz)?.questions.filter((q) => isExpired(q, d)).length ?? 0,
-    scenes: parse(Video, lesson?.video)?.scenes.filter((s) => s.support.some((p) => isUnsafe(p, d))).length ?? 0,
+    scenes: parse(Video, lesson?.video)?.scenes.filter((s) => isSceneUnsafe(s, d)).length ?? 0,
     steps: parse(Project, project?.project)?.steps.filter((s) => isUnsafe({ claimIds: s.claimIds, quote: null }, d)).length ?? 0,
   };
 }

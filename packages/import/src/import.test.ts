@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { JSDOM } from "jsdom";
 import { describe, expect, test } from "vitest";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { canonicalUrl, detectFormat, hamming, importSource, PDF_HELP, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
+import { canonicalUrl, detectFormat, hamming, importSource, listReadings, PDF_HELP, pdfDate, pdfExtractor, simhash, sqlImportRepo, type ImportDeps } from "./index";
 
 const migration = ["001_init", "002_relevance_reason", "006_item_part"]
   .map((f) => readFileSync(new URL(`../../contracts/migrations/${f}.sql`, import.meta.url), "utf8")).join("\n");
@@ -224,6 +224,36 @@ describe("page relue", () => {
     const before = row();
     expect((await refresh()).status).toBe("unchanged");
     expect(row()).toEqual(before);
+  });
+
+  test("même texte, code mieux lu qu'à l'import : les retraits sont repris sans nouvelle analyse, les parties lues suivent", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const code = "def f(x):\n    if x:\n        return 1";
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE).replace("</article>", `<pre>${code}</pre><p>La fin de la page.</p></article>`) };
+    await refresh();
+    const flat = (db.prepare("SELECT text FROM knowledge_item").get() as { text: string }).text.replace(/\n +/g, "\n");
+    const cut = flat.indexOf("La fin");
+    db.prepare("UPDATE knowledge_item SET status = 'classified', text = ?").run(flat);
+    const id = (db.prepare("SELECT id FROM knowledge_item").get() as { id: string }).id;
+    db.prepare("INSERT INTO item_part (item_id, start_at, end_at, state) VALUES (?,0,?,'read'), (?,?,?,'read')").run(id, cut, id, cut, flat.length);
+    expect((await refresh()).status).toBe("unchanged");
+    const { text, status } = db.prepare("SELECT text, status FROM knowledge_item").get() as { text: string; status: string };
+    expect(text).toContain(code);
+    expect(status).toBe("classified");
+    const parts = db.prepare("SELECT start_at AS a, end_at AS b FROM item_part ORDER BY start_at").all() as { a: number; b: number }[];
+    expect(parts.map((p) => [p.a, p.b])).toEqual([[0, text.indexOf("La fin")], [text.indexOf("La fin"), text.length]]);
+  });
+
+  test("code mieux lu dans une longue page analysée avant la lecture par parties : rien n'est à relire", async () => {
+    const { pages, refresh, db } = await setupPage();
+    const code = Array.from({ length: 1_600 }, (_, i) => `    ligne numéro ${1000 + i} de ce programme`).join("\n");
+    pages[URL_A] = { body: page("Sous-agents", ARTICLE).replace("</article>", `<pre>def f():\n${code}</pre></article>`) };
+    await refresh();
+    db.exec("UPDATE knowledge_item SET status = 'classified', text = replace(text, char(10) || '    ', char(10))");
+    db.exec("DELETE FROM item_part");
+    const sql = { run: (q: string, p: (string | number | null)[]) => db.prepare(q).run(...p), all: (q: string, p: (string | number | null)[]) => db.prepare(q).all(...p) };
+    expect((await refresh()).status).toBe("unchanged");
+    expect([...(await listReadings(sql)).values()]).toMatchObject([{ percent: 100, left: 0 }]);
   });
 
   test("modifiée : même entrée, même source, analyse à refaire", async () => {

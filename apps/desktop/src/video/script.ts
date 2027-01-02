@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { Figure, FigureIcon, Proof } from "../lesson/course";
+import { isBlockedExample, type Dossier } from "../lesson/dossier";
+import { isUnsafe } from "../lesson/lessons";
 
 /** Gabarits de scène que l'app sait dessiner. */
 export const SceneKind = z.enum(["title", "analogy", "figure", "points", "compare", "example", "callout", "steps"]);
@@ -26,6 +28,10 @@ export const Scene = z.object({
   support: z.array(Proof),
 });
 export type Scene = z.infer<typeof Scene>;
+
+/** Une preuve de la scène n'est plus sûre, ou son exemple reprend un point qui ne l'est plus. */
+export const isSceneUnsafe = (s: Pick<Scene, "support" | "code">, d: Dossier) =>
+  s.support.some((p) => isUnsafe(p, d)) || (s.code !== null && isBlockedExample(s.code, d));
 
 /** Format JSON de la colonne lesson.video_scenes. */
 export const Video = z.object({ id: z.string(), promptVersion: z.string(), model: z.string(), scenes: z.array(Scene).min(1),

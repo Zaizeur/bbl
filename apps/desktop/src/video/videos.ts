@@ -1,12 +1,12 @@
 import { Course } from "../lesson/course";
 import { loadDossier } from "../lesson/dossier";
-import { isUnsafe, type LessonsDeps } from "../lesson/lessons";
+import { type LessonsDeps } from "../lesson/lessons";
 import { Project } from "../practice/project";
 import { updatedSince } from "../quiz/quiz";
 import type { HandlerResult } from "../queue/task-queue";
 import { resolveRoute } from "../settings/agent-settings";
 import { VIDEO_PROMPT_VERSION, VIDEO_SYSTEM_PROMPT } from "./prompt";
-import { Video, type Scene } from "./script";
+import { isSceneUnsafe, Video, type Scene } from "./script";
 import { buildVideoInput, canExplain, checkVideo, VideoDraft } from "./write";
 
 /** En dessous de cette part de scènes encore sûres, la vidéo ne s'explique plus toute seule. */
@@ -125,7 +125,7 @@ export function createVideos(deps: LessonsDeps): Videos {
       const dossier = lesson && (await loadDossier(db, skillId));
       if (!lesson || !dossier) return null;
       const all = lesson.video?.scenes ?? [];
-      const scenes = all.filter((s) => !s.support.some((p) => isUnsafe(p, dossier)));
+      const scenes = all.filter((s) => !isSceneUnsafe(s, dossier));
       const sources = Object.fromEntries(dossier.items.map((i) => [i.id, [i.title, i.domain].filter(Boolean).join(" · ")]));
       const pending = await isPending(lesson.id);
       return {

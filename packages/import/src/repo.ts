@@ -1,5 +1,5 @@
 import type { KnowledgeItem, Source } from "@bbl/contracts";
-import { readText } from "./extractor/parts";
+import { LEGACY_READ_CHARS, readText, savePart, SINGLE_CHARS } from "./extractor/parts";
 
 /** Début de source.url pour la source d'une personne du catalogue (les autres gardent l'origine de la page). */
 export const PERSON_SOURCE = "bbl:person/";
@@ -27,6 +27,8 @@ export interface ImportRepo {
   readText(item: KnowledgeItem): Promise<string>;
   /** Remplace texte, empreinte, date et statut d'un contenu ; ses affirmations restent. */
   replaceItemText(previous: KnowledgeItem, next: KnowledgeItem): Promise<void>;
+  /** Mêmes mots, espaces et retours à la ligne mieux rendus : analyse et parties lues restent. */
+  reflowItemText(previous: KnowledgeItem, text: string): Promise<void>;
 }
 
 type Param = string | number | null;
@@ -48,8 +50,21 @@ function toItem(r: Record<string, unknown>): KnowledgeItem {
   };
 }
 
+/** Position, dans `after`, du caractère non blanc qui se trouvait à une position de `before` (mêmes mots, autres espaces). */
+function reflowed(before: string, after: string): (at: number) => number {
+  const inked = Array.from(after.matchAll(/\S/g), (m) => m.index);
+  return (at) => (at === 0 ? 0 : at >= before.length ? after.length : inked[before.slice(0, at).replace(/\s+/g, "").length] ?? after.length);
+}
+
 /** Implémentation SQL de ImportRepo sur les migrations de @bbl/contracts (index FTS tenu à jour). */
 export function sqlImportRepo(db: SqlDb): ImportRepo {
+  const rewrite = async (previous: KnowledgeItem, update: () => Promise<unknown> | unknown) => {
+    // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
+    await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
+      [previous.text, previous.id]);
+    await update();
+    await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [previous.id]);
+  };
   return {
     async findItemByUrl(url) {
       // Un post X garde le même numéro quel que soit le compte écrit dans l'adresse (« i » depuis Thread Reader).
@@ -84,12 +99,22 @@ export function sqlImportRepo(db: SqlDb): ImportRepo {
     async replaceItemText(previous, next) {
       // Les parties lues sont des positions dans l'ancien texte.
       await db.run("DELETE FROM item_part WHERE item_id = ?", [previous.id]);
-      // Index FTS « content » : on retire l'ancienne ligne avec les valeurs indexées à l'insertion (résumé vide).
-      await db.run("INSERT INTO knowledge_item_fts (knowledge_item_fts, rowid, title, text, summary) SELECT 'delete', rowid, title, ?, NULL FROM knowledge_item WHERE id = ?",
-        [previous.text, previous.id]);
-      await db.run("UPDATE knowledge_item SET text = ?, simhash = ?, published_at = ?, status = ?, source_id = ? WHERE id = ?",
-        [next.text, next.simhash, next.publishedAt, next.status, next.sourceId, next.id]);
-      await db.run("INSERT INTO knowledge_item_fts (rowid, title, text, summary) SELECT rowid, title, text, NULL FROM knowledge_item WHERE id = ?", [next.id]);
+      await rewrite(previous, () => db.run("UPDATE knowledge_item SET text = ?, simhash = ?, published_at = ?, status = ?, source_id = ? WHERE id = ?",
+        [next.text, next.simhash, next.publishedAt, next.status, next.sourceId, next.id]));
+    },
+    async reflowItemText(previous, text) {
+      await rewrite(previous, () => db.run("UPDATE knowledge_item SET text = ? WHERE id = ?", [text, previous.id]));
+      // Les parties lues sont des positions : elles suivent le texte, de la dernière à la première car il s'allonge.
+      const move = reflowed(previous.text, text);
+      const parts = await db.all("SELECT start_at, end_at FROM item_part WHERE item_id = ? ORDER BY start_at DESC", [previous.id]);
+      // Analysé d'un coup, sans parties notées : dire jusqu'où, sinon le texte allongé paraîtrait lu en partie.
+      if (parts.length === 0 && previous.status === "classified" && text.length > SINGLE_CHARS) {
+        await savePart(db, previous.id, { start: 0, end: move(Math.min(LEGACY_READ_CHARS, previous.text.length)), state: "read", output: null });
+      }
+      for (const p of parts) {
+        await db.run("UPDATE item_part SET start_at = ?, end_at = ? WHERE item_id = ? AND start_at = ?",
+          [move(p.start_at as number), move(p.end_at as number), previous.id, p.start_at as number]);
+      }
     },
     async insertItem(i) {
       await db.run(`INSERT INTO knowledge_item (${ITEM_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,

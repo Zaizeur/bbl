@@ -162,7 +162,11 @@ async function refreshPage(existing: KnowledgeItem, deps: ImportDeps): Promise<I
   if (!text || text.length < existing.text.length / 2) {
     return { status: "error", message: "La page lue paraît incomplète : le texte déjà importé est gardé." };
   }
-  if (normalizeForQuote(text) === normalizeForQuote(existing.text)) return { status: "unchanged", item: existing };
+  if (normalizeForQuote(text) === normalizeForQuote(existing.text)) {
+    // Mêmes mots, mais le retrait du code n'était pas gardé à l'import : repris sans refaire l'analyse.
+    if (text.length > existing.text.length) await deps.repo.reflowItemText(existing, text);
+    return { status: "unchanged", item: { ...existing, text } };
+  }
   // Les nouveaux passages ne datent pas de la première version : sans date plus récente sur la page, elle devient inconnue (et le reste),
   // sinon une affirmation plus ancienne qu'eux pourrait les rendre obsolètes.
   const date = found.extracted?.publishedAt ?? null;
