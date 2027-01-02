@@ -88,6 +88,10 @@ export function isUnsafe(p: Proof, d: Dossier): boolean {
     || (quote !== null && (!d.items.some((i) => i.id === quote.itemId) || isBlockedQuote(quote.text, d)));
 }
 
+/** Une partie entièrement remplacée perd son analogie : elle illustrait l'ancien savoir. */
+export const showsAnalogy = (c: Course["concept"][number], d: Dossier): boolean =>
+  c.analogy !== null && c.passages.some((p) => !isUnsafe(p, d) && !p.was);
+
 /** Branche la tâche « lesson » sur la file et rend l'accès de l'écran aux cours. */
 export function createLessons(deps: LessonsDeps): Lessons {
   const { db } = deps;
@@ -101,10 +105,10 @@ export function createLessons(deps: LessonsDeps): Lessons {
   };
 
   const latest = async (skillId: string) => {
-    const [row] = await db.all<{ id: string; course: string; claimIds: string; stale: number }>(
-      "SELECT id, course, claim_ids AS claimIds, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
+    const [row] = await db.all<{ id: string; course: string; claimIds: string; promptVersion: string; stale: number }>(
+      "SELECT id, course, claim_ids AS claimIds, prompt_version AS promptVersion, stale FROM lesson WHERE skill_id = ? AND course IS NOT NULL ORDER BY version DESC LIMIT 1", [skillId]);
     const course = parseCourse(row?.course ?? null);
-    return row && course ? { id: row.id, course, seen: JSON.parse(row.claimIds) as string[], stale: row.stale === 1 } : null;
+    return row && course ? { id: row.id, course, seen: JSON.parse(row.claimIds) as string[], promptVersion: row.promptVersion, stale: row.stale === 1 } : null;
   };
   const toTeach = (plan: Changes) => [...new Set([...plan.fresh, ...plan.redraw].map((f) => f.id))];
 
@@ -118,7 +122,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
       // Cours réécrit, fusionné, déjà complété ou points ignorés entre-temps : rien à payer.
       const lesson = await latest(skillId);
       if (!lesson || lesson.stale || lesson.id !== target) return null;
-      const ids = toTeach(await planUpdate(db, dossier, lesson.course, lesson.seen));
+      const ids = toTeach(await planUpdate(db, dossier, lesson.course, lesson.seen, lesson.promptVersion));
       return ids.length > 0 ? narrowDossier(dossier, ids) : null;
     };
     let draft = saved && Course.safeParse(saved.course).success ? saved : null;
@@ -162,7 +166,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
       // Relu au dernier moment : des passages ont pu être remplacés pendant l'écriture.
       const [lesson, dossier] = [await latest(skillId), await loadDossier(db, skillId)];
       if (lesson && dossier && !lesson.stale && lesson.id === target) {
-        const plan = await planUpdate(db, dossier, lesson.course, lesson.seen);
+        const plan = await planUpdate(db, dossier, lesson.course, lesson.seen, lesson.promptVersion);
         // Coupée juste après l'enregistrement, ou points ignorés entre-temps : la partie n'est pas ajoutée une seconde fois.
         const written = draft.claimIds;
         if (!toTeach(plan).some((id) => written.includes(id))) return { status: "done" };
@@ -212,7 +216,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
       const dossier = await loadDossier(db, skillId);
       if (!dossier) return null;
       const lesson = await latest(skillId);
-      const plan = lesson && (await planUpdate(db, dossier, lesson.course, lesson.seen));
+      const plan = lesson && (await planUpdate(db, dossier, lesson.course, lesson.seen, lesson.promptVersion));
       const pending = await isPending(skillId);
       const diagnostic = await readDiagnostic(db, skillId);
       return {
@@ -234,7 +238,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
       const lesson = await latest(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson || lesson.stale || !dossier || (await isPending(skillId))) return;
-      const plan = await planUpdate(db, dossier, lesson.course, lesson.seen);
+      const plan = await planUpdate(db, dossier, lesson.course, lesson.seen, lesson.promptVersion);
       await followCards(db, dossier);
       if (plan.touched.some(isReplaceable)) {
         await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?", [JSON.stringify(plan.course), JSON.stringify(plan.seen), lesson.id]);
@@ -252,7 +256,7 @@ export function createLessons(deps: LessonsDeps): Lessons {
       const lesson = await latest(skillId);
       const dossier = await loadDossier(db, skillId);
       if (!lesson || !dossier) return;
-      const { fresh, seen } = await planUpdate(db, dossier, lesson.course, lesson.seen);
+      const { fresh, seen } = await planUpdate(db, dossier, lesson.course, lesson.seen, lesson.promptVersion);
       await db.run("UPDATE lesson SET course = ?, claim_ids = ? WHERE id = ?", [JSON.stringify(retireFigures(lesson.course, dossier)), JSON.stringify([...seen, ...fresh.map((f) => f.id)]), lesson.id]);
       deps.changed();
     }),

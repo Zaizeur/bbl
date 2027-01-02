@@ -1,6 +1,7 @@
-import { effectiveTrust, listConflicts, normalizeForQuote, type Conflict, type Trust } from "@bbl/import";
+import { effectiveTrust, listConflicts, normalizeForQuote, SINGLE_CHARS, type Conflict, type Trust } from "@bbl/import";
 import type { ClaimStatus } from "@bbl/contracts";
 import type { Db } from "../queue/task-queue";
+import { excerptAround } from "./excerpt";
 
 export interface DossierClaim {
   id: string;
@@ -123,6 +124,11 @@ const inert = (s: string) => s.replace(/<(\/?source)/gi, "< $1");
 export const uninert = (s: string) => s.replace(/< (\/?source)/gi, "<$1");
 const TRUST_LABEL: Record<Trust, string> = { A: "source officielle", B: "source crédible", C: "source non vérifiée" };
 
+/** Une source lue par parties a des affirmations jusqu'à sa fin : son texte suit ses citations. Les autres sont coupées après leur début. */
+const sourceText = (item: DossierItem, claims: DossierClaim[], room: number) =>
+  item.text.length > room && item.text.length > SINGLE_CHARS
+    ? excerptAround(item.text, claims.filter((c) => c.itemId === item.id).map((c) => c.quote), room) : item.text.slice(0, room);
+
 /** Entrée de l'Auteur. Le numéro d'une affirmation est son rang dans `usableClaims`. */
 export function buildAuthorInput(d: Dossier): string {
   const items = usableItems(d);
@@ -144,7 +150,7 @@ export function buildAuthorInput(d: Dossier): string {
       `<source numero="${i + 1}">`,
       inert(`Titre : ${item.title} · Site : ${item.domain ?? "inconnu"} · Publié : ${item.publishedAt ?? "date inconnue"}`),
       "",
-      inert(item.text.slice(0, share[i])) + (share[i]! < item.text.length ? "\n[… texte coupé]" : ""),
+      inert(sourceText(item, usableClaims(d), share[i]!)) + (share[i]! < item.text.length ? "\n[… texte coupé]" : ""),
       "</source>",
     ]),
   ].join("\n");

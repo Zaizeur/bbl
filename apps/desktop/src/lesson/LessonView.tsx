@@ -2,10 +2,10 @@ import type { ConflictSide } from "@bbl/import";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GlassPanel } from "../ui/GlassPanel";
 import { allProofs, type Course, type Passage, type Proof } from "./course";
-import { usableClaims, type Dossier } from "./dossier";
+import { isBlockedExample, usableClaims, type Dossier } from "./dossier";
 import { ChangesPanel } from "./ChangesPanel";
 import { FigureView } from "./FigureView";
-import { isUnsafe, type Lessons, type LessonState, type SkillChoice } from "./lessons";
+import { isUnsafe, showsAnalogy, type Lessons, type LessonState, type SkillChoice } from "./lessons";
 
 const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("fr-FR") : "date inconnue");
 const buttonClass = "self-start rounded-lg px-4 py-2 text-sm glass-2 disabled:opacity-50";
@@ -84,7 +84,10 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
           Mis à jour le {date(p.at)}.{p.was && <> Avant : <s>{p.was.text}</s></>}
         </p>
       )}
-      {p.example && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
+      {p.example && isBlockedExample(p.example, d) && (
+        <p className="text-sm italic text-[var(--color-text-2)]">Exemple masqué : il reprend un point maintenant contesté, obsolète ou écarté.</p>
+      )}
+      {p.example && !isBlockedExample(p.example, d) && <pre className="overflow-x-auto rounded-lg bg-black/30 p-3 font-mono text-sm whitespace-pre-wrap">{p.example}</pre>}
     </div>
   );
   /** Passages encore sûrs, puis une seule ligne pour ceux qui ne le sont plus. */
@@ -112,10 +115,9 @@ function CourseText({ course, dossier: d, known }: { course: Course; dossier: Do
       <Section title="Le concept">
         {course.concept.map((c) => {
           if (c.passages.every((p) => p.merged && isUnsafe(p, d))) return null;
-          // Une partie entièrement remplacée perd son analogie : elle illustrait l'ancien savoir.
           const body = (
             <>
-              {c.analogy && c.passages.some((p) => !isUnsafe(p, d) && !p.was) && (
+              {c.analogy && showsAnalogy(c, d) && (
                 <aside className="rounded-lg border-l-2 border-[#a5b4fc] bg-white/5 px-4 py-3">
                   <p><span className="font-semibold">Imagine : </span>{c.analogy.text}</p>
                   <p className="mt-1 text-sm text-[var(--color-text-2)]">Où l’image s’arrête : {c.analogy.limit}</p>

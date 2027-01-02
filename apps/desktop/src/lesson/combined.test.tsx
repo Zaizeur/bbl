@@ -1,6 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { COURSE, passage, setup } from "../quiz/quiz-fixtures";
+import { isSceneUnsafe } from "../video/script";
+import { buildVideoInput } from "../video/write";
 import { planUpdate } from "./changes";
 import type { Course } from "./course";
 import { buildAuthorInput, loadDossier } from "./dossier";
@@ -25,13 +27,10 @@ test("un exemple de code qui reprend un point devenu obsolète est masqué dans 
   expect(screen.getByText("Le début du prompt est réutilisé.", { exact: false })).toBeTruthy();
   expect(screen.queryByText(/a five minute lifetime/, { selector: "pre" })).toBeNull();
 
-  const { buildVideoInput } = await import("../video/write");
   const d = (await loadDossier(db, "cache"))!;
   expect(buildVideoInput(withExample(example), d, null)).not.toContain("five minute lifetime");
-  const { isSceneUnsafe } = await import("../video/videos");
-  const scene = { act: "theory", kind: "example", heading: "h", items: [], figure: null, beats: [{ say: "x", item: null }], support: [{ claimIds: ["c1"], quote: null }] } as const;
-  expect(isSceneUnsafe({ ...scene, items: [], beats: [], support: [], code: example }, d)).toBe(true);
-  expect(isSceneUnsafe({ ...scene, items: [], beats: [], support: [], code: "cache: on" }, d)).toBe(false);
+  expect(isSceneUnsafe({ support: [], code: example }, d)).toBe(true);
+  expect(isSceneUnsafe({ support: [], code: "cache: on" }, d)).toBe(false);
 });
 
 const many = (sqlite: ReturnType<typeof setup>["sqlite"], from: number, to: number, quote = (i: number) => `known quote number ${i}`) => {

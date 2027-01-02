@@ -2,37 +2,11 @@ import { bareQuote, normalizeForQuote } from "@bbl/import";
 import { culprits } from "./changes";
 import type { Course, Passage } from "./course";
 import { excludedClaims, isUsable, type Dossier } from "./dossier";
+import { sourceSlicer } from "./excerpt";
 import { isUnsafe } from "./lessons";
 
 /** Texte de la source gardé de chaque côté d'une citation. */
 const AROUND = 300;
-
-/** Ce qu'on accepte d'ajouter à un bout de voisinage pour ne pas couper une ligne en deux. */
-const TO_LINE_END = 200;
-
-/**
- * Passages de la source entre les positions [from, to[ de son texte aplati (`normalizeForQuote`), avec ses retours à la
- * ligne et son indentation d'origine, pour que le code reste du code. Les lignes entamées sont complétées si elles sont
- * courtes, puis les passages qui se touchent sont réunis.
- */
-function sliceSource(source: string, spans: [number, number][]): string {
-  const raw = source.normalize("NFC").trim();
-  // Une position du texte aplati = un caractère, ou une suite de blancs réduite à une espace.
-  const starts = Array.from(raw.matchAll(/\s+|\S/g), (m) => m.index);
-  const merged: [number, number][] = [];
-  for (const [from, to] of [...spans].sort((x, y) => x[0] - y[0])) {
-    let [a, b] = [starts[from] ?? raw.length, starts[to] ?? raw.length];
-    const line = raw.lastIndexOf("\n", a - 1) + 1;
-    if (a - line <= TO_LINE_END) a = line;
-    const next = raw.indexOf("\n", b - 1);
-    const end = next < 0 ? raw.length : next;
-    if (end - b <= TO_LINE_END) b = Math.max(b, end);
-    const last = merged.at(-1);
-    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
-    else merged.push([a, b]);
-  }
-  return merged.map(([a, b]) => raw.slice(a, b).trimEnd()).join("\n[…]\n");
-}
 
 /**
  * Dossier réduit aux points à ajouter : ces affirmations et le voisinage de leur citation dans la source. L'Auteur écrit
@@ -47,7 +21,7 @@ export function narrowDossier(d: Dossier, ids: string[]): Dossier {
       const at = text.indexOf(quote);
       return at < 0 ? [] : [[Math.max(0, at - AROUND), Math.min(text.length, at + quote.length + AROUND)] as [number, number]];
     });
-    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: sliceSource(item.text, spans) }] : [];
+    return claims.some((c) => c.itemId === item.id) ? [{ ...item, text: sourceSlicer(item.text)(spans) }] : [];
   });
   return { ...d, claims: [...claims, ...excludedClaims(d)], items };
 }

@@ -1,8 +1,8 @@
 import type { ClaimStatus, Diode } from "@bbl/contracts";
 import { allProofs, type Proof } from "../lesson/course";
 import { Course } from "../lesson/course";
-import { loadDossier } from "../lesson/dossier";
-import { isUnsafe } from "../lesson/lessons";
+import { loadDossier, type Dossier } from "../lesson/dossier";
+import { isUnsafe, showsAnalogy } from "../lesson/lessons";
 import type { Db } from "../queue/task-queue";
 import { loadTree, typologyMeta } from "../tree/tree-data";
 import { DIODE_META } from "../ui/Diode";
@@ -51,9 +51,9 @@ export interface Index {
   sources: Map<string, SourceDoc>;
 }
 
-/** Sans accents, sans majuscules, « œ » comme « oe » et toutes les apostrophes pareilles. */
+/** Sans accents ni majuscules, « œ » comme « oe » ; apostrophes, guillemets et tirets ramenés à une seule forme. */
 export const fold = (s: string) =>
-  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’‘]/g, "'").replace(/\s+/g, " ");
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’‘]/g, "'").replace(/[“”«»]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ");
 
 const CLAIM: Record<ClaimStatus, Freshness> = {
   current: { color: "green", label: "À jour" },
@@ -63,7 +63,9 @@ const CLAIM: Record<ClaimStatus, Freshness> = {
   rejected: { color: "grey", label: "Écartée" },
 };
 
-function sourceFreshness(statuses: ClaimStatus[]): Freshness {
+function sourceFreshness(item: string, statuses: ClaimStatus[]): Freshness {
+  // Une source longue peut rester des heures dans la file, partie après partie.
+  if (statuses.length === 0 && item === "pending") return { color: "grey", label: "Pas encore analysée" };
   if (statuses.length === 0) return { color: "grey", label: "Aucune affirmation" };
   const obsolete = statuses.filter((s) => s === "obsolete").length;
   if (obsolete === statuses.length) return CLAIM.obsolete;
@@ -79,12 +81,12 @@ const entry = (e: Omit<Entry, "foldedTitle" | "folded">): Entry =>
   ({ ...e, foldedTitle: fold(e.title), folded: fold(`${e.title} ${e.body}`) });
 
 /** Passages que l'écran Leçon affiche, avec leur repère et leurs preuves. */
-function passages(course: Course): { anchor: string; heading: string; body: string; proofs: Proof[] }[] {
+function passages(course: Course, d: Dossier): { anchor: string; heading: string; body: string; proofs: Proof[] }[] {
   const flat = (heading: string, list: Course["why"]) => list.map((p) => ({ anchor: p.text, heading, body: p.text, proofs: [p] as Proof[] }));
   return [
     ...flat("Pourquoi c’est utile", course.why),
     ...course.concept.flatMap((c) => [
-      { anchor: c.heading, heading: c.heading, body: c.analogy?.text ?? "", proofs: c.passages as Proof[] },
+      { anchor: c.heading, heading: c.heading, body: showsAnalogy(c, d) ? c.analogy!.text : "", proofs: c.passages as Proof[] },
       ...flat(c.heading, c.passages),
     ]),
     ...flat("Avant / après", course.beforeAfter),
@@ -97,8 +99,8 @@ function passages(course: Course): { anchor: string; heading: string; body: stri
 export async function loadIndex(db: Db): Promise<Index> {
   const [tree, items, claims, links, lessons] = await Promise.all([
     loadTree(db),
-    db.all<{ id: string; title: string; domain: string | null; url: string | null; publishedAt: string | null; summary: string | null; text: string }>(
-      `SELECT k.id, k.title, s.domain, k.canonical_url AS url, k.published_at AS publishedAt, k.summary, k.text
+    db.all<{ id: string; title: string; domain: string | null; url: string | null; publishedAt: string | null; summary: string | null; text: string; status: string }>(
+      `SELECT k.id, k.title, s.domain, k.canonical_url AS url, k.published_at AS publishedAt, k.summary, k.text, k.status
        FROM knowledge_item k JOIN source s ON s.id = k.source_id WHERE k.status <> 'duplicate' ORDER BY k.imported_at DESC`, []),
     db.all<{ id: string; itemId: string; text: string; quote: string; status: ClaimStatus; replacedBy: string | null }>(
       `SELECT c.id, c.item_id AS itemId, c.text, c.quote, c.status, n.text AS replacedBy
@@ -132,7 +134,7 @@ export async function loadIndex(db: Db): Promise<Index> {
 
   for (const i of items) {
     const own = claimsOf.get(i.id) ?? [];
-    const freshness = sourceFreshness(own.map((c) => c.status));
+    const freshness = sourceFreshness(i.status, own.map((c) => c.status));
     const skillIds = new Set(links.filter((l) => l.itemId === i.id).map((l) => l.skillId));
     sources.set(i.id, {
       title: i.title, domain: i.domain, url: i.url, publishedAt: i.publishedAt, text: i.text, freshness,
@@ -164,7 +166,7 @@ export async function loadIndex(db: Db): Promise<Index> {
     const proven = allProofs(course).filter((p) => p.claimIds.length > 0 || p.quote);
     if (proven.length > 0 && proven.every((p) => isUnsafe(p, d))) continue;
     const status = new Map(d.claims.map((c) => [c.id, c]));
-    passages(course).forEach((p, n) => {
+    passages(course, d).forEach((p, n) => {
       const safe = p.proofs.filter((x) => !isUnsafe(x, d));
       if (p.proofs.length > 0 && safe.length === 0) return;
       const from = [...new Set(safe.flatMap((x) => [
@@ -211,32 +213,46 @@ export function search(entries: Entry[], query: string): Group[] {
   });
 }
 
+/** Lu par morceaux : un livre entier se parcourt sans figer l'écran, et la recherche s'arrête au passage trouvé. */
+const CHUNK = 4096;
+const BLANK = /\s/;
+
 /** Position, dans le texte d'origine, du premier passage qui correspond à `needle` sans accents ni majuscules. */
 export function locate(text: string, needle: string): [number, number] | null {
   const target = fold(needle).trim();
   if (!target) return null;
   let folded = "";
-  const at: number[] = [];
-  let i = 0;
-  for (const char of text) {
-    let f = fold(char);
-    if (f === " " && folded.endsWith(" ")) f = "";
-    for (let k = 0; k < f.length; k++) at.push(i);
-    folded += f;
-    i += char.length;
+  let at: number[] = [];
+  let blank = false;
+  for (let i = 0; i < text.length;) {
+    const out: string[] = [];
+    for (const stop = i + CHUNK; i < stop && i < text.length;) {
+      const code = text.charCodeAt(i);
+      const char = code < 128 ? text[i]! : String.fromCodePoint(text.codePointAt(i)!);
+      let f = code >= 128 ? fold(char) : BLANK.test(char) ? " " : char.toLowerCase();
+      if (f === " " && blank) f = "";
+      else if (f) blank = f === " ";
+      for (let k = 0; k < f.length; k++) at.push(i);
+      out.push(f);
+      i += char.length;
+    }
+    folded += out.join("");
+    const start = folded.indexOf(target);
+    const end = start + target.length;
+    // Fin du passage au bord du morceau : le caractère suivant dira où il s'arrête.
+    if (start >= 0 && (end < at.length || i >= text.length)) return [at[start]!, at[end] ?? text.length];
+    if (start >= 0) continue;
+    const keep = Math.max(0, folded.length - target.length);
+    folded = folded.slice(keep);
+    at = at.slice(keep);
   }
-  const start = folded.indexOf(target);
-  if (start < 0) return null;
-  const end = start + target.length;
-  return [at[start]!, at[end] ?? text.length];
+  return null;
 }
 
 /** Quelques mots autour du premier mot trouvé dans le corps. */
 export function snippet(body: string, query: string): string {
-  const words = fold(query).split(" ").filter(Boolean);
-  const folded = fold(body);
-  const word = words.find((w) => folded.includes(w));
-  const range = word ? locate(body, word) : null;
+  let range: [number, number] | null = null;
+  for (const word of fold(query).split(" ").filter(Boolean)) if ((range = locate(body, word))) break;
   const from = Math.max(0, (range?.[0] ?? 0) - 60);
   const cut = body.slice(from, from + 180).replace(/\s+/g, " ").trim();
   return `${from > 0 ? "…" : ""}${cut}${from + 180 < body.length ? "…" : ""}`;
